@@ -1,6 +1,6 @@
 # Roadmap
 
-All implementation phases are pending. Documentation baseline started 2026-12-08.
+Documentation baseline and initial TypeScript scaffold started 2026-12-08. Phase 0 benchmark remains pending; Phase 1 foundation is partially implemented (contracts, JSON Schema validation, configuration snapshots). No phase exit criteria have been verified.
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
