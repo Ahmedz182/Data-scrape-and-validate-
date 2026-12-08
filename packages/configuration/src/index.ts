@@ -14,3 +14,6 @@ export function createConfigurationSnapshot(configuration: Json) {
   const json = canonicalJson(configuration);
   return Object.freeze({ json, hash: createHash('sha256').update(json).digest('hex') });
 }
+
+export { resolveConfiguration } from './resolver.js';
+export type { Layer, Scope, MergeMode, PropertyPolicy } from './resolver.js';
