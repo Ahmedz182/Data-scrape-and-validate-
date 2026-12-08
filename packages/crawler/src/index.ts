@@ -20,3 +20,6 @@ export function collectUrls(inputs: readonly string[], base: string, allowedOrig
   }
   return { accepted: [...accepted], rejected };
 }
+
+export { fetchPage } from './http.js';
+export type { HttpPolicy, CacheValidators, GuardedTransport } from './http.js';
