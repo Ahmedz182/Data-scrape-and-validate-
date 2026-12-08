@@ -12,4 +12,4 @@ Confirm representative schema and authorized benchmark websites; establish label
 ## Engineering workflow
 Use TypeScript, deterministic logic where possible, Vitest unit/integration tests and Playwright end-to-end tests. Add regression fixtures for every extraction or QA bug. Keep docs and changelog current; use small conventional commits. Do not claim tests pass unless executed.
 
-Runtime versions, package manager and setup commands will be documented once the scaffold is implemented.
+Use Node.js 24 and npm workspaces. Run `npm install`, `npm run typecheck`, and `npm test`. Initial contracts, JSON Schema validation and configuration snapshot packages are present. CI verification and a committed lockfile are pending.
