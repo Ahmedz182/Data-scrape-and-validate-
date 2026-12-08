@@ -1,33 +1,147 @@
 # Data Scrape and Validate
 
-AI-powered web crawling and structured data platform. Local-first, schema-driven and evidence-backed.
+**A local-first, schema-driven AI web crawling, extraction and data validation platform.**
 
-**Status:** Early development; TypeScript foundation committed, CI verification pending.
+[![CI](https://github.com/Ahmedz182/Data-scrape-and-validate-/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmedz182/Data-scrape-and-validate-/actions/workflows/ci.yml)
+![Node.js](https://img.shields.io/badge/Node.js-24-339933)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
+![Status](https://img.shields.io/badge/status-early%20development-orange)
 
-## Planned capabilities
-- Import user-defined JSON Schema and sample JSON.
-- Discover URLs, fetch static pages and escalate to Playwright when necessary.
-- Extract candidate facts with source evidence, resolve entities and map to the target schema.
-- Validate, review, version and export records; incrementally refresh changed content.
-- Later: multiple AI adapters, geographic discovery, chat operations and distributed workers.
+## What are we building?
 
-## Architecture
-Tauri 2 + React/TypeScript desktop UI; separate Node.js/TypeScript engine; Cheerio, Playwright, Ajv, Zod, SQLite and local evidence files. See [architecture](docs/ARCHITECTURE.md).
+A reusable platform that turns unstructured website content into structured, validated and traceable data. Instead of building a separate scraper for every website, users define their desired output schema, extraction rules and context, and the planned engine discovers relevant pages, collects evidence and maps information into that schema.
 
-## Development
-Requires Node.js 24 and npm. Run `npm install`, `npm run typecheck` and `npm test` from the repository root. No runnable desktop application yet. See [roadmap](docs/ROADMAP.md), [development guide](docs/DEVELOPMENT.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changelog](CHANGELOG.md).
+The goal is to make recurring data collection auditable and maintainable: every extracted fact should have a source, uncertain values should remain explicit, and updates should preserve approved historical records.
+
+The project is not limited to one industry. A provider with multiple branches, offerings and sessions is the initial reference domain.
+
+## Core capabilities
+
+| Capability | Purpose | Status |
+|---|---|---|
+| Schema engine | Import JSON Schema, infer draft schemas from samples, validate records and catalog fields | Initial implementation |
+| Configuration | Resolve scoped policies and generate immutable snapshots | Initial implementation |
+| Extraction rules | Define field instructions, mandatory investigation and inference permissions | Initial implementation |
+| Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
+| Local storage | SQLite WAL, transactional migrations and immutable schema/configuration snapshots | Initial implementation |
+| Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
+| Web crawler | URL discovery, deduplication, HTTP fetching and browser fallback | Planned |
+| AI extraction | Evidence-backed facts, entity resolution and schema mapping | Planned |
+| QA and versioning | Review uncertain facts, approve versions and export structured records | Planned |
+| Desktop application | Local management UI and authenticated engine integration | Planned |
+
+## How the platform will work
+
+```mermaid
+flowchart TD
+    A[User schema, rules and context] --> B[Immutable run configuration]
+    B --> C[URL discovery and deduplication]
+    C --> D[HTTP fetch and browser fallback]
+    D --> E[Page snapshots and evidence]
+    E --> F[AI candidate facts]
+    F --> G[Entity resolution and schema mapping]
+    G --> H[Validation and QA]
+    H --> I[Approved versioned records]
+    I --> J[JSON export and incremental refresh]
+```
+
+This diagram describes the target pipeline, not an already runnable end-to-end application.
+
+### Data model
+
+```mermaid
+erDiagram
+    PROVIDER ||--o{ LOCATION : owns
+    PROVIDER ||--o{ OFFERING : owns
+    LOCATION ||--o{ OFFERING_LOCATION : hosts
+    OFFERING ||--o{ OFFERING_LOCATION : available_at
+    OFFERING_LOCATION ||--o{ SESSION : schedules
+```
+
+Provider, location, offering and offering-location persistence is implemented. Sessions remain planned. Database constraints prevent cross-provider associations.
+
+## Technology stack
+
+| Layer | Technology | Availability |
+|---|---|---|
+| Language and runtime | TypeScript, Node.js 24 | Current |
+| Schema validation | Ajv, JSON Schema, Zod | Current |
+| Local database | SQLite via node:sqlite | Current |
+| Testing and CI | Vitest, GitHub Actions | Current |
+| Static and dynamic crawling | Cheerio, Playwright | Planned |
+| Desktop | Tauri 2, Rust, React | Planned |
+| AI | Provider-independent model adapters | Planned |
+| Distributed deployment | PostgreSQL/PostGIS, Redis/BullMQ, object storage | Future |
+
+## Repository structure
+
+```text
+packages/
+  contracts/        Shared data contracts
+  schema-engine/    Schema validation, inference and field catalog
+  configuration/    Scoped configuration and snapshot hashing
+  rule-engine/      Extraction rule validation
+  context-engine/   Context selection and character budgeting
+  storage/          SQLite migrations and persistence
+fixtures/
+  schemas/          Example schema
+docs/               Architecture, roadmap and development guide
+.github/workflows/  Continuous integration
+```
+
+## Getting started
+
+Prerequisites: Node.js 24 and npm.
+
+```bash
+git clone https://github.com/Ahmedz182/Data-scrape-and-validate-.git
+cd Data-scrape-and-validate-
+npm install
+npm run typecheck
+npm test
+```
+
+For watch-mode testing:
+
+```bash
+npm run test:watch
+```
+
+The repository currently contains library packages and tests. There is no runnable crawler, desktop UI or production API yet. A reproducible dependency lockfile remains outstanding.
+
+## Design principles
+
+- **Schema first:** the user-defined schema is the output contract.
+- **Evidence first:** planned extraction records retain source provenance and distinguish observed, inferred and unresolved values.
+- **No fabricated data:** mandatory fields require investigation, not invented defaults.
+- **Local first:** SQLite and local evidence storage form the intended initial deployment.
+- **Controlled crawling:** planned domain restrictions, budgets, read-only navigation and safe browser escalation.
+- **Versioned history:** immutable snapshots are implemented; approved record history and incremental refresh are planned.
+
+## Development roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Architecture validation and real-site benchmarks | Pending |
+| 1 | Schema, configuration, rules, context and persistence | In progress |
+| 2 | Reliable crawler and persistent jobs | Next |
+| 3 | AI extraction, mapping, QA and export | Planned |
+| 4 | Specialist agents and additional model adapters | Planned |
+| 5 | Geographic discovery and hierarchy | Planned |
+| 6 | Chat operations and controlled reprocessing | Planned |
+| 7 | Production hardening and packaging | Planned |
+
+The foundation passed [CI run #46](https://github.com/Ahmedz182/Data-scrape-and-validate-/actions/runs/48077802888) at commit `0be700e`. No complete MVP acceptance criteria have been verified yet.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Development guide](docs/DEVELOPMENT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
 ## Author
-Ahmed — [ahmedmughal3182@gmail.com](mailto:ahmedmughal3182@gmail.com)
 
-## Rules and context foundation
-
-Initial extraction rule validation and context selection are implemented. Rules CI passed at `eda6847`; context tests are pending CI verification. Context selection uses a character budget, preserves provenance, and reports omitted entries. Full scoped persistence, token budgeting, schema IR and provider integration remain pending.
-
-## SQLite storage foundation
-
-Context foundation CI passed at `497c169`. Initial SQLite storage uses Node 24 node:sqlite, WAL for file-backed databases, transactional schema version 1 and immutable content-addressed configuration snapshots. Restart and hash validation tests are added; storage CI remains pending. Single-writer orchestration, provider records, schema/rule/context version tables and job leases are not yet implemented.
-
-## Provider hierarchy and schema persistence
-
-Storage v1 CI passed at `9cb4b7e`. Migration v2 adds immutable schema snapshots, provider/location/offering records and provider-isolated offering-location associations. Regression tests cover duplicate and cross-provider links. New CI verification, explicit migration-upgrade tests, full schema compilation integration, session hierarchy and provider CRUD remain pending.
+Ahmed — [GitHub](https://github.com/Ahmedz182)
