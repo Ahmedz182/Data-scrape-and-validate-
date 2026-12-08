@@ -1,0 +1,20 @@
+# Roadmap
+
+All implementation phases are pending. Documentation baseline started 2026-12-08.
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| 0 | Confirm schema, test sites, retention, local scope; benchmark 5–10 sites | One real site mapped with evidence |
+| 1 | Schema import, IR, validation, rules, context, versioned configuration | Import schema, define rule, resolve provider configuration |
+| 2 | URL inventory, HTTP, caching, Playwright, persistent jobs | Multi-page crawl, restart recovery, no duplicate URL work |
+| 3 | First AI adapter, facts, entity resolution, mapping, QA, versioning | Valid output, verified evidence or explicit unresolved status, no duplicate entities on unchanged crawl |
+| 4 | Specialist agents, additional adapters, budgets | Two adapters share validated contract |
+| 5 | Geography, provider discovery, hierarchy, recurrence | Correct branch associations and radius eligibility |
+| 6 | Chat proposals, approvals, targeted reprocessing, rollback | Approved plan schedules controlled reprocess |
+| 7 | Hardening, backups, packaging, benchmarks | Signed installers, recoverable jobs, bounded costs |
+
+## Open decisions
+Representative schema and sample record; export destination; local versus shared execution; radius policy; authorized AI providers; authentication scope; expected scale; service areas; geocoder licence; discovery source; missing-value policy; personal-data retention.
+
+## MVP
+Phases 0–3 establish schema import, one provider, URL discovery, static/browser fetch, rules, evidence, entity resolution, validation, versioned JSON export and incremental refresh. Security controls are implemented alongside their components, not deferred.
