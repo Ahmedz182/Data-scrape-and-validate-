@@ -14,3 +14,6 @@ export function compileSchema(input: unknown) {
     return { valid, errors: structuredClone(validate.errors ?? []) };
   };
 }
+
+export { inferSchema } from './inference.js';
+export { buildFieldCatalog } from './catalog.js';
