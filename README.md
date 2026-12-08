@@ -23,7 +23,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Configuration | Resolve scoped policies and generate immutable snapshots | Initial implementation |
 | Extraction rules | Define field instructions, mandatory investigation and inference permissions | Initial implementation |
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
-| Local storage | SQLite WAL, transactional migrations and immutable schema/configuration snapshots | Initial implementation |
+| Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
 | Web crawler | URL normalization, deduplication and origin filtering; HTTP/browser fetching pending | In progress |
 | AI extraction | Evidence-backed facts, entity resolution and schema mapping | Planned |
@@ -132,7 +132,7 @@ The repository currently contains library packages and tests. There is no runnab
 | 6 | Chat operations and controlled reprocessing | Planned |
 | 7 | Production hardening and packaging | Planned |
 
-The foundation passed [CI run #46](https://github.com/Ahmedz182/Data-scrape-and-validate-/actions/runs/48077802888) at commit `0be700e`. No complete MVP acceptance criteria have been verified yet.
+The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-and-validate-/actions/runs/48081722656) at commit `2e07473`. Persistent queue tests await CI verification. No complete MVP acceptance criteria have been verified yet.
 
 ## Documentation
 
