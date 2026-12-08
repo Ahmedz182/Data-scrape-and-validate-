@@ -25,7 +25,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
-| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; browser fallback pending | In progress |
+| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker and page history; browser fallback pending | In progress |
 | AI extraction | Evidence-backed facts, entity resolution and schema mapping | Planned |
 | QA and versioning | Review uncertain facts, approve versions and export structured records | Planned |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
