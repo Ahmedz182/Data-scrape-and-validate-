@@ -24,3 +24,21 @@ it('persists and deduplicates configuration snapshots across restarts', () => {
     } finally { second.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it('rejects cross-provider offering associations', () => {
+  const storage = openStorage(':memory:');
+  try {
+    storage.addProvider({ id: 'a', name: 'A', website: 'https://a.example' });
+    storage.addProvider({ id: 'b', name: 'B', website: 'https://b.example' });
+    storage.addLocation({ id: 'l', providerId: 'b', name: 'Branch' });
+    storage.addOffering({ id: 'o', providerId: 'a', name: 'Camp' });
+    expect(() => storage.associateOfferingLocation({ id: 'x', providerId: 'a', offeringId: 'o', locationId: 'l' })).toThrow();
+    storage.addLocation({ id: 'l2', providerId: 'a', name: 'Branch 2' });
+    storage.associateOfferingLocation({ id: 'x', providerId: 'a', offeringId: 'o', locationId: 'l2' });
+    expect(() => storage.associateOfferingLocation({ id: 'y', providerId: 'a', offeringId: 'o', locationId: 'l2' })).toThrow();
+    const json = '{"type":"object"}';
+    const hash = createHash('sha256').update(json).digest('hex');
+    storage.saveSchema({ hash, json });
+    expect(storage.getSchema(hash)).toEqual({ hash, json });
+  } finally { storage.close(); }
+});
