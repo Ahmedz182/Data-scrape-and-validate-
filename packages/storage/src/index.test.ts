@@ -69,3 +69,16 @@ it('deduplicates jobs and fences expired workers across restarts', () => {
     } finally { second.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it('persists immutable run configuration references',()=>{
+  const db=openStorage(':memory:');
+  try {
+    const json='{"maxPages":10}';
+    const hash=createHash('sha256').update(json).digest('hex');
+    db.saveConfiguration({hash,json});
+    db.addProvider({id:'p',name:'Provider',website:'https://example.com'});
+    db.createRun({id:'r',providerId:'p',configurationHash:hash});
+    expect(db.getRun('r')?.json).toBe(json);
+    expect(()=>db.createRun({id:'r',providerId:'p',configurationHash:hash})).toThrow();
+  } finally { db.close(); }
+});
