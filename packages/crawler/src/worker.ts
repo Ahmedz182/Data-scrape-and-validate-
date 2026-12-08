@@ -9,7 +9,7 @@ type Row = Record<string, unknown>;
 interface Queue {
   claimJob(now: number, leaseMs: number): Row | undefined;
   latestPage(providerId: string, url: string): Row | undefined;
-  publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }): boolean;
+  publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null; rawHash?: string; renderedHash?: string }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }): boolean;
   finishJob(id: string, token: string, now: number, success: boolean, retryDelayMs?: number): boolean;
 }
 interface Snapshots {
@@ -41,6 +41,7 @@ export async function processNextJob(queue: Queue, snapshots: Snapshots, policy:
       hash = await snapshots.save(body);
       if (hash !== result.hash) throw new Error('Snapshot hash mismatch');
     }
+    const rawHash = hash;
     let finalUrl = result.url;
     let rendered = false;
     let html = Buffer.from(body).toString('utf8');
@@ -56,7 +57,7 @@ export async function processNextJob(queue: Queue, snapshots: Snapshots, policy:
       }
     }
     const parsed = parseHtml(html,finalUrl,policy.allowedOrigins);
-    const published = queue.publishPage(id,token,now(),{ finalUrl, hash, etag: rendered ? null : result.etag ?? (result.notModified ? validators.etag ?? null : null), lastModified: rendered ? null : result.lastModified ?? (result.notModified ? validators.lastModified ?? null : null) }, options.discovery ? { ...options.discovery, links: parsed.accepted } : undefined);
+    const published = queue.publishPage(id,token,now(),{ finalUrl, hash, rawHash, ...(rendered ? { renderedHash: hash } : {}), etag: rendered ? null : result.etag ?? (result.notModified ? validators.etag ?? null : null), lastModified: rendered ? null : result.lastModified ?? (result.notModified ? validators.lastModified ?? null : null) }, options.discovery ? { ...options.discovery, links: parsed.accepted } : undefined);
     return published ? { state: 'done' as const, id, hash, links: parsed.accepted } : { state: 'lease_lost' as const,id };
   } catch {
     const recorded = queue.finishJob(id,token,now(),false,options.retryDelayMs);
