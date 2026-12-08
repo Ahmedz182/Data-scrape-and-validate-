@@ -43,3 +43,7 @@ Queue CI passed at `2f3fd71`. HTTP fetch logic adds manual redirect scope checks
 ## Guarded transport and snapshots
 
 HTTP foundation CI passed at `ff3f427`. Added HTTPS-only IPv4 transport with public-address checks and pinned DNS lookup, content-addressed local snapshots and Cheerio link/text parsing. IPv6, nonstandard ports and compressed responses are deliberately unsupported. DNS lookup cancellation, live integration tests, robots/politeness, page metadata persistence and worker orchestration remain pending. New CI pending.
+
+## Crawl worker and page history
+
+CI #80 failed on an unsupported HTTPS request option; removed it while retaining explicit IPv4 selection. Migration v4 adds page observations and atomic lease-fenced publication. Single-job worker integrates conditional fetch, snapshot storage, HTML parsing and hash-based change detection. Mock-transport integration test added. Automatic link scheduling, robots/politeness, per-run policies, live tests and browser fallback remain pending. New CI verification pending.
