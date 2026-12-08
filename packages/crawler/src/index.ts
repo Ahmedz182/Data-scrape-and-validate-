@@ -31,3 +31,5 @@ export { processNextJob } from './worker.js';
 
 export { createPoliteTransport } from './politeness.js';
 export type { RobotsDecision } from './politeness.js';
+
+export { parseRobots, createRobotsResolver, createManagedTransport } from './robots.js';
