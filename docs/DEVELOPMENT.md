@@ -35,3 +35,7 @@ Phase 2 started with URL canonicalization, fragment removal, deduplication and e
 ## Persistent crawl queue
 
 Migration v3 adds per-run/provider URL deduplication, atomic claims, lease tokens, heartbeat extension, delayed retries and bounded attempts. Expired workers cannot finish reclaimed jobs. Restart regression tests added; new CI pending. Run metadata, worker orchestration, network safety and atomic result publication remain pending.
+
+## HTTP fetch foundation
+
+Queue CI passed at `2f3fd71`. HTTP fetch logic adds manual redirect scope checks, timeout signals, streamed size limits, conditional validators and SHA-256 body hashes. Injected transport tests added. No production network transport is provided yet: DNS/IP pinning, abort enforcement, robots policies, politeness and snapshot persistence remain pending. New CI pending.
