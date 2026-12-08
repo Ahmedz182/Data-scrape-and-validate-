@@ -1,13 +1,15 @@
 import { chromium } from 'playwright';
+import { verifyChromium } from './provisioning.js';
 import type { BrowserRenderer } from './browser.js';
 import type { GuardedTransport } from './http.js';
 
-export function createPlaywrightRenderer(transport: GuardedTransport): BrowserRenderer {
+export function createPlaywrightRenderer(transport: GuardedTransport, expectedSha256?: string): BrowserRenderer {
   return {
     async render(url, options) {
       options.signal.throwIfAborted();
       const allowed = new Set(options.allowedOrigins.map(value=>new URL(value).origin));
-      const browser = await chromium.launch({headless:true,chromiumSandbox:true});
+      const executablePath = expectedSha256 ? await verifyChromium(expectedSha256) : undefined;
+      const browser = await chromium.launch({headless:true,chromiumSandbox:true,...(executablePath ? {executablePath} : {}),args:['--disable-background-networking','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp']});
       const abort = () => { void browser.close().catch(()=>{}); };
       options.signal.addEventListener('abort',abort,{once:true});
       try {
