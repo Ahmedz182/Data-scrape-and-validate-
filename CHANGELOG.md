@@ -51,3 +51,7 @@ Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retriev
 ## Browser escalation foundation
 
 Managed robots CI passed at `541ea52`. Added heuristic static/dynamic-shell/access-challenge classification and an injected browser renderer contract with scope, timeout signal and output-size checks. Access challenges do not trigger escalation. Concrete Playwright adapter, network isolation, pinned browser provisioning, mandatory managed transport and worker integration remain pending. New tests await CI.
+
+## Experimental Playwright adapter
+
+Browser classification CI passed at `c4e965c`. Pinned Playwright 1.58.2 and added a fresh sandboxed Chromium context with intercepted GET requests, blocked service workers and WebSockets, same-origin allowlist, request and byte budgets, and abort cleanup. Use a managed guarded transport. Install Chromium for development with `npx playwright install chromium`. This is not a production security boundary: OS-level egress isolation, checksum-verified provisioning, live browser tests, redirect handling and worker integration remain pending. Latest CI unverified.
