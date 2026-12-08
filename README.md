@@ -25,7 +25,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
 | Local storage | SQLite WAL, transactional migrations and immutable schema/configuration snapshots | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
-| Web crawler | URL discovery, deduplication, HTTP fetching and browser fallback | Planned |
+| Web crawler | URL normalization, deduplication and origin filtering; HTTP/browser fetching pending | In progress |
 | AI extraction | Evidence-backed facts, entity resolution and schema mapping | Planned |
 | QA and versioning | Review uncertain facts, approve versions and export structured records | Planned |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
@@ -83,6 +83,7 @@ packages/
   rule-engine/      Extraction rule validation
   context-engine/   Context selection and character budgeting
   storage/          SQLite migrations and persistence
+  crawler/          URL normalization and origin filtering
 fixtures/
   schemas/          Example schema
 docs/               Architecture, roadmap and development guide
@@ -124,7 +125,7 @@ The repository currently contains library packages and tests. There is no runnab
 |---|---|---|
 | 0 | Architecture validation and real-site benchmarks | Pending |
 | 1 | Schema, configuration, rules, context and persistence | In progress |
-| 2 | Reliable crawler and persistent jobs | Next |
+| 2 | Reliable crawler and persistent jobs | In progress |
 | 3 | AI extraction, mapping, QA and export | Planned |
 | 4 | Specialist agents and additional model adapters | Planned |
 | 5 | Geographic discovery and hierarchy | Planned |
