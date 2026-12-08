@@ -55,6 +55,9 @@ it('publishes rendered content without reusing HTTP validators', async () => {
     expect(result.state).toBe('done');
     const page=queue.latestPage('p',url);
     expect(page?.etag).toBeNull();
+    expect(page?.rendered_hash).toBe(page?.hash);
+    expect(page?.raw_hash).not.toBe(page?.rendered_hash);
+    expect((await snapshots.read(String(page?.raw_hash))).toString()).toContain('app.js');
     expect((await snapshots.read(String(page?.hash))).toString()).toBe(html);
   } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
 });
