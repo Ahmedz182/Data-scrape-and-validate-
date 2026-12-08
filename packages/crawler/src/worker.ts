@@ -1,6 +1,9 @@
 import { fetchPage } from './http.js';
 import type { GuardedTransport, HttpPolicy, CacheValidators } from './http.js';
 import { parseHtml } from './html.js';
+import { escalatePage } from './browser.js';
+import type { BrowserRenderer } from './browser.js';
+import { classifyPage } from './classification.js';
 
 type Row = Record<string, unknown>;
 interface Queue {
@@ -13,16 +16,16 @@ interface Snapshots {
   save(body: Uint8Array): Promise<string>;
   read(hash: string): Promise<Uint8Array>;
 }
-export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
+export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; browser?: { renderer: BrowserRenderer; timeoutMs: number; maxBytes: number }; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
   const now = options.now ?? Date.now;
-  if (options.leaseMs <= policy.timeoutMs) throw new Error('Lease must exceed HTTP timeout');
+  if (options.leaseMs <= policy.timeoutMs + (options.browser?.timeoutMs ?? 0)) throw new Error('Lease must exceed HTTP timeout');
   const job = queue.claimJob(now(),options.leaseMs);
   if (!job) return { state: 'idle' as const };
   const id = String(job.id), token = String(job.lease_token), url = String(job.url);
   try {
     const previous = queue.latestPage(String(job.provider_id),url);
     const validators: CacheValidators = {};
-    if (previous?.final_url === url) {
+    if (!options.browser && previous?.final_url === url) {
       if (typeof previous.etag === 'string') validators.etag = previous.etag;
       if (typeof previous.last_modified === 'string') validators.lastModified = previous.last_modified;
     }
@@ -38,8 +41,22 @@ export async function processNextJob(queue: Queue, snapshots: Snapshots, policy:
       hash = await snapshots.save(body);
       if (hash !== result.hash) throw new Error('Snapshot hash mismatch');
     }
-    const parsed = parseHtml(Buffer.from(body).toString('utf8'),result.url,policy.allowedOrigins);
-    const published = queue.publishPage(id,token,now(),{ finalUrl: result.url, hash, etag: result.etag ?? (result.notModified ? validators.etag ?? null : null), lastModified: result.lastModified ?? (result.notModified ? validators.lastModified ?? null : null) }, options.discovery ? { ...options.discovery, links: parsed.accepted } : undefined);
+    let finalUrl = result.url;
+    let rendered = false;
+    let html = Buffer.from(body).toString('utf8');
+    if (classifyPage(html).kind === 'blocked') throw new Error('Access challenge');
+    if (options.browser) {
+      const page = await escalatePage({url:finalUrl,html},options.browser.renderer,{allowedOrigins:policy.allowedOrigins,timeoutMs:options.browser.timeoutMs,maxBytes:options.browser.maxBytes});
+      if (page.classification.kind === 'blocked') throw new Error('Access challenge');
+      if (page.rendered) {
+        rendered = true;
+        finalUrl = page.url;
+        html = page.html;
+        hash = await snapshots.save(Buffer.from(html));
+      }
+    }
+    const parsed = parseHtml(html,finalUrl,policy.allowedOrigins);
+    const published = queue.publishPage(id,token,now(),{ finalUrl, hash, etag: rendered ? null : result.etag ?? (result.notModified ? validators.etag ?? null : null), lastModified: rendered ? null : result.lastModified ?? (result.notModified ? validators.lastModified ?? null : null) }, options.discovery ? { ...options.discovery, links: parsed.accepted } : undefined);
     return published ? { state: 'done' as const, id, hash, links: parsed.accepted } : { state: 'lease_lost' as const,id };
   } catch {
     const recorded = queue.finishJob(id,token,now(),false,options.retryDelayMs);
