@@ -39,3 +39,7 @@ Migration v3 adds per-run/provider URL deduplication, atomic claims, lease token
 ## HTTP fetch foundation
 
 Queue CI passed at `2f3fd71`. HTTP fetch logic adds manual redirect scope checks, timeout signals, streamed size limits, conditional validators and SHA-256 body hashes. Injected transport tests added. No production network transport is provided yet: DNS/IP pinning, abort enforcement, robots policies, politeness and snapshot persistence remain pending. New CI pending.
+
+## Guarded transport and snapshots
+
+HTTP foundation CI passed at `ff3f427`. Added HTTPS-only IPv4 transport with public-address checks and pinned DNS lookup, content-addressed local snapshots and Cheerio link/text parsing. IPv6, nonstandard ports and compressed responses are deliberately unsupported. DNS lookup cancellation, live integration tests, robots/politeness, page metadata persistence and worker orchestration remain pending. New CI pending.
