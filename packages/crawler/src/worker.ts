@@ -17,7 +17,7 @@ interface Snapshots {
   save(body: Uint8Array): Promise<string>;
   read(hash: string): Promise<Uint8Array>;
 }
-export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; requireRun?: boolean; browser?: { renderer: BrowserRenderer; timeoutMs: number; maxBytes: number }; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
+export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; requireRun?: boolean; intervalMs?: number; browser?: { renderer: BrowserRenderer; timeoutMs: number; maxBytes: number; expectedSha256?: string }; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
   const now = options.now ?? Date.now;
   if (options.leaseMs <= policy.timeoutMs + (options.browser?.timeoutMs ?? 0)) throw new Error('Lease must exceed HTTP timeout');
   const job = queue.claimJob(now(),options.leaseMs);
@@ -28,7 +28,7 @@ export async function processNextJob(queue: Queue, snapshots: Snapshots, policy:
       const run = queue.getRun?.(String(job.run_id));
       if (!run || run.provider_id !== job.provider_id || typeof run.json !== 'string') throw new Error('Missing immutable run policy');
       const stored = JSON.parse(run.json);
-      const expected = { http: policy, discovery: options.discovery ?? null, browser: options.browser ? { timeoutMs: options.browser.timeoutMs, maxBytes: options.browser.maxBytes } : null };
+      const expected = { http: policy, intervalMs: options.intervalMs, leaseMs: options.leaseMs, retryDelayMs: options.retryDelayMs, discovery: options.discovery ?? null, browser: options.browser ? { timeoutMs: options.browser.timeoutMs, maxBytes: options.browser.maxBytes, expectedSha256: options.browser.expectedSha256 } : null };
       const canonical = (value: unknown): string => {
         if (Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
         if (value !== null && typeof value === 'object') return '{'+Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>JSON.stringify(k)+':'+canonical(v)).join(',')+'}';
