@@ -7,7 +7,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 3) throw new Error('Unsupported database version');
+    if (version > 4) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -49,6 +49,15 @@ export function openStorage(path: string) {
       ) STRICT;
       CREATE INDEX crawl_jobs_ready ON crawl_jobs(state,available_at,lease_until);
       PRAGMA user_version = 3;`);
+    }
+    if (version < 4) {
+      db.exec(`CREATE TABLE page_observations (
+        job_id TEXT PRIMARY KEY REFERENCES crawl_jobs(id), provider_id TEXT NOT NULL REFERENCES providers(id),
+        url TEXT NOT NULL, final_url TEXT NOT NULL, hash TEXT NOT NULL, etag TEXT, last_modified TEXT,
+        observed_at INTEGER NOT NULL, changed INTEGER NOT NULL CHECK(changed IN (0,1))
+      ) STRICT;
+      CREATE INDEX page_history ON page_observations(provider_id,url,observed_at);
+      PRAGMA user_version = 4;`);
     }
     db.exec('COMMIT');
   } catch (error) {
@@ -117,6 +126,22 @@ export function openStorage(path: string) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(retryDelayMs) || retryDelayMs<0 || !Number.isSafeInteger(now+retryDelayMs)) throw new Error('Invalid retry delay');
       return db.prepare(`UPDATE crawl_jobs SET state=CASE WHEN ?=1 THEN 'done' WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,
         available_at=?,lease_token=NULL,lease_until=NULL WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?`).run(success?1:0,now+retryDelayMs,id,token,now).changes===1;
+    },
+    latestPage(providerId: string, url: string) {
+      return db.prepare('SELECT * FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC, rowid DESC LIMIT 1').get(providerId,url);
+    },
+    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null }) {
+      if (!Number.isSafeInteger(now) || !/^[a-f0-9]{64}$/.test(page.hash)) throw new Error('Invalid page metadata');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const job = db.prepare("SELECT provider_id,url FROM crawl_jobs WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?").get(id,token,now);
+        if (!job) { db.exec('ROLLBACK'); return false; }
+        const previous = db.prepare('SELECT hash FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(job.provider_id!,job.url!);
+        db.prepare('INSERT INTO page_observations (job_id,provider_id,url,final_url,hash,etag,last_modified,observed_at,changed) VALUES (?,?,?,?,?,?,?,?,?)').run(id,job.provider_id!,job.url!,page.finalUrl,page.hash,page.etag,page.lastModified,now,previous?.hash===page.hash?0:1);
+        db.prepare("UPDATE crawl_jobs SET state='done',lease_token=NULL,lease_until=NULL WHERE id=?").run(id);
+        db.exec('COMMIT');
+        return true;
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
     close() { db.close(); }
   };
