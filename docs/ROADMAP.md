@@ -18,3 +18,5 @@ Representative schema and sample record; export destination; local versus shared
 
 ## MVP
 Phases 0–3 establish schema import, one provider, URL discovery, static/browser fetch, rules, evidence, entity resolution, validation, versioned JSON export and incremental refresh. Security controls are implemented alongside their components, not deferred.
+
+Phase 1 update: sample inference, initial field catalog and scoped configuration resolver committed; full schema IR, rules/context persistence and provider integration remain pending.
