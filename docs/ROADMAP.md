@@ -20,3 +20,7 @@ Representative schema and sample record; export destination; local versus shared
 Phases 0–3 establish schema import, one provider, URL discovery, static/browser fetch, rules, evidence, entity resolution, validation, versioned JSON export and incremental refresh. Security controls are implemented alongside their components, not deferred.
 
 Phase 1 update: sample inference, initial field catalog and scoped configuration resolver committed; full schema IR, rules/context persistence and provider integration remain pending.
+
+## Rules and context foundation
+
+Initial extraction rule validation and context selection are implemented. Rules CI passed at `eda6847`; context tests are pending CI verification. Context selection uses a character budget, preserves provenance, and reports omitted entries. Full scoped persistence, token budgeting, schema IR and provider integration remain pending.
