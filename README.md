@@ -146,3 +146,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 ## Author
 
 Ahmed — [GitHub](https://github.com/Ahmedz182)
+
+## Managed robots transport
+
+Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retrieval, conservative rule matching and managed transport composition. Missing robots (404/410) permits access; other errors and redirects deny access. Percent-encoded paths and unsupported rule encodings are conservatively denied. Managed transport must be selected by the caller; persistent run policy, mandatory worker wiring, complete RFC 9309 handling and browser fallback remain pending. New tests await CI.
