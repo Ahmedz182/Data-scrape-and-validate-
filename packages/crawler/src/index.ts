@@ -33,3 +33,7 @@ export { createPoliteTransport } from './politeness.js';
 export type { RobotsDecision } from './politeness.js';
 
 export { parseRobots, createRobotsResolver, createManagedTransport } from './robots.js';
+
+export { classifyPage } from './classification.js';
+export { escalatePage } from './browser.js';
+export type { BrowserRenderer } from './browser.js';
