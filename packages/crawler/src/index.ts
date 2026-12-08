@@ -26,3 +26,5 @@ export type { HttpPolicy, CacheValidators, GuardedTransport } from './http.js';
 
 export { guardedTransport, isPublicAddress } from './network.js';
 export { parseHtml } from './html.js';
+
+export { processNextJob } from './worker.js';
