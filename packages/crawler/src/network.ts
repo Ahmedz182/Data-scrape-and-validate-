@@ -28,7 +28,7 @@ export const guardedTransport: GuardedTransport = async (input, init) => {
   }
   return new Promise<Response>((resolve,reject) => {
     const req = request(url, {
-      method: 'GET', agent: false, family: 4, autoSelectFamily: false,
+      method: 'GET', agent: false, family: 4,
       headers: outgoing, ...(signal ? { signal } : {}),
       lookup: (_hostname, _options, callback) => callback(null,address,4)
     }, res => {
