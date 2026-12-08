@@ -72,3 +72,7 @@ Browser classification CI passed at `c4e965c`. Pinned Playwright 1.58.2 and adde
 ## Managed worker integration
 
 Playwright adapter typecheck and existing tests passed in CI #121. Added managed worker composition, optional browser escalation, access-challenge rejection and rendered snapshot publication. Browser-enabled runs disable conditional HTTP reuse to avoid mixing raw and rendered representations. Mock renderer integration test added. Live browser tests, OS egress isolation, verified browser provisioning, raw-to-rendered provenance links and persistent run policies remain pending. Phase 2 acceptance is not complete; new CI unverified.
+
+## Acceptance follow-up
+
+CI #139 passed typecheck and unit tests; browser installation failed on Ubuntu 26.04. Browser CI now targets Ubuntu 24.04. Managed workers reject missing or mismatched immutable HTTP, discovery and browser-limit policies before fetching. Trusted platform digests, complete policy binding (including browser digest and pacing), OS-level egress isolation and successful real Chromium CI remain acceptance blockers. Browser rendering remains experimental.
