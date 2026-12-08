@@ -7,3 +7,7 @@
 - Add initial unit tests and CI workflow; execution not yet verified.
 
 - Add sample JSON inference, explicit field catalogs and scoped configuration resolution with conflict tests.
+
+## Rules and context foundation
+
+Initial extraction rule validation and context selection are implemented. Rules CI passed at `eda6847`; context tests are pending CI verification. Context selection uses a character budget, preserves provenance, and reports omitted entries. Full scoped persistence, token budgeting, schema IR and provider integration remain pending.
