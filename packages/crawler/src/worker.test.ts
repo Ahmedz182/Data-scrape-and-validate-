@@ -41,3 +41,20 @@ it('schedules discovered pages within depth and page budgets', async () => {
     expect((await processNextJob(queue,snapshots,policy,transport,options)).state).toBe('idle');
   } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
 });
+
+it('publishes rendered content without reusing HTTP validators', async () => {
+  const dir = await mkdtemp(join(tmpdir(),'rendered-'));
+  const queue = openStorage(':memory:');
+  try {
+    const url='https://example.com/';
+    queue.addProvider({id:'p',name:'Provider',website:url});
+    queue.enqueueJob({id:'root',runId:'r',providerId:'p',url,maxAttempts:1,now:100});
+    const snapshots=openSnapshots(dir);
+    const html='<main>Rendered camp details</main>';
+    const result=await processNextJob(queue,snapshots,{allowedOrigins:[url],timeoutMs:1000,maxBytes:1000,maxRedirects:0},async()=>new Response('<div id="root"></div><script src="/app.js"></script>',{headers:{etag:'"shell"'}}),{leaseMs:3000,retryDelayMs:0,now:()=>100,browser:{timeoutMs:1000,maxBytes:1000,renderer:{render:async()=>({url,html})}}});
+    expect(result.state).toBe('done');
+    const page=queue.latestPage('p',url);
+    expect(page?.etag).toBeNull();
+    expect((await snapshots.read(String(page?.hash))).toString()).toBe(html);
+  } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
+});
