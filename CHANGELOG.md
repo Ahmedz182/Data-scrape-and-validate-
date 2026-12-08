@@ -55,3 +55,7 @@ Managed robots CI passed at `541ea52`. Added heuristic static/dynamic-shell/acce
 ## Experimental Playwright adapter
 
 Browser classification CI passed at `c4e965c`. Pinned Playwright 1.58.2 and added a fresh sandboxed Chromium context with intercepted GET requests, blocked service workers and WebSockets, same-origin allowlist, request and byte budgets, and abort cleanup. Use a managed guarded transport. Install Chromium for development with `npx playwright install chromium`. This is not a production security boundary: OS-level egress isolation, checksum-verified provisioning, live browser tests, redirect handling and worker integration remain pending. Latest CI unverified.
+
+## Managed worker integration
+
+Playwright adapter typecheck and existing tests passed in CI #121. Added managed worker composition, optional browser escalation, access-challenge rejection and rendered snapshot publication. Browser-enabled runs disable conditional HTTP reuse to avoid mixing raw and rendered representations. Mock renderer integration test added. Live browser tests, OS egress isolation, verified browser provisioning, raw-to-rendered provenance links and persistent run policies remain pending. Phase 2 acceptance is not complete; new CI unverified.
