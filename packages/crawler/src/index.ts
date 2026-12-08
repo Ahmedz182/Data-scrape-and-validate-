@@ -23,3 +23,6 @@ export function collectUrls(inputs: readonly string[], base: string, allowedOrig
 
 export { fetchPage } from './http.js';
 export type { HttpPolicy, CacheValidators, GuardedTransport } from './http.js';
+
+export { guardedTransport, isPublicAddress } from './network.js';
+export { parseHtml } from './html.js';
