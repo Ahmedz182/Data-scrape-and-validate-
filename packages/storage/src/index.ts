@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -7,7 +7,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 2) throw new Error('Unsupported database version');
+    if (version > 3) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -38,6 +38,17 @@ export function openStorage(path: string) {
         UNIQUE(offering_id,location_id)
       ) STRICT;
       PRAGMA user_version = 2;`);
+    }
+    if (version < 3) {
+      db.exec(`CREATE TABLE crawl_jobs (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, provider_id TEXT NOT NULL REFERENCES providers(id),
+        url TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','done','failed')),
+        attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL CHECK(max_attempts > 0),
+        available_at INTEGER NOT NULL, lease_until INTEGER, lease_token TEXT,
+        UNIQUE(run_id,provider_id,url)
+      ) STRICT;
+      CREATE INDEX crawl_jobs_ready ON crawl_jobs(state,available_at,lease_until);
+      PRAGMA user_version = 3;`);
     }
     db.exec('COMMIT');
   } catch (error) {
@@ -82,6 +93,30 @@ export function openStorage(path: string) {
     },
     getProvider(id: string) {
       return db.prepare('SELECT id,name,website FROM providers WHERE id = ?').get(id);
+    },
+    enqueueJob(job: { id: string; runId: string; providerId: string; url: string; maxAttempts: number; now: number }) {
+      if (!Number.isSafeInteger(job.maxAttempts) || job.maxAttempts < 1 || !Number.isSafeInteger(job.now)) throw new Error('Invalid job limits');
+      const url = new URL(job.url);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid job URL');
+      url.hash = '';
+      return db.prepare('INSERT INTO crawl_jobs (id,run_id,provider_id,url,max_attempts,available_at) VALUES (?,?,?,?,?,?) ON CONFLICT(run_id,provider_id,url) DO NOTHING').run(job.id,job.runId,job.providerId,url.href,job.maxAttempts,job.now).changes === 1;
+    },
+    claimJob(now: number, leaseMs: number) {
+      if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs <= 0 || !Number.isSafeInteger(now + leaseMs)) throw new Error('Invalid lease');
+      db.prepare("UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE state='leased' AND lease_until<=? AND attempts>=max_attempts").run(now);
+      const token = randomUUID();
+      return db.prepare(`UPDATE crawl_jobs SET state='leased',attempts=attempts+1,lease_token=?,lease_until=?
+        WHERE id=(SELECT id FROM crawl_jobs WHERE attempts<max_attempts AND ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) ORDER BY available_at,id LIMIT 1)
+        RETURNING id,url,run_id,provider_id,attempts,lease_token,lease_until`).get(token,now+leaseMs,now,now);
+    },
+    heartbeatJob(id: string, token: string, now: number, leaseMs: number) {
+      if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs<=0 || !Number.isSafeInteger(now+leaseMs)) throw new Error('Invalid lease');
+      return db.prepare("UPDATE crawl_jobs SET lease_until=MAX(lease_until,?) WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?").run(now+leaseMs,id,token,now).changes===1;
+    },
+    finishJob(id: string, token: string, now: number, success: boolean, retryDelayMs = 0) {
+      if (!Number.isSafeInteger(now) || !Number.isSafeInteger(retryDelayMs) || retryDelayMs<0 || !Number.isSafeInteger(now+retryDelayMs)) throw new Error('Invalid retry delay');
+      return db.prepare(`UPDATE crawl_jobs SET state=CASE WHEN ?=1 THEN 'done' WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,
+        available_at=?,lease_token=NULL,lease_until=NULL WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?`).run(success?1:0,now+retryDelayMs,id,token,now).changes===1;
     },
     close() { db.close(); }
   };
