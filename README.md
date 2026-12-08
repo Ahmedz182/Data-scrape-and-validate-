@@ -19,3 +19,7 @@ Requires Node.js 24 and npm. Run `npm install`, `npm run typecheck` and `npm tes
 
 ## Author
 Ahmed — [ahmedmughal3182@gmail.com](mailto:ahmedmughal3182@gmail.com)
+
+## Rules and context foundation
+
+Initial extraction rule validation and context selection are implemented. Rules CI passed at `eda6847`; context tests are pending CI verification. Context selection uses a character budget, preserves provenance, and reports omitted entries. Full scoped persistence, token budgeting, schema IR and provider integration remain pending.
