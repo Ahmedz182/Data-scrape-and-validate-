@@ -7,7 +7,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 4) throw new Error('Unsupported database version');
+    if (version > 5) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -58,6 +58,9 @@ export function openStorage(path: string) {
       ) STRICT;
       CREATE INDEX page_history ON page_observations(provider_id,url,observed_at);
       PRAGMA user_version = 4;`);
+    }
+    if (version < 5) {
+      db.exec('ALTER TABLE crawl_jobs ADD COLUMN depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0); PRAGMA user_version=5;');
     }
     db.exec('COMMIT');
   } catch (error) {
@@ -116,7 +119,7 @@ export function openStorage(path: string) {
       const token = randomUUID();
       return db.prepare(`UPDATE crawl_jobs SET state='leased',attempts=attempts+1,lease_token=?,lease_until=?
         WHERE id=(SELECT id FROM crawl_jobs WHERE attempts<max_attempts AND ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) ORDER BY available_at,id LIMIT 1)
-        RETURNING id,url,run_id,provider_id,attempts,lease_token,lease_until`).get(token,now+leaseMs,now,now);
+        RETURNING id,url,run_id,provider_id,attempts,lease_token,lease_until,depth`).get(token,now+leaseMs,now,now);
     },
     heartbeatJob(id: string, token: string, now: number, leaseMs: number) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs<=0 || !Number.isSafeInteger(now+leaseMs)) throw new Error('Invalid lease');
@@ -130,14 +133,28 @@ export function openStorage(path: string) {
     latestPage(providerId: string, url: string) {
       return db.prepare('SELECT * FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC, rowid DESC LIMIT 1').get(providerId,url);
     },
-    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null }) {
+    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }) {
       if (!Number.isSafeInteger(now) || !/^[a-f0-9]{64}$/.test(page.hash)) throw new Error('Invalid page metadata');
       db.exec('BEGIN IMMEDIATE');
       try {
-        const job = db.prepare("SELECT provider_id,url FROM crawl_jobs WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?").get(id,token,now);
+        const job = db.prepare("SELECT provider_id,url,run_id,depth FROM crawl_jobs WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?").get(id,token,now);
         if (!job) { db.exec('ROLLBACK'); return false; }
         const previous = db.prepare('SELECT hash FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(job.provider_id!,job.url!);
         db.prepare('INSERT INTO page_observations (job_id,provider_id,url,final_url,hash,etag,last_modified,observed_at,changed) VALUES (?,?,?,?,?,?,?,?,?)').run(id,job.provider_id!,job.url!,page.finalUrl,page.hash,page.etag,page.lastModified,now,previous?.hash===page.hash?0:1);
+        if (discovery) {
+          if (![discovery.maxDepth,discovery.maxPages,discovery.maxAttempts].every(Number.isSafeInteger) || discovery.maxDepth<0 || discovery.maxPages<1 || discovery.maxAttempts<1) throw new Error('Invalid crawl budget');
+          const depth = Number(job.depth)+1;
+          if (depth<=discovery.maxDepth) {
+            let count = Number(db.prepare('SELECT count(*) AS total FROM crawl_jobs WHERE run_id=? AND provider_id=?').get(job.run_id!,job.provider_id!)?.total);
+            for (const input of discovery.links) {
+              if (count>=discovery.maxPages) break;
+              const url = new URL(input);
+              if (url.protocol!=='https:' || url.username || url.password) continue;
+              url.hash='';
+              count += Number(db.prepare('INSERT INTO crawl_jobs (id,run_id,provider_id,url,max_attempts,available_at,depth) VALUES (?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id,url) DO NOTHING').run(randomUUID(),job.run_id!,job.provider_id!,url.href,discovery.maxAttempts,now,depth).changes);
+            }
+          }
+        }
         db.prepare("UPDATE crawl_jobs SET state='done',lease_token=NULL,lease_until=NULL WHERE id=?").run(id);
         db.exec('COMMIT');
         return true;
