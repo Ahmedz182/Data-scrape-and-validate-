@@ -39,3 +39,7 @@ HTTP foundation CI passed at `ff3f427`. Added HTTPS-only IPv4 transport with pub
 ## Crawl worker and page history
 
 CI #80 failed on an unsupported HTTPS request option; removed it while retaining explicit IPv4 selection. Migration v4 adds page observations and atomic lease-fenced publication. Single-job worker integrates conditional fetch, snapshot storage, HTML parsing and hash-based change detection. Mock-transport integration test added. Automatic link scheduling, robots/politeness, per-run policies, live tests and browser fallback remain pending. New CI verification pending.
+
+## Bounded crawl management
+
+Worker CI passed at `b5dbfea`. Migration v5 adds crawl depth and atomic discovered-link scheduling with per-run/provider page budgets. Optional polite transport gates requests through injected robots decisions and spaces request starts per origin in one process. Robots retrieval/parser, mandatory gate wiring, persistent run policies, seed budget enforcement, cross-process throttling and browser fallback remain pending. New tests await CI.
