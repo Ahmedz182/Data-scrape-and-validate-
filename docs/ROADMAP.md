@@ -36,3 +36,7 @@ Storage v1 CI passed at `9cb4b7e`. Migration v2 adds immutable schema snapshots,
 ## Crawler foundation
 
 Phase 2 started with URL canonicalization, fragment removal, deduplication and exact-origin filtering. Query order and trailing slashes are preserved to avoid changing resource semantics. No network fetching is implemented; DNS/IP checks, redirect validation, robots policies, persistent jobs and browser escalation remain pending. Unit tests added; new CI verification pending.
+
+## Persistent crawl queue
+
+Migration v3 adds per-run/provider URL deduplication, atomic claims, lease tokens, heartbeat extension, delayed retries and bounded attempts. Expired workers cannot finish reclaimed jobs. Restart regression tests added; new CI pending. Run metadata, worker orchestration, network safety and atomic result publication remain pending.
