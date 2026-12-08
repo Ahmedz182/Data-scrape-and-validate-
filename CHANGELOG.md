@@ -19,3 +19,7 @@ Context foundation CI passed at `497c169`. Initial SQLite storage uses Node 24 n
 ## Provider hierarchy and schema persistence
 
 Storage v1 CI passed at `9cb4b7e`. Migration v2 adds immutable schema snapshots, provider/location/offering records and provider-isolated offering-location associations. Regression tests cover duplicate and cross-provider links. New CI verification, explicit migration-upgrade tests, full schema compilation integration, session hierarchy and provider CRUD remain pending.
+
+## Crawler foundation
+
+Phase 2 started with URL canonicalization, fragment removal, deduplication and exact-origin filtering. Query order and trailing slashes are preserved to avoid changing resource semantics. No network fetching is implemented; DNS/IP checks, redirect validation, robots policies, persistent jobs and browser escalation remain pending. Unit tests added; new CI verification pending.
