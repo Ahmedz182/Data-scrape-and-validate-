@@ -24,3 +24,20 @@ it('publishes page history and reuses unchanged snapshots', async () => {
     expect(queue.latestPage('p',url)?.changed).toBe(0);
   } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
 });
+
+it('schedules discovered pages within depth and page budgets', async () => {
+  const dir = await mkdtemp(join(tmpdir(),'discovery-'));
+  const queue = openStorage(':memory:');
+  try {
+    const url = 'https://example.com/';
+    queue.addProvider({id:'p',name:'Provider',website:url});
+    queue.enqueueJob({id:'root',runId:'r',providerId:'p',url,maxAttempts:1,now:100});
+    const policy = {allowedOrigins:[url],timeoutMs:1000,maxBytes:1000,maxRedirects:0};
+    const options = {leaseMs:2000,retryDelayMs:0,now:()=>100,discovery:{maxDepth:1,maxPages:2,maxAttempts:1}};
+    const transport = async () => new Response('<a href="/a">A</a><a href="/b">B</a>');
+    const snapshots = openSnapshots(dir);
+    expect((await processNextJob(queue,snapshots,policy,transport,options)).state).toBe('done');
+    expect((await processNextJob(queue,snapshots,policy,transport,options)).state).toBe('done');
+    expect((await processNextJob(queue,snapshots,policy,transport,options)).state).toBe('idle');
+  } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
+});
