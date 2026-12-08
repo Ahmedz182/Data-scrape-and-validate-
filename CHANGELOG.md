@@ -43,3 +43,7 @@ CI #80 failed on an unsupported HTTPS request option; removed it while retaining
 ## Bounded crawl management
 
 Worker CI passed at `b5dbfea`. Migration v5 adds crawl depth and atomic discovered-link scheduling with per-run/provider page budgets. Optional polite transport gates requests through injected robots decisions and spaces request starts per origin in one process. Robots retrieval/parser, mandatory gate wiring, persistent run policies, seed budget enforcement, cross-process throttling and browser fallback remain pending. New tests await CI.
+
+## Managed robots transport
+
+Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retrieval, conservative rule matching and managed transport composition. Missing robots (404/410) permits access; other errors and redirects deny access. Percent-encoded paths and unsupported rule encodings are conservatively denied. Managed transport must be selected by the caller; persistent run policy, mandatory worker wiring, complete RFC 9309 handling and browser fallback remain pending. New tests await CI.
