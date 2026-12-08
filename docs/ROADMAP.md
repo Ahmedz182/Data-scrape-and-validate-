@@ -60,3 +60,7 @@ Worker CI passed at `b5dbfea`. Migration v5 adds crawl depth and atomic discover
 ## Managed robots transport
 
 Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retrieval, conservative rule matching and managed transport composition. Missing robots (404/410) permits access; other errors and redirects deny access. Percent-encoded paths and unsupported rule encodings are conservatively denied. Managed transport must be selected by the caller; persistent run policy, mandatory worker wiring, complete RFC 9309 handling and browser fallback remain pending. New tests await CI.
+
+## Browser escalation foundation
+
+Managed robots CI passed at `541ea52`. Added heuristic static/dynamic-shell/access-challenge classification and an injected browser renderer contract with scope, timeout signal and output-size checks. Access challenges do not trigger escalation. Concrete Playwright adapter, network isolation, pinned browser provisioning, mandatory managed transport and worker integration remain pending. New tests await CI.
