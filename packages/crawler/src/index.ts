@@ -37,3 +37,5 @@ export { parseRobots, createRobotsResolver, createManagedTransport } from './rob
 export { classifyPage } from './classification.js';
 export { escalatePage } from './browser.js';
 export type { BrowserRenderer } from './browser.js';
+
+export { createPlaywrightRenderer } from './playwright.js';
