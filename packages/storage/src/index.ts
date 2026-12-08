@@ -121,3 +121,5 @@ export function openStorage(path: string) {
     close() { db.close(); }
   };
 }
+
+export { openSnapshots } from './snapshots.js';
