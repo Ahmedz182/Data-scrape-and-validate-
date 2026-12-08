@@ -1,3 +1,4 @@
+import { readlink } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { verifyChromium } from './provisioning.js';
 import type { BrowserRenderer } from './browser.js';
@@ -9,6 +10,11 @@ export function createPlaywrightRenderer(transport: GuardedTransport, expectedSh
       options.signal.throwIfAborted();
       const allowed = new Set(options.allowedOrigins.map(value=>new URL(value).origin));
       const executablePath = expectedSha256 ? await verifyChromium(expectedSha256) : undefined;
+      if (expectedSha256) {
+        if (process.platform !== 'linux') throw new Error('Verified browser isolation is not supported on this platform');
+        if (await readlink('/proc/self/ns/net') === await readlink('/proc/1/ns/net')) throw new Error('Dedicated network namespace required');
+        throw new Error('Verified browser egress broker not yet available');
+      }
       const browser = await chromium.launch({headless:true,chromiumSandbox:true,...(executablePath ? {executablePath} : {}),args:['--disable-background-networking','--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp']});
       const abort = () => { void browser.close().catch(()=>{}); };
       options.signal.addEventListener('abort',abort,{once:true});
