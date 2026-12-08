@@ -2,7 +2,7 @@
 
 AI-powered web crawling and structured data platform. Local-first, schema-driven and evidence-backed.
 
-**Status:** Architecture and planning; implementation not yet available.
+**Status:** Early development; TypeScript foundation committed, CI verification pending.
 
 ## Planned capabilities
 - Import user-defined JSON Schema and sample JSON.
@@ -15,7 +15,7 @@ AI-powered web crawling and structured data platform. Local-first, schema-driven
 Tauri 2 + React/TypeScript desktop UI; separate Node.js/TypeScript engine; Cheerio, Playwright, Ajv, Zod, SQLite and local evidence files. See [architecture](docs/ARCHITECTURE.md).
 
 ## Development
-No runnable application or installation commands yet. See [roadmap](docs/ROADMAP.md), [development guide](docs/DEVELOPMENT.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changelog](CHANGELOG.md).
+Requires Node.js 24 and npm. Run `npm install`, `npm run typecheck` and `npm test` from the repository root. No runnable desktop application yet. See [roadmap](docs/ROADMAP.md), [development guide](docs/DEVELOPMENT.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changelog](CHANGELOG.md).
 
 ## Author
 Ahmed — [ahmedmughal3182@gmail.com](mailto:ahmedmughal3182@gmail.com)
