@@ -39,3 +39,5 @@ export { escalatePage } from './browser.js';
 export type { BrowserRenderer } from './browser.js';
 
 export { createPlaywrightRenderer } from './playwright.js';
+
+export { createManagedWorker } from './managed-worker.js';
