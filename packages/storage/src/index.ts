@@ -7,7 +7,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 5) throw new Error('Unsupported database version');
+    if (version > 6) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -62,6 +62,14 @@ export function openStorage(path: string) {
     if (version < 5) {
       db.exec('ALTER TABLE crawl_jobs ADD COLUMN depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0); PRAGMA user_version=5;');
     }
+    if (version < 6) {
+      db.exec(`CREATE TABLE crawl_runs (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id), configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash)) STRICT;
+      CREATE TRIGGER crawl_runs_no_update BEFORE UPDATE ON crawl_runs BEGIN SELECT RAISE(ABORT,'Immutable run'); END;
+      CREATE TRIGGER crawl_runs_no_delete BEFORE DELETE ON crawl_runs BEGIN SELECT RAISE(ABORT,'Immutable run'); END;
+      ALTER TABLE page_observations ADD COLUMN raw_hash TEXT;
+      ALTER TABLE page_observations ADD COLUMN rendered_hash TEXT;
+      PRAGMA user_version=6;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -106,8 +114,16 @@ export function openStorage(path: string) {
     getProvider(id: string) {
       return db.prepare('SELECT id,name,website FROM providers WHERE id = ?').get(id);
     },
+    createRun(run: { id: string; providerId: string; configurationHash: string }) {
+      db.prepare('INSERT INTO crawl_runs(id,provider_id,configuration_hash) VALUES (?,?,?)').run(run.id,run.providerId,run.configurationHash);
+    },
+    getRun(id: string) {
+      return db.prepare('SELECT r.*,c.json FROM crawl_runs r JOIN configuration_versions c ON c.hash=r.configuration_hash WHERE r.id=?').get(id);
+    },
     enqueueJob(job: { id: string; runId: string; providerId: string; url: string; maxAttempts: number; now: number }) {
       if (!Number.isSafeInteger(job.maxAttempts) || job.maxAttempts < 1 || !Number.isSafeInteger(job.now)) throw new Error('Invalid job limits');
+      const run = db.prepare('SELECT provider_id FROM crawl_runs WHERE id=?').get(job.runId);
+      if (run && run.provider_id!==job.providerId) throw new Error('Run provider mismatch');
       const url = new URL(job.url);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid job URL');
       url.hash = '';
@@ -133,7 +149,7 @@ export function openStorage(path: string) {
     latestPage(providerId: string, url: string) {
       return db.prepare('SELECT * FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC, rowid DESC LIMIT 1').get(providerId,url);
     },
-    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }) {
+    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null; rawHash?: string; renderedHash?: string }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }) {
       if (!Number.isSafeInteger(now) || !/^[a-f0-9]{64}$/.test(page.hash)) throw new Error('Invalid page metadata');
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -141,6 +157,10 @@ export function openStorage(path: string) {
         if (!job) { db.exec('ROLLBACK'); return false; }
         const previous = db.prepare('SELECT hash FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(job.provider_id!,job.url!);
         db.prepare('INSERT INTO page_observations (job_id,provider_id,url,final_url,hash,etag,last_modified,observed_at,changed) VALUES (?,?,?,?,?,?,?,?,?)').run(id,job.provider_id!,job.url!,page.finalUrl,page.hash,page.etag,page.lastModified,now,previous?.hash===page.hash?0:1);
+        if (page.rawHash || page.renderedHash) {
+          if (!page.rawHash || !/^[a-f0-9]{64}$/.test(page.rawHash) || (page.renderedHash && (!/^[a-f0-9]{64}$/.test(page.renderedHash) || page.renderedHash!==page.hash)) || (!page.renderedHash && page.rawHash!==page.hash)) throw new Error('Invalid snapshot provenance');
+          db.prepare('UPDATE page_observations SET raw_hash=?,rendered_hash=? WHERE job_id=?').run(page.rawHash,page.renderedHash??null,id);
+        }
         if (discovery) {
           if (![discovery.maxDepth,discovery.maxPages,discovery.maxAttempts].every(Number.isSafeInteger) || discovery.maxDepth<0 || discovery.maxPages<1 || discovery.maxAttempts<1) throw new Error('Invalid crawl budget');
           const depth = Number(job.depth)+1;
