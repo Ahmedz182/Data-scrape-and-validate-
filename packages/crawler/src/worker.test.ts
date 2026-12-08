@@ -61,3 +61,16 @@ it('publishes rendered content without reusing HTTP validators', async () => {
     expect((await snapshots.read(String(page?.hash))).toString()).toBe(html);
   } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
 });
+
+it('rejects missing immutable run policy before fetching',async()=>{
+  const queue=openStorage(':memory:');
+  const url='https://example.com/';
+  try {
+    queue.addProvider({id:'p',name:'Provider',website:url});
+    queue.enqueueJob({id:'j',runId:'r',providerId:'p',url,maxAttempts:1,now:100});
+    let calls=0;
+    const result=await processNextJob(queue,openSnapshots('unused'),{allowedOrigins:[url],timeoutMs:1000,maxBytes:1000,maxRedirects:0},async()=>{calls++;return new Response('test');},{leaseMs:2000,retryDelayMs:0,now:()=>100,requireRun:true});
+    expect(result.state).toBe('attempt_failed');
+    expect(calls).toBe(0);
+  } finally {queue.close();}
+});
