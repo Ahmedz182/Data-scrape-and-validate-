@@ -15,3 +15,7 @@ Use TypeScript, deterministic logic where possible, Vitest unit/integration test
 Use Node.js 24 and npm workspaces. Run `npm install`, `npm run typecheck`, and `npm test`. Initial contracts, JSON Schema validation and configuration snapshot packages are present. CI verification and a committed lockfile are pending.
 
 Schema inference is conservative; inferred fields are not required by default. Field catalogs currently reject references and composition and support simple field names only. Configuration resolution supports numeric restrict and array append; broader policy types remain pending. Tests are not yet verified.
+
+## Rules and context foundation
+
+Initial extraction rule validation and context selection are implemented. Rules CI passed at `eda6847`; context tests are pending CI verification. Context selection uses a character budget, preserves provenance, and reports omitted entries. Full scoped persistence, token budgeting, schema IR and provider integration remain pending.
