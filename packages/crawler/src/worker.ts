@@ -7,6 +7,7 @@ import { classifyPage } from './classification.js';
 
 type Row = Record<string, unknown>;
 interface Queue {
+  getRun?(id: string): Row | undefined;
   claimJob(now: number, leaseMs: number): Row | undefined;
   latestPage(providerId: string, url: string): Row | undefined;
   publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null; rawHash?: string; renderedHash?: string }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }): boolean;
@@ -16,13 +17,25 @@ interface Snapshots {
   save(body: Uint8Array): Promise<string>;
   read(hash: string): Promise<Uint8Array>;
 }
-export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; browser?: { renderer: BrowserRenderer; timeoutMs: number; maxBytes: number }; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
+export async function processNextJob(queue: Queue, snapshots: Snapshots, policy: HttpPolicy, transport: GuardedTransport, options: { leaseMs: number; retryDelayMs: number; now?: () => number; requireRun?: boolean; browser?: { renderer: BrowserRenderer; timeoutMs: number; maxBytes: number }; discovery?: { maxDepth: number; maxPages: number; maxAttempts: number } }) {
   const now = options.now ?? Date.now;
   if (options.leaseMs <= policy.timeoutMs + (options.browser?.timeoutMs ?? 0)) throw new Error('Lease must exceed HTTP timeout');
   const job = queue.claimJob(now(),options.leaseMs);
   if (!job) return { state: 'idle' as const };
   const id = String(job.id), token = String(job.lease_token), url = String(job.url);
   try {
+    if (options.requireRun) {
+      const run = queue.getRun?.(String(job.run_id));
+      if (!run || run.provider_id !== job.provider_id || typeof run.json !== 'string') throw new Error('Missing immutable run policy');
+      const stored = JSON.parse(run.json);
+      const expected = { http: policy, discovery: options.discovery ?? null, browser: options.browser ? { timeoutMs: options.browser.timeoutMs, maxBytes: options.browser.maxBytes } : null };
+      const canonical = (value: unknown): string => {
+        if (Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
+        if (value !== null && typeof value === 'object') return '{'+Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>JSON.stringify(k)+':'+canonical(v)).join(',')+'}';
+        return JSON.stringify(value);
+      };
+      if (canonical(stored)!==canonical(expected)) throw new Error('Run policy mismatch');
+    }
     const previous = queue.latestPage(String(job.provider_id),url);
     const validators: CacheValidators = {};
     if (!options.browser && previous?.final_url === url) {
