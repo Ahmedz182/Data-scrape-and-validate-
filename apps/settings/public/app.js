@@ -16,7 +16,7 @@ const messages = {
 };
 const errors = { profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
   live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
-  invalid_request: 'Check the connection fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
+  workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
 let state = { profiles: [], discovery: [] };
 let selected = null;
 let dirty = false;
@@ -31,7 +31,7 @@ async function request(path, method = 'GET', body) {
   const response = await fetch(path, { method, credentials: 'same-origin', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { $('#workspace').hidden = true; $('#session-gate').hidden = false; }
+    if (response.status === 401) { $('#workbench').hidden = true; $('#connections-heading').hidden = true; $('#workspace').hidden = true; $('#session-gate').hidden = false; }
     throw new Error(errors[data.error] ?? 'The app could not complete this request.');
   }
   return data;
@@ -119,7 +119,7 @@ function renderChecks() {
   if (!history.children.length) { const li = document.createElement('li'); li.textContent = 'No checks recorded for these settings.'; history.append(li); }
 }
 async function refresh(selectId) {
-  state = await request('/api/state'); $('#workspace').hidden = false; $('#session-gate').hidden = true;
+  state = await request('/api/state'); $('#workspace').hidden = !(location.hash === '#connections' || (!location.hash && location.pathname === '/settings')); $('#session-gate').hidden = true;
   if (selectId) selectProfile(state.profiles.find(entry => entry.profile.id === selectId) ?? null);
   else if (selected) {
     const actual = state.profiles.find(entry => entry.profile.id === selected.profile.id);
@@ -188,4 +188,4 @@ async function initialize() {
   try { await refresh(); selectProfile(state.profiles[0] ?? null); }
   catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
 }
-initialize();
+export { request, notify, initialize as initializeConnections };

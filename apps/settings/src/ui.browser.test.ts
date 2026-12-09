@@ -23,6 +23,7 @@ async function setup() {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(address.connectUrl);
+  await page.goto(address.origin + "/#connections");
   await page.waitForSelector('#workspace:not([hidden])');
   return { db, page, errors, calls: () => calls, close: async () => { await browser.close(); await app.close(); db.close(); await rm(directory, { recursive: true, force: true }); } };
 }

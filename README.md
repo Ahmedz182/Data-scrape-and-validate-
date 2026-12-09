@@ -29,8 +29,8 @@ The project is not limited to one industry. A provider with multiple branches, o
 | AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and flat draft mapping; live account verification pending | Initial foundation |
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
-| QA and versioning | Draft QA, immutable history, explicit reviewer decisions and approved JSON export; authenticated UI pending | Initial foundation |
-| Local settings application | Provider forms, session keys, native sign-in checks and consented live verification on loopback | Initial implementation |
+| QA and versioning | Authenticated draft review, immutable history, reviewer decisions and approved JSON export | Initial foundation |
+| Local workspace application | Catalog, sources/static crawls, recipes, extraction controls, review/exports and AI connections on loopback | Initial implementation |
 
 ## How the platform will work
 
@@ -116,15 +116,15 @@ For watch-mode testing:
 npm run test:watch
 ```
 
-The repository contains library packages, tests and a runnable local Settings UI. There is no complete crawler application or production API yet. The committed dependency lockfile supports reproducible installation with `npm ci --ignore-scripts`.
+The repository contains library packages, tests and a runnable local workspace UI. Full nested domain extraction, Povio publishing and a production API remain pending. The committed dependency lockfile supports reproducible installation with `npm ci --ignore-scripts`.
 
-To open provider settings:
+To open the local workspace:
 
 ```bash
 npm start
 ```
 
-Open the generated private launch file `data/settings/open-settings.html` in your browser. The app binds to `127.0.0.1:4317`; it is not published to the network. See [Settings and verification](docs/SETTINGS_APP.md).
+Use Node 24. Open the generated private launch file `data/settings/open-settings.html` in your browser. The app binds to `127.0.0.1:4317`; it is not published to the network. See [Settings and verification](docs/SETTINGS_APP.md).
 
 ## Design principles
 

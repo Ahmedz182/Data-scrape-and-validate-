@@ -58,13 +58,13 @@ export function extractionJobStorage(db: DatabaseSync) {
     getExtractionJob(providerId: string, id: string) {
       return read(db.prepare('SELECT * FROM extraction_jobs WHERE provider_id=? AND id=?').get(providerId, id));
     },
-    claimExtractionJob(adapterId: string, now: number, leaseMs: number) {
+    claimExtractionJob(adapterId: string, now: number, leaseMs: number, jobId?: string) {
       if (!isText(adapterId) || !time(now) || !time(leaseMs) || leaseMs < 1 || !time(now + leaseMs)) throw new Error('Invalid extraction lease');
-      db.prepare("UPDATE extraction_jobs SET state='failed',lease_token=NULL,lease_until=NULL,last_error='lease_expired' WHERE adapter_id=? AND state='leased' AND lease_until<=? AND attempts>=max_attempts").run(adapterId, now);
+      db.prepare("UPDATE extraction_jobs SET state='failed',lease_token=NULL,lease_until=NULL,last_error='lease_expired' WHERE adapter_id=? AND state='leased' AND lease_until<=? AND attempts>=max_attempts AND (? IS NULL OR id=?)").run(adapterId, now, jobId ?? null, jobId ?? null);
       return read(db.prepare(`UPDATE extraction_jobs SET state='leased',attempts=attempts+1,lease_token=?,lease_until=?
         WHERE id=(SELECT id FROM extraction_jobs WHERE adapter_id=? AND attempts<max_attempts AND
-          ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) ORDER BY available_at,id LIMIT 1) RETURNING *`)
-        .get(randomUUID(), now + leaseMs, adapterId, now, now));
+          ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) AND (? IS NULL OR id=?) ORDER BY available_at,id LIMIT 1) RETURNING *`)
+        .get(randomUUID(), now + leaseMs, adapterId, now, now,jobId??null,jobId??null));
     },
     failExtractionJob(id: string, token: string, now: number, retryDelayMs: number, code: 'invalid_plan' | 'source_unavailable' | 'extraction_failed' | 'publication_failed') {
       if (!time(now) || !time(retryDelayMs) || !time(now + retryDelayMs) ||

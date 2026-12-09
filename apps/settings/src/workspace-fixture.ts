@@ -1,0 +1,26 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { openStorage, openSnapshots } from '../../../packages/storage/src/index.js';
+import { createSettingsServer } from './server.js';
+// Deterministic test transport. Never contacts a website or a model provider.
+export async function workspaceFixture() {
+    const directory = await mkdtemp(join(tmpdir(), 'scraper-workspace-')), db = openStorage(join(directory, 'settings.sqlite'));
+    let calls = 0, crawls = 0;
+    const app = createSettingsServer({ storage: db, snapshots: openSnapshots(join(directory, 'snapshots')), staticDirectory: resolve('apps/settings/public'), environment: { PATH: '', TEST_KEY: 'fixture-key' },
+        verificationDependencies: { fetch: async (_url, init) => { calls++; const data = JSON.parse(JSON.parse(String(init?.body)).input).data; const facts = { facts: [{ recordKey: data.recordKey, fieldPath: 'name', status: 'observed', value: 'Cedar Camp', confidence: null, evidence: [{ sourceUrl: data.sources[0].sourceUrl, pageVersionId: data.sources[0].pageVersionId, snippet: 'Cedar Camp' }] }] }; return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] }); } },
+        crawlTransport: async (url) => { crawls++; return url.endsWith('/robots.txt') ? new Response('User-agent: *\nAllow: /') : new Response('<h1>Cedar Camp</h1>', { headers: { 'content-type': 'text/html' } }); } });
+    let address;
+    try {
+        address = await app.listen();
+    }
+    catch (error) {
+        db.close();
+        await rm(directory, { recursive: true, force: true });
+        throw error;
+    }
+    const connection = await fetch(address.connectUrl, { redirect: 'manual' });
+    const cookie = connection.headers.get('set-cookie')!.split(';')[0]!;
+    const call = async (path: string, method = 'GET', body?: unknown) => { const response = await fetch(address.origin + '/api/workspace/' + path, { method, headers: { cookie, origin: address.origin, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, data: await response.json() }; };
+    return { db, app, address, cookie, call, calls: () => calls, crawls: () => crawls, close: async () => { await app.close(); db.close(); await rm(directory, { recursive: true, force: true }); } };
+}

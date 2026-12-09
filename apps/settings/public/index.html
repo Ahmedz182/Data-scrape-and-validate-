@@ -3,14 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connections · Scraper</title>
+  <title>Workspace · Scraper</title>
   <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/workspace.js"></script>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span>Scraper<span class="local-label">Local workspace</span></a><span class="topbar-section">Settings</span></header>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span>Scraper<span class="local-label">Local workspace</span></a><span class="topbar-section">On this computer</span></header>
+  <nav id="workspace-nav" aria-label="Workspace"></nav>
   <main>
-    <div class="page-heading"><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>Provider connections</h1><p class="intro">Choose how your extraction jobs connect to AI.</p></div><span class="device-label">On this computer</span></div>
+    <div id="workbench" hidden></div>
+    <div id="connections-heading" class="page-heading" hidden><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>Provider connections</h1><p class="intro">Choose how your extraction jobs connect to AI.</p></div><span class="device-label">On this computer</span></div>
     <div id="session-gate" class="notice" hidden><h2>Connect to your local session</h2><p>Open <strong>data/settings/open-settings.html</strong> from the running app’s folder. The private launch link connects this browser to your settings.</p><button id="retry-session" type="button" class="secondary">Try again</button></div>
     <div id="workspace" class="workspace" hidden>
       <aside class="connections"><div class="section-heading"><h2>Your connections</h2><span id="profile-count" class="count">0</span></div><div id="profile-list" class="profile-list"></div><button id="add-profile" class="add-button" type="button"><span aria-hidden="true">＋</span>Add connection</button><p class="sidebar-note">API keys and CLI subscriptions are separate connections. Choose either for each provider.</p></aside>

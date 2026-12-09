@@ -6,6 +6,8 @@ import { extractionJobStorage } from './extraction-jobs.js';
 import { entityStorage } from './entities.js';
 import { providerProfileStorage } from './provider-profiles.js';
 import { verificationStorage } from './verifications.js';
+import { catalogStorage } from './catalog.js';
+import { workspaceStorage } from './workspace.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -13,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 12) throw new Error('Unsupported database version');
+    if (version > 13) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -171,6 +173,23 @@ export function openStorage(path: string) {
       CREATE TRIGGER provider_verifications_no_delete BEFORE DELETE ON provider_verifications BEGIN SELECT RAISE(ABORT,'Immutable provider verification'); END;
       PRAGMA user_version=12;`);
     }
+    if (version < 13) {
+      db.exec(`CREATE TABLE catalog_records (
+        id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('provider','location','offering','session')),
+        provider_id TEXT NOT NULL REFERENCES providers(id),location_id TEXT REFERENCES catalog_records(id),offering_id TEXT REFERENCES catalog_records(id),
+        satellite_ids TEXT NOT NULL,fields TEXT NOT NULL,on_hold INTEGER NOT NULL CHECK(on_hold IN (0,1)),discarded_at INTEGER,
+        version INTEGER NOT NULL CHECK(version>0),updated_at INTEGER NOT NULL,identity_scope TEXT NOT NULL,source_identity TEXT
+      ) STRICT;
+      CREATE UNIQUE INDEX catalog_source_identity ON catalog_records(kind,identity_scope,source_identity) WHERE source_identity IS NOT NULL;
+      CREATE TABLE catalog_history(record_id TEXT NOT NULL REFERENCES catalog_records(id),version INTEGER NOT NULL,json TEXT NOT NULL,reason TEXT NOT NULL,changed_at INTEGER NOT NULL,PRIMARY KEY(record_id,version)) STRICT;
+      CREATE TRIGGER catalog_history_no_update BEFORE UPDATE ON catalog_history BEGIN SELECT RAISE(ABORT,'Immutable catalog history'); END;
+      CREATE TRIGGER catalog_history_no_delete BEFORE DELETE ON catalog_history BEGIN SELECT RAISE(ABORT,'Immutable catalog history'); END;
+      CREATE TABLE workspace_recipes(id TEXT PRIMARY KEY,configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash)) STRICT;
+      CREATE TABLE workspace_runs(run_id TEXT PRIMARY KEY REFERENCES crawl_runs(id),state TEXT NOT NULL CHECK(state IN ('running','paused','cancelled','completed','failed'))) STRICT;
+      CREATE TABLE workspace_manual_sources(page_id TEXT PRIMARY KEY REFERENCES page_observations(job_id)) STRICT;
+      CREATE TABLE workspace_cancellations(id TEXT PRIMARY KEY REFERENCES extraction_jobs(id),cancelled_at INTEGER NOT NULL) STRICT;
+      PRAGMA user_version=13;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -183,6 +202,8 @@ export function openStorage(path: string) {
     ...entityStorage(db),
     ...providerProfileStorage(db),
     ...verificationStorage(db),
+    ...catalogStorage(db),
+    ...workspaceStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');
@@ -236,13 +257,13 @@ export function openStorage(path: string) {
       url.hash = '';
       return db.prepare('INSERT INTO crawl_jobs (id,run_id,provider_id,url,max_attempts,available_at) VALUES (?,?,?,?,?,?) ON CONFLICT(run_id,provider_id,url) DO NOTHING').run(job.id,job.runId,job.providerId,url.href,job.maxAttempts,job.now).changes === 1;
     },
-    claimJob(now: number, leaseMs: number) {
+    claimJob(now: number, leaseMs: number, runId?: string) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs <= 0 || !Number.isSafeInteger(now + leaseMs)) throw new Error('Invalid lease');
-      db.prepare("UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE state='leased' AND lease_until<=? AND attempts>=max_attempts").run(now);
+      db.prepare("UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE state='leased' AND lease_until<=? AND attempts>=max_attempts AND (? IS NULL OR run_id=?)").run(now,runId??null,runId??null);
       const token = randomUUID();
       return db.prepare(`UPDATE crawl_jobs SET state='leased',attempts=attempts+1,lease_token=?,lease_until=?
-        WHERE id=(SELECT id FROM crawl_jobs WHERE attempts<max_attempts AND ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) ORDER BY available_at,id LIMIT 1)
-        RETURNING id,url,run_id,provider_id,attempts,lease_token,lease_until,depth`).get(token,now+leaseMs,now,now);
+        WHERE id=(SELECT id FROM crawl_jobs WHERE attempts<max_attempts AND ((state='queued' AND available_at<=?) OR (state='leased' AND lease_until<=?)) AND (? IS NULL OR run_id=?) ORDER BY available_at,id LIMIT 1)
+        RETURNING id,url,run_id,provider_id,attempts,lease_token,lease_until,depth`).get(token,now+leaseMs,now,now,runId??null,runId??null);
     },
     heartbeatJob(id: string, token: string, now: number, leaseMs: number) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs<=0 || !Number.isSafeInteger(now+leaseMs)) throw new Error('Invalid lease');

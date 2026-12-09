@@ -1,0 +1,307 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
+import { createProviderAdapter, providerProfileSnapshot } from '../../../packages/providers/src/index.js';
+import type { VerificationDependencies } from '../../../packages/providers/src/verification.js';
+import { scheduleExtraction, processNextExtraction } from '../../../packages/orchestration/src/index.js';
+import { processNextJob } from '../../../packages/crawler/src/worker.js';
+import { guardedTransport } from '../../../packages/crawler/src/network.js';
+import { createManagedTransport } from '../../../packages/crawler/src/robots.js';
+import { parseHtml } from '../../../packages/crawler/src/html.js';
+import type { GuardedTransport } from '../../../packages/crawler/src/http.js';
+import { parseExtractionSnapshot } from '../../../packages/storage/src/extractions.js';
+import type { openStorage, openSnapshots } from '../../../packages/storage/src/index.js';
+type Storage = ReturnType<typeof openStorage>;
+type Snapshots = ReturnType<typeof openSnapshots>;
+type Task = {
+    controller: AbortController;
+    task: Promise<void>;
+    profileId?: string;
+    status: string;
+};
+const id = z.string().min(1).max(200);
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+export function createWorkspaceService(options: {
+    storage: Storage;
+    snapshots?: Snapshots | undefined;
+    environment: Record<string, string | undefined>;
+    dependencies?: Omit<VerificationDependencies, 'environment' | 'signal'> | undefined;
+    crawlTransport?: GuardedTransport | undefined;
+    domainBaseline?: unknown;
+    referenceHierarchy?: unknown;
+}) {
+    const db = options.storage;
+    db.recoverWorkspaceRuns();
+    const crawls = new Map<string, Task>();
+    const extractions = new Map<string, Task>();
+    const adapters = new Map<string, ReturnType<typeof createProviderAdapter>>();
+    const snapshots = () => { if (!options.snapshots)
+        throw new Error('Snapshots are unavailable'); return options.snapshots; };
+    const provider = (providerId: string) => { const p = db.getProvider(providerId); if (!p)
+        throw new Error('Unknown provider'); return p; };
+    const run = (providerId: string, runId: string) => { const result = db.getRun(runId); if (!result || result.provider_id !== providerId || !db.listWorkspaceRuns(providerId).some(row => row.id === runId))
+        throw new Error('Unknown provider run'); return result; };
+    return {
+        invalidateProfiles(profileId?: string) {
+            adapters.clear();
+            for (const [jobId, operation] of extractions)
+                if (!profileId || operation.profileId === profileId) {
+                    operation.controller.abort();
+                    operation.status = 'cancelling';
+                }
+        },
+        async close() {
+            for (const [id, task] of crawls) {
+                db.setWorkspaceRunState(id, 'paused');
+                task.controller.abort();
+            }
+            for (const task of extractions.values())
+                task.controller.abort();
+            await Promise.allSettled([...crawls.values(), ...extractions.values()].map(task => task.task));
+        },
+        async handle(path: string, method: string, search: URLSearchParams, body: unknown): Promise<{
+            status: number;
+            data: unknown;
+        } | undefined> {
+            if (!path.startsWith('/api/workspace/'))
+                return undefined;
+            const respond = (data: unknown, status = 200) => ({ status, data });
+            if (method === 'GET' && path === '/api/workspace/state') {
+                const providerId = search.get('providerId');
+                const records = db.listCatalogRecords(providerId ?? undefined);
+                return respond({ providers: db.listProviders(), records, recipes: db.listRecipes(),
+                    runs: providerId ? db.listWorkspaceRuns(providerId).map(row => ({ ...row, active: crawls.has(String(row.id)) })) : [],
+                    sources: providerId ? db.listPages(providerId) : [],
+                    extractionJobs: providerId ? db.listExtractionJobs(providerId).map(row => ({ ...row, active: extractions.has(String(row.id)), operationStatus: extractions.get(String(row.id))?.status ?? null })) : [],
+                    drafts: providerId ? db.listDrafts(providerId) : [] });
+            }
+            if (method === 'POST' && path === '/api/workspace/catalog')
+                return respond(db.saveCatalogRecord(body));
+            if (method === 'POST' && path === '/api/workspace/catalog/import') {
+                const input = z.strictObject({ document: z.unknown(), consent: z.literal(true) }).parse(body);
+                return respond(db.importCatalogHierarchy(input.document));
+            }
+            if (method === 'GET' && path === '/api/workspace/catalog/history')
+                return respond(db.catalogHistory(id.parse(search.get('id'))));
+            if (method === 'PUT' && path === '/api/workspace/recipes') {
+                const input = z.strictObject({ id: z.uuid().optional(), expectedHash: hash.nullable(), recipe: z.unknown() }).parse(body);
+                return respond(db.saveRecipe(input.recipe, input.id ?? randomUUID(), input.expectedHash));
+            }
+            if (method === 'GET' && path === '/api/workspace/domain')
+                return respond({ baseline: options.domainBaseline ?? null, example: options.referenceHierarchy ?? null,
+                    limitations: ['Flat scalar AI extraction is supported. Nested Gaggle mapping and Povio payload conformance are still pending.', 'Catalog editing/import is local. Nothing is sent to Povio.'] });
+            if (method === 'POST' && path === '/api/workspace/sources') {
+                const input = z.strictObject({ providerId: id, url: z.url(), html: z.string().min(1).max(200000) }).parse(body);
+                const owner = provider(input.providerId);
+                const url = new URL(input.url);
+                if (url.protocol !== 'https:' || url.username || url.password || url.origin !== new URL(String(owner.website)).origin)
+                    throw new Error('Source URL must match the provider website origin');
+                const bytes = Buffer.from(input.html);
+                if (bytes.length > 250000)
+                    throw new Error('Source is too large');
+                const runId = randomUUID(), pageId = randomUUID();
+                const configuration = createConfigurationSnapshot({ sourceKind: 'manual_upload' });
+                db.saveConfiguration(configuration);
+                db.createRun({ id: runId, providerId: input.providerId, configurationHash: configuration.hash });
+                db.enqueueJob({ id: pageId, providerId: input.providerId, runId, url: url.href, maxAttempts: 1, now: Date.now() });
+                const job = db.claimJob(Date.now(), 60000, runId)!;
+                try {
+                    const saved = await snapshots().save(bytes);
+                    if (!db.publishPage(pageId, String(job.lease_token), Date.now(), { finalUrl: url.href, hash: saved, rawHash: saved, etag: null, lastModified: null }))
+                        throw new Error('Source lease expired');
+                    db.markManualSource(pageId);
+                }
+                catch (error) {
+                    db.finishJob(pageId, String(job.lease_token), Date.now(), false);
+                    throw error;
+                }
+                return respond({ id: pageId, sourceKind: 'manual_upload' }, 201);
+            }
+            if (method === 'GET' && path === '/api/workspace/source') {
+                const providerId = id.parse(search.get('providerId'));
+                const pageId = id.parse(search.get('id'));
+                const page = db.getPageObservation(providerId, pageId);
+                if (!page)
+                    throw new Error('Unknown source');
+                const bytes = await snapshots().read(page.snapshotHash, 5000000);
+                const parsed = parseHtml(bytes.toString('utf8'), page.sourceUrl, [new URL(page.sourceUrl).origin]);
+                return respond({ ...page, title: parsed.title, text: parsed.text.slice(0, 40000), previewTruncated: parsed.text.length > 40000 });
+            }
+            if (method === 'POST' && path === '/api/workspace/runs') {
+                const input = z.strictObject({ providerId: id, seedUrl: z.url(), maxPages: z.number().int().min(1).max(100), maxDepth: z.number().int().min(0).max(5), consent: z.literal(true) }).parse(body);
+                const owner = provider(input.providerId);
+                const seed = new URL(input.seedUrl);
+                const allowedOrigin = new URL(String(owner.website)).origin;
+                if (seed.protocol !== 'https:' || seed.username || seed.password || seed.origin !== allowedOrigin)
+                    throw new Error('Seed URL must match the provider website origin');
+                const policy = { http: { allowedOrigins: [allowedOrigin], timeoutMs: 15000, maxBytes: 1000000, maxRedirects: 3 }, intervalMs: 1000,
+                    leaseMs: 25000, retryDelayMs: 0, discovery: { maxDepth: input.maxDepth, maxPages: input.maxPages, maxAttempts: 2 }, browser: null };
+                const configuration = createConfigurationSnapshot(policy);
+                db.saveConfiguration(configuration);
+                const runId = randomUUID();
+                db.createRun({ id: runId, providerId: input.providerId, configurationHash: configuration.hash });
+                db.enqueueJob({ id: randomUUID(), providerId: input.providerId, runId, url: seed.href, maxAttempts: 2, now: Date.now() });
+                db.registerWorkspaceRun(runId);
+                return respond({ id: runId }, 201);
+            }
+            if (method === 'GET' && path === '/api/workspace/run') {
+                const providerId = id.parse(search.get('providerId'));
+                const runId = id.parse(search.get('id'));
+                run(providerId, runId);
+                return respond({ jobs: db.listCrawlJobs(runId) });
+            }
+            if (method === 'POST' && path === '/api/workspace/run/control') {
+                const input = z.strictObject({ providerId: id, id, action: z.enum(['start', 'pause', 'cancel']), consent: z.boolean().optional() }).parse(body);
+                const stored = run(input.providerId, input.id);
+                const control = db.listWorkspaceRuns(input.providerId).find(row => row.id === input.id)!;
+                if (input.action === 'cancel') {
+                    db.setWorkspaceRunState(input.id, 'cancelled');
+                    crawls.get(input.id)?.controller.abort();
+                    return respond({ state: 'cancelled' });
+                }
+                if (input.action === 'pause') {
+                    db.setWorkspaceRunState(input.id, 'paused');
+                    return respond({ state: 'paused', afterCurrentPage: crawls.has(input.id) });
+                }
+                if (!input.consent || control.state === 'cancelled' || crawls.has(input.id) || crawls.size >= 2)
+                    throw new Error('Run cannot start: check consent or active work');
+                const configuration = db.getConfiguration(String(stored.configuration_hash));
+                if (!configuration)
+                    throw new Error('Run policy missing');
+                const policy = JSON.parse(configuration.json);
+                const controller = new AbortController();
+                const operation: Task = { controller, task: Promise.resolve(), status: 'running' };
+                crawls.set(input.id, operation);
+                db.setWorkspaceRunState(input.id, 'running');
+                operation.task = (async () => {
+                    try {
+                        const raw = options.crawlTransport ?? guardedTransport;
+                        const transport = createManagedTransport((url, init) => raw(url, { ...init, signal: AbortSignal.any([controller.signal, ...(init.signal ? [init.signal] : [])]) }), policy.intervalMs);
+                        const scoped = { ...db, claimJob: (now: number, leaseMs: number) => db.claimJob(now, leaseMs, input.id) };
+                        for (let n = 0; n < 200; n++) {
+                            if (controller.signal.aborted || db.listWorkspaceRuns(input.providerId).find(row => row.id === input.id)?.state !== 'running')
+                                break;
+                            const result = await processNextJob(scoped, snapshots(), policy.http, transport, { requireRun: true, intervalMs: policy.intervalMs,
+                                leaseMs: policy.leaseMs, retryDelayMs: policy.retryDelayMs, discovery: policy.discovery });
+                            if (result.state === 'idle') {
+                                const jobs = db.listCrawlJobs(input.id);
+                                db.setWorkspaceRunState(input.id, jobs.some(job => ['queued', 'leased'].includes(String(job.state))) ? 'paused' : jobs.some(job => job.state === 'failed') ? 'failed' : 'completed');
+                                break;
+                            }
+                        }
+                        if (db.listWorkspaceRuns(input.providerId).find(row => row.id === input.id)?.state === 'running')
+                            db.setWorkspaceRunState(input.id, 'paused');
+                    }
+                    catch {
+                        const current = db.listWorkspaceRuns(input.providerId).find(row => row.id === input.id)?.state;
+                        if (current === 'running')
+                            db.setWorkspaceRunState(input.id, controller.signal.aborted ? 'paused' : 'failed');
+                    }
+                    finally {
+                        crawls.delete(input.id);
+                    }
+                })();
+                return respond({ state: 'running' }, 202);
+            }
+            if (method === 'POST' && path === '/api/workspace/extractions') {
+                const input = z.strictObject({ providerId: id, profileId: id, recipeId: id, pageIds: z.array(id).min(1).max(20), recordKey: id }).parse(body);
+                provider(input.providerId);
+                const selected = db.listProviderProfiles().find(entry => entry.profile.id === input.profileId);
+                if (!selected?.profile.enabled)
+                    throw new Error('Choose an enabled AI connection');
+                const recipe = db.listRecipes().find(entry => entry.id === input.recipeId);
+                if (!recipe)
+                    throw new Error('Choose a saved recipe');
+                const generation = db.nextExtractionGeneration(input.providerId, input.recordKey);
+                const jobId = randomUUID();
+                const result = scheduleExtraction(db, { id: jobId, providerId: input.providerId, recordKey: input.recordKey,
+                    adapterId: selected.adapterId, schema: recipe.schema, rules: recipe.rules, context: recipe.context, pageVersionIds: input.pageIds,
+                    timeoutMs: selected.profile.timeoutMs, maxAttempts: Math.min(3, selected.profile.maxCalls), generation });
+                return respond({ ...result, id: jobId }, 201);
+            }
+            if (method === 'POST' && path === '/api/workspace/extraction/control') {
+                const input = z.strictObject({ providerId: id, id, profileId: id.optional(), action: z.enum(['start', 'cancel']), consent: z.boolean().optional() }).parse(body);
+                const job = db.getExtractionJob(input.providerId, input.id);
+                if (!job)
+                    throw new Error('Unknown extraction job');
+                if (input.action === 'cancel') {
+                    db.cancelExtractionJob(input.providerId, input.id);
+                    extractions.get(input.id)?.controller.abort();
+                    return respond({ state: 'cancelled' });
+                }
+                if (!input.consent || extractions.has(input.id) || extractions.size >= 2 || job.state === 'done' || job.state === 'failed')
+                    throw new Error('Extraction cannot start: check consent or job state');
+                const selected = db.listProviderProfiles().find(entry => entry.profile.id === input.profileId);
+                if (!selected?.profile.enabled || selected.adapterId !== job.adapterId)
+                    throw new Error('AI connection changed; create a new extraction');
+                let adapter = adapters.get(selected.configurationHash);
+                if (!adapter) {
+                    adapter = createProviderAdapter(selected.profile, { ...options.dependencies, environment: options.environment });
+                    adapters.set(selected.configurationHash, adapter);
+                }
+                const controller = new AbortController();
+                const operation: Task = { controller, task: Promise.resolve(), profileId: selected.profile.id, status: 'running' };
+                extractions.set(input.id, operation);
+                const scoped = { ...db, claimExtractionJob: (adapterId: string, now: number, leaseMs: number) => db.claimExtractionJob(adapterId, now, leaseMs, input.id) };
+                operation.task = (async () => {
+                    try {
+                        const result = await processNextExtraction(scoped, snapshots(), adapter, { leaseMs: selected.profile.timeoutMs + 15000, retryDelayMs: 0, signal: controller.signal });
+                        operation.status = result.state;
+                    }
+                    catch {
+                        operation.status = 'failed';
+                    }
+                    finally {
+                        extractions.delete(input.id);
+                    }
+                })();
+                return respond({ state: 'running' }, 202);
+            }
+            if (method === 'GET' && path === '/api/workspace/draft') {
+                const providerId = id.parse(search.get('providerId'));
+                const revisionId = hash.parse(search.get('id'));
+                const snapshot = db.getExtractionRevision(providerId, revisionId);
+                if (!snapshot)
+                    throw new Error('Unknown draft');
+                const { document } = parseExtractionSnapshot(snapshot);
+                const approved = JSON.parse(db.exportApprovedRecords(providerId).json).records;
+                return respond({ hash: revisionId, document, reviews: db.listExtractionReviews(providerId, document.recordKey), currentApprovedRevision: approved.find((row: {
+                        recordKey: string;
+                    }) => row.recordKey === document.recordKey)?.revisionId ?? null });
+            }
+            if (method === 'POST' && path === '/api/workspace/reviews') {
+                const input = z.strictObject({ providerId: id, revisionId: hash, decision: z.enum(['approve', 'reject']), reviewer: z.string().trim().min(1).max(200), reason: z.string().trim().min(1).max(10000), expectedApprovedRevision: hash.nullable(), allowInferred: z.boolean() }).parse(body);
+                return respond(db.reviewExtractionRevision({ ...input, id: randomUUID() }));
+            }
+            if (method === 'POST' && path === '/api/workspace/catalog/apply') {
+                const input = z.strictObject({ providerId: id, recordId: z.uuid(), revisionId: hash, expectedVersion: z.number().int().min(1) }).parse(body);
+                const record = db.listCatalogRecords(input.providerId).find(row => row.id === input.recordId);
+                if (!record)
+                    throw new Error('Unknown catalog record');
+                const approved = JSON.parse(db.exportApprovedRecords(input.providerId).json).records.find((row: {
+                    revisionId: string;
+                    recordKey: string;
+                }) => row.revisionId === input.revisionId && row.recordKey === input.recordId);
+                if (!approved || Object.keys(approved.data).some(key => ['editorial', 'source_identity', 'program_identity', 'source_url', 'scraped_at', 'raw_extraction'].includes(key)))
+                    throw new Error('Only approved matching record fields can be applied');
+                return respond(db.saveCatalogRecord({ id: record.id, kind: record.kind, providerId: record.providerId, locationId: record.locationId,
+                    offeringId: record.offeringId, satelliteIds: record.satelliteIds, fields: { ...record.fields, ...approved.data }, onHold: record.onHold,
+                    discarded: record.discarded, expectedVersion: input.expectedVersion, reason: 'Applied approved extraction ' + input.revisionId }));
+            }
+            if (method === 'GET' && path === '/api/workspace/export') {
+                const providerId = id.parse(search.get('providerId'));
+                provider(providerId);
+                if (search.get('kind') === 'approved')
+                    return respond(db.exportApprovedRecords(providerId));
+                const records = db.listCatalogRecords(providerId);
+                const root = records.find(row => row.kind === 'provider');
+                if (!root)
+                    throw new Error('No Gaggle catalog provider exists');
+                const node = (record: typeof root) => ({ id: record.id, ...record.fields, _system: { on_hold: record.onHold, discarded_at: record.discardedAt, version: record.version, updated_at: record.updatedAt }, satellite_locations: record.satelliteIds });
+                const locations = records.filter(row => row.kind === 'location').map(location => ({ ...node(location), offerings: records.filter(row => row.kind === 'offering' && row.locationId === location.id).map(offering => ({ ...node(offering), sessions: records.filter(row => row.kind === 'session' && row.offeringId === offering.id).map(session => ({ ...node(session), location_id: session.locationId })) })) }));
+                return respond(createConfigurationSnapshot(JSON.parse(JSON.stringify({ _readme: 'Internal Gaggle catalog snapshot; provisional field validation. Not a Povio import payload.', provider: { ...node(root), locations } }))));
+            }
+            return respond({ error: 'not_found' }, 404);
+        }
+    };
+}

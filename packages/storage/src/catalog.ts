@@ -1,0 +1,189 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
+const text = z.string().trim().min(1).max(255);
+const uuid = z.uuid();
+export const catalogInput = z.strictObject({
+    id: uuid.optional(), kind: z.enum(['provider', 'location', 'offering', 'session']), providerId: uuid.optional(),
+    locationId: uuid.nullable().default(null), offeringId: uuid.nullable().default(null),
+    satelliteIds: z.array(uuid).max(100).default([]), fields: z.record(z.string(), z.json()),
+    onHold: z.boolean().default(true), discarded: z.boolean().default(false), expectedVersion: z.number().int().min(1).nullable(),
+    reason: text.default('Edited in local workspace')
+});
+const common = 'source_url scraped_at raw_extraction';
+const allowed: Record<string, Set<string>> = Object.fromEntries(Object.entries({
+    provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url',
+    location: 'name type kind msa contact_override accessibility notes latitude longitude place_id geocode_precision source_identity',
+    offering: 'name activity category subcategories theme_name theme_description pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
+    session: 'name description is_perpetual start_date end_date timeslots availability instructor pricing grades age_range level_as_described level_normalized accessibility duration_minutes tag_names class_size_max staff_child_ratio choose_m_number enrollment_deadline registration program_identity source_identity'
+}).map(([kind, fields]) => [kind, new Set((common + ' ' + fields).split(' '))]));
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+function validateFields(kind: string, fields: Record<string, unknown>) {
+    if (Object.keys(fields).some(key => !allowed[kind]!.has(key)))
+        throw new Error('Unknown or system-owned catalog field');
+    text.parse(fields.name);
+    if (kind === 'provider') {
+        const url = new URL(z.string().parse(fields.website_url));
+        if (url.protocol !== 'https:' || url.username || url.password)
+            throw new Error('Provider website must be credential-free HTTPS');
+        if (fields.activities !== undefined && (!Array.isArray(fields.activities) || fields.activities.some(item => !['sports', 'classes', 'parties', 'camps'].includes(String(item)))))
+            throw new Error('Invalid activities');
+    }
+    if (kind === 'location' && fields.type !== undefined && !['PRIMARY', 'SECONDARY', 'DROP_OFF', 'PARKING'].includes(String(fields.type)))
+        throw new Error('Invalid location type');
+    if (kind === 'offering' && !['sports', 'classes', 'parties', 'camps'].includes(String(fields.activity)))
+        throw new Error('Offering activity required');
+    if (fields.level_normalized != null && !['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS'].includes(String(fields.level_normalized)))
+        throw new Error('Invalid level');
+    for (const key of ['duration_minutes', 'class_size_max', 'choose_m_number'])
+        if (fields[key] != null && (!Number.isSafeInteger(fields[key]) || Number(fields[key]) < 0))
+            throw new Error('Invalid numeric catalog field');
+    for (const key of ['tag_names', 'subcategories'])
+        if (fields[key] != null && (!Array.isArray(fields[key]) || fields[key].some(item => typeof item !== 'string') || new Set(fields[key]).size !== fields[key].length))
+            throw new Error('Invalid catalog list');
+    if (fields.source_identity != null && (typeof fields.source_identity !== 'string' || !fields.source_identity.trim() || fields.source_identity.length > 255))
+        throw new Error('Invalid source identity');
+    if (isObject(fields.pricing) && fields.pricing.baseCost != null && (typeof fields.pricing.baseCost !== 'number' || fields.pricing.baseCost < 0))
+        throw new Error('Invalid base price');
+    if (kind === 'session') {
+        const dates = ['start_date', 'end_date'].map(key => fields[key]);
+        for (const date of dates)
+            if (date != null && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date))
+                throw new Error('Invalid session date');
+        if (fields.is_perpetual === true && dates.some(date => date != null))
+            throw new Error('Perpetual sessions cannot have dates');
+        if (dates[0] && dates[1] && String(dates[1]) < String(dates[0]))
+            throw new Error('Session end precedes start');
+    }
+}
+export function catalogStorage(db: DatabaseSync) {
+    const read = (row: Record<string, unknown>) => ({ id: String(row.id), kind: String(row.kind), providerId: String(row.provider_id),
+        locationId: row.location_id === null ? null : String(row.location_id), offeringId: row.offering_id === null ? null : String(row.offering_id),
+        satelliteIds: JSON.parse(String(row.satellite_ids)) as string[], fields: JSON.parse(String(row.fields)) as Record<string, unknown>,
+        onHold: row.on_hold === 1, discarded: row.discarded_at !== null, discardedAt: row.discarded_at === null ? null : Number(row.discarded_at),
+        version: Number(row.version), updatedAt: Number(row.updated_at) });
+    const write = (raw: unknown, now: number) => {
+        const input = catalogInput.parse(raw);
+        validateFields(input.kind, input.fields);
+        if (!Number.isSafeInteger(now) || now < 0 || new Set(input.satelliteIds).size !== input.satelliteIds.length)
+            throw new Error('Invalid catalog metadata');
+        const id = input.id ?? randomUUID();
+        const providerId = input.kind === 'provider' ? id : uuid.parse(input.providerId);
+        const existing = db.prepare('SELECT * FROM catalog_records WHERE id=?').get(id);
+        if ((existing ? Number(existing.version) : null) !== input.expectedVersion)
+            throw new Error('Catalog record changed; refresh before saving');
+        if (existing && (existing.kind !== input.kind || existing.provider_id !== providerId))
+            throw new Error('Catalog identity cannot change');
+        const parent = (target: string, kind: string) => {
+            const row = db.prepare('SELECT * FROM catalog_records WHERE id=? AND provider_id=? AND kind=?').get(target, providerId, kind);
+            if (!row)
+                throw new Error('Missing or cross-provider catalog parent');
+            return row;
+        };
+        if (input.kind !== 'provider')
+            parent(providerId, 'provider');
+        if (['offering', 'session'].includes(input.kind))
+            parent(uuid.parse(input.locationId), 'location');
+        else if (input.locationId !== null)
+            throw new Error('Unexpected catalog location');
+        if (input.kind === 'session')
+            parent(uuid.parse(input.offeringId), 'offering');
+        else if (input.offeringId !== null)
+            throw new Error('Unexpected catalog offering');
+        for (const satellite of input.satelliteIds)
+            parent(satellite, 'location');
+        if (!['offering', 'session'].includes(input.kind) && input.satelliteIds.length)
+            throw new Error('Unexpected satellite locations');
+        if (input.kind === 'provider') {
+            db.prepare(`INSERT INTO providers(id,name,website) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,website=excluded.website`)
+                .run(id, String(input.fields.name), String(input.fields.website_url));
+        }
+        const scope = input.kind === 'session' ? input.offeringId : providerId;
+        const version = (existing ? Number(existing.version) : 0) + 1;
+        const discardedAt = input.discarded ? existing?.discarded_at ?? now : null;
+        db.prepare(`INSERT INTO catalog_records(id,kind,provider_id,location_id,offering_id,satellite_ids,fields,on_hold,discarded_at,version,updated_at,identity_scope,source_identity)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET location_id=excluded.location_id,offering_id=excluded.offering_id,
+      satellite_ids=excluded.satellite_ids,fields=excluded.fields,on_hold=excluded.on_hold,discarded_at=excluded.discarded_at,
+      version=excluded.version,updated_at=excluded.updated_at,identity_scope=excluded.identity_scope,source_identity=excluded.source_identity`)
+            .run(id, input.kind, providerId, input.locationId, input.offeringId, JSON.stringify(input.satelliteIds), JSON.stringify(input.fields), Number(input.onHold), discardedAt as number | null, version, now, scope!, typeof input.fields.source_identity === 'string' ? input.fields.source_identity : null);
+        const record = read(db.prepare('SELECT * FROM catalog_records WHERE id=?').get(id)!);
+        db.prepare('INSERT INTO catalog_history(record_id,version,json,reason,changed_at) VALUES (?,?,?,?,?)').run(id, version, JSON.stringify(record), input.reason, now);
+        return record;
+    };
+    return {
+        saveCatalogRecord(input: unknown, now = Date.now()) {
+            db.exec('BEGIN IMMEDIATE');
+            try {
+                const result = write(input, now);
+                db.exec('COMMIT');
+                return result;
+            }
+            catch (error) {
+                db.exec('ROLLBACK');
+                throw error;
+            }
+        },
+        listCatalogRecords(providerId?: string) {
+            const records = db.prepare('SELECT * FROM catalog_records WHERE (? IS NULL OR provider_id=?) ORDER BY kind,updated_at DESC,id').all(providerId ?? null, providerId ?? null).map(read);
+            const all = new Map(db.prepare('SELECT * FROM catalog_records').all().map(row => [String(row.id), read(row)]));
+            return records.map(record => {
+                const ancestors = [record, all.get(record.providerId), record.locationId ? all.get(record.locationId) : null, record.offeringId ? all.get(record.offeringId) : null];
+                const offering = record.offeringId ? all.get(record.offeringId) : null;
+                if (offering?.locationId)
+                    ancestors.push(all.get(offering.locationId));
+                return { ...record, effectiveHold: ancestors.some(item => item?.onHold || item?.discarded), effectiveDiscarded: ancestors.some(item => item?.discarded) };
+            });
+        },
+        catalogHistory(id: string) {
+            return db.prepare('SELECT version,json,reason,changed_at AS changedAt FROM catalog_history WHERE record_id=? ORDER BY version DESC').all(id)
+                .map(row => ({ version: Number(row.version), record: JSON.parse(String(row.json)) as unknown, reason: String(row.reason), changedAt: Number(row.changedAt) }));
+        },
+        importCatalogHierarchy(document: unknown) {
+            if (!isObject(document) || !isObject(document.provider))
+                throw new Error('A nested provider document is required');
+            const root = document.provider;
+            const providerId = uuid.parse(root.id);
+            const locations = Array.isArray(root.locations) ? root.locations : [];
+            const nodes: {
+                raw: Record<string, unknown>;
+                kind: string;
+                locationId?: string;
+                offeringId?: string;
+            }[] = [{ raw: root, kind: 'provider' }];
+            for (const location of locations) {
+                if (!isObject(location))
+                    throw new Error('Invalid location');
+                nodes.push({ raw: location, kind: 'location' });
+            }
+            for (const location of locations)
+                for (const offering of (isObject(location) && Array.isArray(location.offerings) ? location.offerings : [])) {
+                    if (!isObject(offering) || !isObject(location))
+                        throw new Error('Invalid offering');
+                    nodes.push({ raw: offering, kind: 'offering', locationId: uuid.parse(location.id) });
+                }
+            for (const node of [...nodes])
+                if (node.kind === 'offering')
+                    for (const session of (Array.isArray(node.raw.sessions) ? node.raw.sessions : [])) {
+                        if (!isObject(session))
+                            throw new Error('Invalid session');
+                        nodes.push({ raw: session, kind: 'session', locationId: uuid.parse(session.location_id ?? node.locationId), offeringId: uuid.parse(node.raw.id) });
+                    }
+            if (nodes.length > 1000)
+                throw new Error('Catalog import record limit exceeded');
+            db.exec('BEGIN IMMEDIATE');
+            try {
+                for (const node of nodes) {
+                    const fields = Object.fromEntries(Object.entries(node.raw).filter(([key]) => allowed[node.kind]!.has(key)));
+                    write({ id: uuid.parse(node.raw.id), kind: node.kind, providerId, locationId: node.locationId ?? null, offeringId: node.offeringId ?? null,
+                        satelliteIds: node.raw.satellite_locations ?? [], fields, onHold: true, expectedVersion: null, reason: 'Imported hierarchy; all records kept on hold' }, Date.now());
+                }
+                db.exec('COMMIT');
+                return { providerId, imported: nodes.length };
+            }
+            catch (error) {
+                db.exec('ROLLBACK');
+                throw error;
+            }
+        }
+    };
+}

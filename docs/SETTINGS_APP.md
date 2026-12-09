@@ -46,3 +46,28 @@ RUN_SETTINGS_BROWSER_TESTS=1 npx vitest run apps/settings/src/ui.browser.test.ts
 ```
 
 Chromium's own sandbox remains enabled. The separate opt-in provider test is still `RUN_LIVE_AI_TESTS=1 npm run test:ai:live`; configure `LIVE_AI_PROFILE_JSON` and the selected account first. Do not count a skipped or fixture test as authenticated inference.
+
+## Workspace controls
+
+The root screen now opens Overview. Use the navigation to move through the local workflow; AI connections remain available at `/#connections` or `/settings`.
+
+- **Catalog:** create Provider → Location → Offering → Session records, choose parent/venue/satellite locations, edit additional model fields as JSON, toggle hold, archive/restore, and inspect immutable version history. New records default to hold. Ancestor holds and archives affect descendants. Concurrent edits require refresh. Import the supplied nested JSON format as a single transaction; existing UUIDs cannot be overwritten and every imported record is held. The reference sample is illustrative.
+- **Sources & crawls:** save manually supplied HTML with its original provider URL, or create a bounded static HTTPS crawl. Manual uploads are labeled separately. Crawls require explicit authorization, start paused, enforce same-origin scope, public-network guards, robots rules, pacing, depth and page limits. Start, pause after the current page, cancel, inspect job state, and preview source text. Source HTML is never rendered as app content. Browser rendering remains unavailable pending the existing isolation work.
+- **Extraction recipes:** define flat scalar fields, required fields, evidence instructions, mandatory rules, inference policy and shared context budget. Saving changes creates a new immutable configuration snapshot. Existing jobs retain their original recipe.
+- **Extraction jobs:** choose saved pages, a catalog record, a saved recipe and an enabled AI connection. Queueing does not call the provider. Starting requires confirmation that page text will be sent to that account and use quota. Jobs run individually; cancel revokes the publication lease and aborts the request. The original profile configuration must still match. Adapter call caps apply per worker instance; editing connections, changing credentials or restarting can recreate a worker, so these are not a total spending budget.
+- **Review & exports:** compare draft fields with catalog values, inspect facts, source quotes, validation and review history. Reviewer name and reason are required. Approval enforces schema/evidence checks and explicit inference acknowledgement. Approval does not change the catalog automatically. Apply an approved revision only to its matching record, preserving holds, relationships and archive state. Download approved extraction records or the internal nested catalog separately.
+- **Model & rules:** inspect the preserved baseline and illustrative hierarchy. Catalog validation covers selected fields, identities, relationships and basic values; it is not full Gaggle/Povio conformance. Nullable values are preserved. Nested AI extraction, full domain validation and a Povio connector remain pending. No export is labeled as a Povio payload and no remote publishing occurs.
+
+Migration 13 adds the local catalog, history, saved recipes and workspace controls alongside existing provider and extraction tables. Catalog UUIDs are distinct from internal extraction hashes. Saved source snapshots live in `data/settings/snapshots`. Running crawls recover as paused on app restart; jobs never resume automatically. API/CLI credentials retain the same memory/environment behavior as the connection screen.
+
+Workspace requests use the existing session, Host, Origin and loopback checks. Workspace JSON bodies are capped at 512 KiB; HTML uploads have a smaller byte limit. Connection requests retain their 32 KiB cap. Errors do not expose raw vendor diagnostics.
+
+Run the complete UI fixture suite with:
+
+```bash
+RUN_SETTINGS_BROWSER_TESTS=1 npx vitest run apps/settings/src/ui.browser.test.ts apps/settings/src/workspace.browser.test.ts
+```
+
+These tests use simulated website and model responses. They cannot prove live account authentication or fix the observed CLI compatibility blocker.
+
+Workspace verification on 2026-12-09 (Node 24.21.0): typecheck and build passed; default suite: **144 passed, 6 skipped** (opt-in tests); the authenticated simulated workflow covers page import, explicit AI consent, evidence-checked approval, optimistic updates, cancellation fencing and downloads. All three Settings/workspace Chromium fixture tests passed with Chromium's sandbox enabled, including mobile navigation and overflow checks. The separately requested `RUN_BROWSER_TESTS=1` crawler checks produced **one pass and one failure**: intercepted rendering passed; verified-executable namespace rendering failed with `Linux network isolation required` on macOS. Browser crawling remains unavailable; no restriction was bypassed. No new live AI or Povio requests were made.

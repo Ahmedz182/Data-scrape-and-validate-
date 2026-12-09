@@ -9,6 +9,8 @@ import { verifyProviderAuthentication, verifyProviderLive } from '../../../packa
 import type { VerificationDependencies, VerificationResult } from '../../../packages/providers/src/verification.js';
 import type { openStorage } from '../../../packages/storage/src/index.js';
 
+import { createWorkspaceService } from './workspace-service.js';
+
 type Storage = ReturnType<typeof openStorage>;
 type Operation = { id: string; profileId: string; kind: 'authentication' | 'live'; state: 'running' | 'finished'; result?: VerificationResult; controller: AbortController; task: Promise<void> };
 const same = (a: string, b: string) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
@@ -16,9 +18,13 @@ const token = () => randomBytes(32).toString('hex');
 
 export function createSettingsServer(options: {
   storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
+  snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
+  crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
+  domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
 }) {
   const environment = { ...(options.environment ?? process.env) };
+  const workspace = createWorkspaceService({ ...options, environment, dependencies: options.verificationDependencies });
   let connectCode = token();
   const session = token();
   let origin = '';
@@ -59,7 +65,7 @@ export function createSettingsServer(options: {
         connectCode = '';
         res.writeHead(303, { 'set-cookie': `scraper_session=${session}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); res.end(); return;
       }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
       if (req.method === 'GET' && assets[url.pathname]) {
         const [file, type] = assets[url.pathname]!;
         const body = await readFile(join(options.staticDirectory, file));
@@ -75,11 +81,13 @@ export function createSettingsServer(options: {
         const chunks: Buffer[] = []; let bytes = 0;
         for await (const chunk of req) {
           bytes += chunk.length;
-          if (bytes > 32_768) { send(413, { error: 'request_too_large' }); return; }
+          if (bytes > (url.pathname.startsWith('/api/workspace/') ? 524_288 : 32_768)) { send(413, { error: 'request_too_large' }); return; }
           chunks.push(chunk);
         }
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
       }
+      const result = await workspace.handle(url.pathname, req.method ?? 'GET', url.searchParams, body);
+      if (result) { send(result.status, result.data); return; }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         const profiles = await Promise.all(options.storage.listProviderProfiles().map(async entry => {
           const verifications = options.storage.listProviderVerifications(entry.configurationHash);
@@ -90,7 +98,8 @@ export function createSettingsServer(options: {
       }
       if (req.method === 'PUT' && url.pathname === '/api/profiles') {
         const input = z.strictObject({ profile: z.unknown(), expectedConfigurationHash: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).parse(body);
-        send(200, options.storage.saveProviderProfile(input.profile, input.expectedConfigurationHash)); return;
+        const saved = options.storage.saveProviderProfile(input.profile, input.expectedConfigurationHash);
+        workspace.invalidateProfiles(); send(200, saved); return;
       }
       if (req.method === 'POST' && url.pathname === '/api/credentials') {
         const input = z.strictObject({ profileId: z.string(), configurationHash: z.string(), secret: z.string().max(16_384) }).parse(body);
@@ -100,6 +109,7 @@ export function createSettingsServer(options: {
         if (/[\x00-\x1f]/.test(secret)) { send(400, { error: 'invalid_credential' }); return; }
         if (secret) environment[selected.profile.credentialEnv] = secret;
         else delete environment[selected.profile.credentialEnv];
+        workspace.invalidateProfiles();
         credentialEpochs.set(selected.profile.credentialEnv, (credentialEpochs.get(selected.profile.credentialEnv) ?? 0) + 1);
         for (const entry of options.storage.listProviderProfiles()) {
           if (entry.profile.kind === 'api' && entry.profile.credentialEnv === selected.profile.credentialEnv) {
@@ -149,7 +159,7 @@ export function createSettingsServer(options: {
       send(404, { error: 'not_found' });
     } catch (error) {
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      send(conflict ? 409 : 400, { error: conflict ? 'profile_changed' : 'invalid_request' });
+      send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : 'invalid_request' });
     }
   });
   server.requestTimeout = 15_000; server.headersTimeout = 10_000;
@@ -162,6 +172,7 @@ export function createSettingsServer(options: {
       return { origin, connectUrl: origin + '/connect?code=' + connectCode };
     },
     async close() {
+      await workspace.close();
       for (const operation of operations.values()) operation.controller.abort();
       await Promise.allSettled([...operations.values()].map(operation => operation.task));
       server.closeAllConnections();
