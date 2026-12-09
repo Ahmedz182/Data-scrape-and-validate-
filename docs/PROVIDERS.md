@@ -6,7 +6,7 @@
 
 `storage.saveProviderProfile(profile, expectedConfigurationHash)` saves a validated profile and returns its configuration hash and adapter ID. Pass `null` when creating one. Later changes require the previous hash, preventing stale settings writes. `listProviderProfiles()` returns current profiles and their adapter IDs. SQLite migration 11 stores the active profile pointer; earlier immutable configuration versions remain available. Profiles default to `enabled: false`.
 
-Common fields are `id`, `kind` (`api` or `cli`), `provider` (`openai`, `anthropic` or `gemini`), `enabled`, and an explicit `model`. API profiles require the name of an environment variable, `credentialEnv`; CLI profiles require an absolute `executable` path. Unknown fields, including literal `apiKey` or arbitrary command arguments, are rejected. Credentials remain in the app's process environment/key storage or the vendor CLI's normal login storage. `.env.example` lists optional API variable names without credentials. This is the configuration backend for a future app settings screen; no settings UI or authenticated local API is delivered yet.
+Common fields are `id`, `kind` (`api` or `cli`), `provider` (`openai`, `anthropic` or `gemini`), `enabled`, and an explicit `model`. API profiles require the name of an environment variable, `credentialEnv`; CLI profiles require an absolute `executable` path. Unknown fields, including literal `apiKey` or arbitrary command arguments, are rejected. Credentials remain in the app's process environment/key storage or the vendor CLI's normal login storage. `.env.example` lists optional API variable names without credentials. These profiles are editable through the [local Settings UI](SETTINGS_APP.md), whose loopback API uses a private local session. Multi-user authentication and the review UI remain future work.
 
 Example profile shapes (fill in a model available to your account and the installed CLI path):
 
@@ -60,7 +60,7 @@ Codex uses read-only sandbox mode, ephemeral execution, ignored user startup con
 
 Vendor CLIs and their installed extensions/managed policies remain trusted executable software. In particular, Codex has no verified universal zero-tool mode across releases, feature flags and model capabilities differ, and Gemini/managed startup configuration can add behavior outside the response protocol. The selected installed CLI must support the protective flags; incompatibilities fail rather than falling back to an unrestricted launch. These profiles are experimental until live-tested with the selected installed versions and an appropriate host isolation policy. They do not resolve the crawler's separate Linux browser-isolation blocker.
 
-Installed availability observed during implementation: Codex and Claude Code help commands were available; Gemini CLI was not found. Authentication and inference were not checked by those help commands. HTTP contract tests and a local fixture executable test do not prove vendor service compatibility.
+Installed availability observed during implementation: Codex and Claude Code help commands were available; Gemini CLI was not found. Those help commands do not prove authentication or inference. Subsequent native checks and the Codex live attempt are recorded in [Settings verification results](SETTINGS_APP.md#security-and-verification). HTTP contract tests and a local fixture executable test do not prove vendor service compatibility.
 
 ## Opt-in live smoke test
 
@@ -70,7 +70,7 @@ After logging in through the selected vendor CLI, or making the chosen API crede
 RUN_LIVE_AI_TESTS=1 npm run test:ai:live
 ```
 
-The test sends only a synthetic camp-price fixture, checks the evidence/schema pipeline and leaves the result as a draft. It uses the configured API credits or CLI subscription quota. `.env` is not automatically loaded by Vitest; arrange environment loading through the launching app/shell without exposing credentials. Default tests skip live AI calls. No authenticated vendor inference was run during this implementation.
+The test sends only a synthetic camp-price fixture, checks the evidence/schema pipeline and leaves the result as a draft. It uses the configured API credits or CLI subscription quota. `.env` is not automatically loaded by Vitest; arrange environment loading through the launching app/shell without exposing credentials. Default tests skip live AI calls. The Settings implementation subsequently attempted native Codex verification; sign-in passed but live extraction was blocked by CLI/model compatibility. See [the actual outcomes](SETTINGS_APP.md#security-and-verification).
 
 ## Documentation references checked
 

@@ -1,0 +1,374 @@
+{
+  "_readme": "Complete hierarchy of one provider as stored in OUR database (apps/catalog/models.py). Provider 1-N Location 1-N Offering 1-N Session. Children are nested here; in the database they are rows linked by foreign keys (provider_id, location_id, offering_id). Values are illustrative. null = not stated. See docs/gaggle_data_model.md for every field's meaning, enums and rules. Fields marked in _system are set by the system, not by a crawl.",
+
+  "provider": {
+    "id": "5b0c1c7e-3a52-4f1e-9a10-0c2f6f7a1111",
+    "name": "Sunrise Kids Gymnastics",
+    "website_url": "https://sunrisekids.example.com",
+    "description": "Gymnastics classes, camps and birthday parties for ages 2-14 in Bethesda.",
+    "logo_url": "https://sunrisekids.example.com/logo.svg",
+    "contact": { "email": "info@sunrisekids.example.com", "phone": "(301) 555-0100" },
+    "editorial": { "ourTake": null, "parentsLike": null, "keepInMind": null },
+    "activities": ["classes", "camps", "parties"],
+    "platform": "ICLASSPRO",
+    "platform_slug": "sunrisekids",
+    "parent_company_name": null,
+    "parent_company_url": null,
+
+    "_system": {
+      "convex_id": null,
+      "is_blocked": false,
+      "data_revision": null,
+      "live_listing_count": null,
+      "logs": [],
+      "on_hold": true,
+      "povio_push_status": "NOT_PUSHED",
+      "povio_pushed_at": null,
+      "povio_push_error": null,
+      "povio_provider_id": null,
+      "derived_povio_status": "HOLD",
+      "source_url": "https://sunrisekids.example.com",
+      "scraped_at": "2027-01-15T14:02:11Z",
+      "raw_extraction": null,
+      "discarded_at": null,
+      "discarded_by": null,
+      "created_at": "2027-01-15T14:05:00Z",
+      "updated_at": "2027-01-15T14:05:00Z"
+    },
+
+    "locations": [
+      {
+        "id": "7d1a2b3c-0000-4000-8000-000000000001",
+        "type": "PRIMARY",
+        "name": "Bethesda Studio",
+        "kind": {
+          "kind": "PHYSICAL",
+          "address": {
+            "line1": "16923 Norwood Road",
+            "line2": "Suite 4",
+            "city": "Bethesda",
+            "state": "MD",
+            "zip": "20814"
+          },
+          "coordinates": { "latitude": 38.9847, "longitude": -77.0947 }
+        },
+        "msa": "Washington-Arlington-Alexandria, DC-VA-MD-WV",
+        "latitude": 38.9847,
+        "longitude": -77.0947,
+        "place_id": "ChIJexample123",
+        "geocode_precision": null,
+        "contact_override": { "email": null, "phone": "(301) 555-0111" },
+        "accessibility": { "adaAccessible": true, "adaAccessibleDescription": "Ground-floor entrance, ramp at the side door." },
+        "notes": "Park behind the building; enter through the blue door.",
+        "source_identity": "bethesda_studio",
+
+        "_system": {
+          "on_hold": true,
+          "povio_push_status": "NOT_PUSHED",
+          "povio_pushed_at": null,
+          "povio_push_error": null,
+          "povio_location_id": null,
+          "derived_povio_status": "HOLD",
+          "source_url": "https://sunrisekids.example.com/contact",
+          "scraped_at": "2027-01-15T14:02:11Z",
+          "raw_extraction": null,
+          "discarded_at": null,
+          "discarded_by": null,
+          "created_at": "2027-01-15T14:05:00Z",
+          "updated_at": "2027-01-15T14:05:00Z"
+        },
+
+        "offerings": [
+          {
+            "id": "9e2f3a4b-0000-4000-8000-000000000010",
+            "name": "Summer Adventure Camp",
+            "activity": "camps",
+            "category": "camp_traditional",
+            "subcategories": ["traditional"],
+            "theme_name": null,
+            "theme_description": null,
+            "description": { "overview": "Weekly day camp with games, crafts, tumbling and swimming." },
+
+            "age_range": { "minMonths": 60, "maxMonths": 155 },
+            "grades": { "min": "K", "max": "6" },
+            "level_as_described": null,
+            "level_normalized": null,
+            "duration_minutes": null,
+            "class_size_max": 24,
+            "prerequisites": null,
+            "prerequisites_requirements": null,
+            "required_equipment": "Swimsuit and towel on pool days.",
+
+            "pricing": {
+              "baseCost": 575.0,
+              "unit": "PER_WEEK",
+              "includes": "Camp T-shirt",
+              "registrationDeposit": 185.0,
+              "registrationDepositDescription": "Due at registration; counts toward tuition.",
+              "fees": [
+                {
+                  "title": "Registration fee",
+                  "amount": 55.0,
+                  "required": true,
+                  "is_inquire": false,
+                  "recurrence": "ONE_TIME",
+                  "description": null
+                }
+              ],
+              "discounts": [
+                { "type": "SIBLINGS", "title": "Sibling discount", "amount": 25.0, "fraction": null, "other": null, "description": "Per additional child." },
+                { "type": "MULTI_WEEK", "title": "Multi-week discount", "amount": null, "fraction": 0.1, "other": null, "description": "5 or more weeks." }
+              ]
+            },
+            "location_pricing": null,
+
+            "registration": {
+              "type": "fixed",
+              "details": "Register by the Friday before each week.",
+              "openDateTime": "2027-03-01T00:01:00-05:00",
+              "closeDateTime": "2027-06-04T23:59:00-04:00"
+            },
+
+            "program_url": "https://sunrisekids.example.com/camps/summer-adventure",
+            "offering_url": "https://sunrisekids.example.com/camps/summer-adventure",
+            "booking_url": "https://sunrisekids.example.com/register/summer-adventure",
+            "location_urls": null,
+            "policies_url": "https://sunrisekids.example.com/policies",
+
+            "camp_logistics": {
+              "earlyCareDetails": { "startTime": "7:30 AM", "endTime": "9:00 AM", "cost": 60.0, "notes": "Drop-in $15 per day." },
+              "afterCareDetails": { "startTime": "4:00 PM", "endTime": "6:00 PM", "cost": 75.0, "notes": "Pond swim after care $225 per week." },
+              "lunch": "Bring your own lunch; snacks provided.",
+              "swimming": "Daily swim, instructors in the water.",
+              "transportation": "Bus, round trip: $199 per week; Montgomery County and DC routes.",
+              "sampleDailySchedule": "9:00 arrival, 9:30 tumbling, 11:00 crafts, 12:00 lunch, 1:00 swim, 2:30 games, 3:00 pickup.",
+              "overnight": false,
+              "dropOffTime": "8:50 AM",
+              "pickupTime": "3:00 PM",
+              "notes": "Free-text extra; not sent to Povio."
+            },
+            "party_details": null,
+
+            "contact_override": null,
+            "accessibility": null,
+            "editorial": { "ourTake": null, "parentsLike": null, "keepInMind": null },
+
+            "tag_names": ["Outdoor Only", "Lunch Available", "Early Care", "After Care", "Bus Available", "Sibling Discount Available", "Multi-Week Discount Available"],
+            "satellite_locations": [],
+            "program_identity": "summer_adventure_camp",
+            "source_identity": "summer_adventure_camp",
+
+            "_system": {
+              "on_hold": true,
+              "povio_push_status": "NOT_PUSHED",
+              "povio_pushed_at": null,
+              "povio_push_error": null,
+              "povio_offering_id": null,
+              "derived_povio_status": "HOLD",
+              "source_url": "https://sunrisekids.example.com/camps/summer-adventure",
+              "scraped_at": "2027-01-15T14:02:11Z",
+              "raw_extraction": null,
+              "discarded_at": null,
+              "discarded_by": null,
+              "created_at": "2027-01-15T14:05:00Z",
+              "updated_at": "2027-01-15T14:05:00Z"
+            },
+
+            "sessions": [
+              {
+                "id": "c3d4e5f6-0000-4000-8000-000000000100",
+                "location_id": "7d1a2b3c-0000-4000-8000-000000000001",
+                "satellite_locations": [],
+                "name": "Week 1: Stars and Stripes",
+                "description": null,
+                "is_perpetual": false,
+                "start_date": "2027-06-14",
+                "end_date": "2027-06-18",
+
+                "timeslots": {
+                  "kind": "WEEKLY",
+                  "slots": [
+                    { "dayOfWeek": "MONDAY",    "startTime": "09:00:00", "endTime": "15:00:00" },
+                    { "dayOfWeek": "TUESDAY",   "startTime": "09:00:00", "endTime": "15:00:00" },
+                    { "dayOfWeek": "WEDNESDAY", "startTime": "09:00:00", "endTime": "15:00:00" },
+                    { "dayOfWeek": "THURSDAY",  "startTime": "09:00:00", "endTime": "15:00:00" },
+                    { "dayOfWeek": "FRIDAY",    "startTime": "09:00:00", "endTime": "15:00:00" }
+                  ],
+                  "attendance": { "kind": "ALL" }
+                },
+                "availability": { "status": "AVAILABLE", "count": 6 },
+                "instructor": null,
+                "pricing": { "baseCost": 575.0, "unit": "PER_WEEK", "includes": null },
+
+                "age_range": { "minMonths": 60, "maxMonths": 155 },
+                "grades": null,
+                "level_as_described": null,
+                "level_normalized": null,
+                "accessibility": null,
+                "duration_minutes": 360,
+                "tag_names": null,
+                "class_size_max": 24,
+                "staff_child_ratio": "1:8",
+                "choose_m_number": null,
+                "enrollment_deadline": null,
+                "registration": { "type": "fixed" },
+                "program_identity": "summer_adventure_camp",
+                "source_identity": "summer_adventure_camp:week1",
+
+                "_system": {
+                  "on_hold": true,
+                  "povio_push_status": "NOT_PUSHED",
+                  "povio_pushed_at": null,
+                  "povio_push_error": null,
+                  "povio_session_id": null,
+                  "derived_povio_status": "HOLD",
+                  "source_url": "https://sunrisekids.example.com/camps/dates",
+                  "scraped_at": "2027-01-15T14:02:11Z",
+                  "raw_extraction": null,
+                  "discarded_at": null,
+                  "discarded_by": null,
+                  "created_at": "2027-01-15T14:05:00Z",
+                  "updated_at": "2027-01-15T14:05:00Z"
+                }
+              },
+              {
+                "id": "c3d4e5f6-0000-4000-8000-000000000101",
+                "location_id": "7d1a2b3c-0000-4000-8000-000000000001",
+                "satellite_locations": [],
+                "name": "Overnight Sleepaway Weekend",
+                "description": "Drop-off Sunday afternoon, pick-up Friday morning.",
+                "is_perpetual": false,
+                "start_date": "2027-07-11",
+                "end_date": "2027-07-16",
+                "timeslots": {
+                  "kind": "CONTINUOUS",
+                  "dropOffDay": "SUNDAY",
+                  "dropOffTime": "16:00:00",
+                  "pickUpDay": "FRIDAY",
+                  "pickUpTime": "11:00:00"
+                },
+                "availability": { "status": "SOLD_OUT", "count": null },
+                "instructor": null,
+                "pricing": null,
+                "age_range": null,
+                "grades": null,
+                "level_as_described": null,
+                "level_normalized": null,
+                "accessibility": null,
+                "duration_minutes": null,
+                "tag_names": ["Overnight"],
+                "class_size_max": null,
+                "staff_child_ratio": null,
+                "choose_m_number": null,
+                "enrollment_deadline": "2027-06-30T23:59:00-04:00",
+                "registration": null,
+                "program_identity": "summer_adventure_camp",
+                "source_identity": "summer_adventure_camp:overnight1",
+                "_system": { "on_hold": true, "povio_push_status": "NOT_PUSHED", "povio_session_id": null }
+              }
+            ]
+          },
+
+          {
+            "id": "9e2f3a4b-0000-4000-8000-000000000011",
+            "name": "Birthday Party Package",
+            "activity": "parties",
+            "category": "party_venue",
+            "subcategories": ["birthday"],
+            "theme_name": null,
+            "theme_description": null,
+            "description": { "overview": "Private 90-minute gym party with coached play." },
+            "age_range": { "minMonths": 36, "maxMonths": 144 },
+            "grades": null,
+            "level_as_described": null,
+            "level_normalized": null,
+            "duration_minutes": 90,
+            "class_size_max": null,
+            "prerequisites": null,
+            "prerequisites_requirements": null,
+            "required_equipment": null,
+            "pricing": { "baseCost": 395.0, "unit": "PER_PARTY", "includes": "Up to 16 kids", "fees": [], "discounts": [] },
+            "location_pricing": null,
+            "registration": { "type": "rolling", "details": "Book at least two weeks ahead." },
+            "program_url": "https://sunrisekids.example.com/parties",
+            "offering_url": "https://sunrisekids.example.com/parties",
+            "booking_url": null,
+            "location_urls": null,
+            "policies_url": null,
+            "camp_logistics": null,
+            "party_details": {
+              "minAttendees": 8,
+              "maxCapacity": 16,
+              "logistics": "Arrive 15 minutes early; room is set up for you.",
+              "rules": "Socks required in the gym."
+            },
+            "contact_override": null,
+            "accessibility": null,
+            "editorial": null,
+            "tag_names": ["Indoor Only"],
+            "satellite_locations": [],
+            "program_identity": "birthday_party",
+            "source_identity": "birthday_party",
+            "_system": { "on_hold": true, "povio_push_status": "NOT_PUSHED", "povio_offering_id": null },
+            "sessions": []
+          }
+        ]
+      },
+
+      {
+        "id": "7d1a2b3c-0000-4000-8000-000000000002",
+        "type": "PRIMARY",
+        "name": "Mobile - Washington DC area",
+        "kind": {
+          "kind": "MOBILE",
+          "serviceArea": {
+            "kind": "CIRCLE",
+            "center": { "latitude": 38.9072, "longitude": -77.0369 },
+            "radius": 25,
+            "description": "Washington DC, 25 miles"
+          },
+          "coordinates": { "latitude": 38.9072, "longitude": -77.0369 }
+        },
+        "msa": "Washington-Arlington-Alexandria, DC-VA-MD-WV",
+        "latitude": null,
+        "longitude": null,
+        "place_id": null,
+        "geocode_precision": null,
+        "contact_override": null,
+        "accessibility": null,
+        "notes": null,
+        "source_identity": "mobile",
+        "_system": { "on_hold": true, "povio_push_status": "NOT_PUSHED", "povio_location_id": null },
+        "offerings": []
+      }
+    ]
+  },
+
+  "_crawl_working_data_not_part_of_the_provider_row": {
+    "note": "Tables that hold crawl work and queue state. They hang off the provider but are not provider data.",
+    "crawl_batch": { "id": "uuid", "name": "Camps week 3", "note": "", "created_at": "datetime" },
+    "crawl_job": {
+      "id": "uuid", "batch_id": "uuid", "provider_id": "uuid",
+      "status": "queued|running|succeeded|failed|canceled|skipped",
+      "position": 0, "attempts": 0, "max_attempts": 2, "available_at": "datetime",
+      "locked_by": null, "heartbeat_at": null, "scrape_job_id": null,
+      "skip_reason": null, "error_code": null, "error_message": null,
+      "before": {}, "result": {}, "created_at": "datetime", "started_at": null, "finished_at": null
+    },
+    "scrape_job": {
+      "id": "uuid", "provider_id": "uuid",
+      "status": "PENDING|RUNNING|SUCCEEDED|FAILED",
+      "current_stage": "PROVIDER|LOCATION|OFFERING|SESSION|ENRICHMENT|null",
+      "error_message": null, "started_at": null, "finished_at": null, "created_at": "datetime"
+    },
+    "crawl_run": {
+      "id": "uuid", "provider_id": "uuid", "status": "open|extracted|loaded", "stats": {}, "created_at": "datetime",
+      "pages": [
+        { "id": "uuid", "url": "text", "canonical_url": "text", "name": "camps__day", "status_code": 200, "via": "crawl", "is_pdf": false, "chars": 12000, "content_hash": "sha256", "content_compressed": "zlib bytes", "fetched_at": "datetime" }
+      ],
+      "extractions": [
+        { "id": "uuid", "stage": "provider|location|offering|session", "data": {}, "usage": {}, "created_at": "datetime" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+import { build } from 'esbuild';
+import { cp, mkdir } from 'node:fs/promises';
+await mkdir('dist/settings', { recursive: true });
+await build({ entryPoints: ['apps/settings/src/start.ts'], outfile: 'dist/settings/server.mjs', bundle: true,
+  platform: 'node', target: 'node24', format: 'esm', packages: 'external' });
+await cp('apps/settings/public', 'dist/settings/public', { recursive: true });
+console.log('Settings app built.');

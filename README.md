@@ -30,7 +30,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Draft QA, immutable history, explicit reviewer decisions and approved JSON export; authenticated UI pending | Initial foundation |
-| Desktop application | Local management UI and authenticated engine integration | Planned |
+| Local settings application | Provider forms, session keys, native sign-in checks and consented live verification on loopback | Initial implementation |
 
 ## How the platform will work
 
@@ -55,12 +55,14 @@ This diagram describes the target pipeline, not an already runnable end-to-end a
 erDiagram
     PROVIDER ||--o{ LOCATION : owns
     PROVIDER ||--o{ OFFERING : owns
-    LOCATION ||--o{ OFFERING_LOCATION : hosts
-    OFFERING ||--o{ OFFERING_LOCATION : available_at
-    OFFERING_LOCATION ||--o{ SESSION : schedules
+    LOCATION ||--o{ OFFERING : primary_venue
+    OFFERING ||--o{ SESSION : contains
+    LOCATION ||--o{ SESSION : venue
+    LOCATION }o--o{ OFFERING : satellite_venues
+    LOCATION }o--o{ SESSION : satellite_venues
 ```
 
-Provider, location, offering and offering-location persistence is implemented. Sessions remain planned. Database constraints prevent cross-provider associations.
+This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The existing sparse provider/location/offering tables and generic associations do not yet implement the complete nested model, Session storage or the Povio mapping. Database constraints prevent cross-provider associations.
 
 ## Technology stack
 
@@ -114,7 +116,15 @@ For watch-mode testing:
 npm run test:watch
 ```
 
-The repository currently contains library packages and tests. There is no runnable crawler, desktop UI or production API yet. The committed dependency lockfile supports reproducible installation with `npm ci --ignore-scripts`.
+The repository contains library packages, tests and a runnable local Settings UI. There is no complete crawler application or production API yet. The committed dependency lockfile supports reproducible installation with `npm ci --ignore-scripts`.
+
+To open provider settings:
+
+```bash
+npm start
+```
+
+Open the generated private launch file `data/settings/open-settings.html` in your browser. The app binds to `127.0.0.1:4317`; it is not published to the network. See [Settings and verification](docs/SETTINGS_APP.md).
 
 ## Design principles
 
@@ -149,6 +159,8 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [Resumable extraction jobs](docs/ORCHESTRATION.md)
 - [API and CLI provider configuration](docs/PROVIDERS.md)
 - [Entity resolution](docs/ENTITY_RESOLUTION.md)
+- [Local Settings UI and provider checks](docs/SETTINGS_APP.md)
+- [Current Gaggle/Povio rules and data model](docs/CURRENT_DOMAIN_MODEL.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

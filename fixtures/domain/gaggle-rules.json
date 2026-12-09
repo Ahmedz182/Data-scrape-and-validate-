@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "status": "current-provisional-baseline",
+  "sources": [
+    {
+      "file": "docs/reference/gaggle_data_model.md",
+      "sha256": "2eca08d6879a94bdb7a47cc92da52572371742bd0fd61f74ceba6b3704d93cce"
+    },
+    {
+      "file": "docs/reference/gaggle_provider_complete_hierarchy.json",
+      "sha256": "633fa459342a9f5b85acce97e3d63485da2cffef04782bb2047065deda070abe"
+    },
+    {
+      "file": "docs/reference/povio_data_model.md",
+      "sha256": "26988734205e70c6702a316357ef18b24e6097808d4ecf12275d02ebb555bf4c"
+    }
+  ],
+  "internalModel": "Gaggle",
+  "outboundContract": "Povio v2 Import API",
+  "hierarchy": [
+    "Provider",
+    "Location",
+    "Offering",
+    "Session"
+  ],
+  "rules": [
+    {
+      "id": "domain.record-ids",
+      "rule": "Domain records use UUID primary keys. Internal extraction entity hashes are separate tracking identifiers."
+    },
+    {
+      "id": "domain.relationships",
+      "rule": "Offering belongs to a provider and a primary location, with optional satellite locations. Session belongs to an offering and a location, which may differ from the primary venue."
+    },
+    {
+      "id": "domain.source-identity",
+      "rule": "Locations and offerings match by provider plus non-null source_identity; sessions match by offering plus non-null source_identity. program_identity groups programs and is not a unique session identity."
+    },
+    {
+      "id": "domain.soft-delete",
+      "rule": "Discard records using discarded_at/discarded_by. Preserve history; do not hard-delete through ordinary app operations."
+    },
+    {
+      "id": "domain.unknowns",
+      "rule": "Absent values can mean unpublished, login-gated or missed. Only missed published data is a defect; never infer absence alone to be a defect."
+    },
+    {
+      "id": "domain.inheritance",
+      "rule": "Null child overrides inherit applicable fields from session to offering to location to provider; preserve null versus explicit overrides."
+    },
+    {
+      "id": "domain.editorial",
+      "rule": "Editorial fields are not crawled. System, workflow, hold and push fields are not model-generated observations."
+    },
+    {
+      "id": "domain.hold",
+      "rule": "on_hold defaults to true. Held or discarded records must not be pushed. Pushes never clear the operator hold gate."
+    },
+    {
+      "id": "domain.shape",
+      "rule": "Internal baseCost is numeric; registration is separate from pricing. Povio wraps Money and places registration inside pricing. Keep internal and outbound shapes separate."
+    },
+    {
+      "id": "domain.mapping",
+      "rule": "Map enum values through the Povio mapper; unknown categories fail rather than passing through. Preserve legacy read compatibility without using legacy shapes for new crawls."
+    },
+    {
+      "id": "domain.sessions",
+      "rule": "Povio sessions are nested in offering creation. Omitting sessions on PATCH preserves them; sending sessions replaces the complete desired list. Never send an empty list because a crawl failed or was incomplete."
+    },
+    {
+      "id": "domain.push-order",
+      "rule": "A documented dev smoke test precedes any production push. Provider precedes locations and offerings. This reference does not authorize or implement remote pushes."
+    },
+    {
+      "id": "domain.export-defaults",
+      "rule": "Documented Povio defaults are boundary conversion behavior, not observed crawl facts. Keep provenance and unknown values intact internally."
+    },
+    {
+      "id": "domain.missing-spec",
+      "rule": "Exact per-field crawl validation and current Povio conformance remain provisional until crawl_database_json_schema.md and the actual live OpenAPI specification are available."
+    }
+  ]
+}

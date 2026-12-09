@@ -11,6 +11,23 @@ export interface CliInvocation {
   env: Record<string, string>; signal: AbortSignal; maxBytes: number;
 }
 export type CliRunner = (invocation: CliInvocation) => Promise<string>;
+export type CliFailureCode = 'cli_incompatible' | 'network_unavailable' | 'sandbox_blocked';
+export function cliFailureCode(text: string): CliFailureCode | undefined {
+  if (/code.mode.{0,80}(unavailable|disabled)|unexpected argument|unrecognized (option|argument|feature)|unknown (option|feature)/i.test(text)) return 'cli_incompatible';
+  if (/operation not permitted|permission denied|sandbox.{0,60}(failed|denied)/i.test(text)) return 'sandbox_blocked';
+  if (/ENOTFOUND|ECONN|could not resolve|error sending request|failed to connect|network.{0,40}(error|fail)|connection (refused|reset)/i.test(text)) return 'network_unavailable';
+  return undefined;
+}
+function failure(message: string, code?: CliFailureCode) { return Object.assign(new Error(message), code ? { code } : {}); }
+
+export function cliEnvironment(environment: Record<string, string | undefined>) {
+  const env: Record<string, string> = {};
+  for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'APPDATA', 'LOCALAPPDATA', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME']) {
+    if (environment[key]) env[key] = environment[key]!;
+  }
+  env.CI = '1'; env.NO_COLOR = '1';
+  return env;
+}
 
 export const runCli: CliRunner = invocation => new Promise((resolve, reject) => {
   invocation.signal.throwIfAborted();
@@ -21,6 +38,7 @@ export const runCli: CliRunner = invocation => new Promise((resolve, reject) => 
   const output: Buffer[] = [];
   let bytes = 0;
   let failure: string | undefined;
+  let reason: CliFailureCode | undefined;
   const stop = () => {
     try { if (grouped && child.pid) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* Already exited. */ }
   };
@@ -34,6 +52,7 @@ export const runCli: CliRunner = invocation => new Promise((resolve, reject) => 
   });
   // Count stderr without retaining potentially sensitive diagnostics.
   child.stderr.on('data', (chunk: Buffer) => {
+    reason = cliFailureCode(chunk.toString('utf8')) ?? reason;
     bytes += chunk.length;
     if (bytes > invocation.maxBytes) { failure = 'CLI output byte budget exceeded'; stop(); }
   });
@@ -41,7 +60,7 @@ export const runCli: CliRunner = invocation => new Promise((resolve, reject) => 
   child.stdin.on('error', () => { failure ??= 'CLI input failed'; stop(); });
   child.on('close', code => {
     invocation.signal.removeEventListener('abort', abort);
-    if (failure || code !== 0) reject(new Error(failure ?? 'CLI request failed'));
+    if (failure || code !== 0) reject(Object.assign(new Error(failure ?? 'CLI request failed'), reason ? { code: reason } : {}));
     else resolve(Buffer.concat(output).toString('utf8'));
   });
   child.stdin.end(invocation.input);
@@ -54,11 +73,7 @@ export function cliAdapter(profile: Extract<ProviderProfile, { kind: 'cli' }>, i
     if (Buffer.byteLength(input) > profile.maxInputBytes) throw new Error('CLI input byte budget exceeded');
     const directory = await mkdtemp(join(tmpdir(), 'extraction-cli-'));
     try {
-      const env: Record<string, string> = {};
-      for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'APPDATA', 'LOCALAPPDATA', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME']) {
-        if (environment[key]) env[key] = environment[key]!;
-      }
-      env.CI = '1'; env.NO_COLOR = '1';
+      const env = cliEnvironment(environment);
       let args: string[];
       if (profile.provider === 'openai') {
         args = ['exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only',
@@ -82,7 +97,7 @@ export function cliAdapter(profile: Extract<ProviderProfile, { kind: 'cli' }>, i
       if (profile.provider === 'openai') {
         const events = stdout.trim().split('\n').map(line => JSON.parse(line));
         if (!events.some(event => event.type === 'turn.completed') || events.some(event =>
-          ['error', 'turn.failed'].includes(event.type) || (event.item && !['agent_message', 'reasoning'].includes(event.item.type)))) throw new Error('CLI failed or attempted tool execution');
+          ['error', 'turn.failed'].includes(event.type) || (event.item && !['agent_message', 'reasoning'].includes(event.item.type)))) throw failure('CLI failed or attempted tool execution', cliFailureCode(stdout));
         text = events.filter(event => event.type === 'item.completed' && event.item?.type === 'agent_message').at(-1)?.item.text;
       } else {
         const response = JSON.parse(stdout);

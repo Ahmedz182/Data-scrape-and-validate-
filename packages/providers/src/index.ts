@@ -38,7 +38,10 @@ export function createProviderAdapter(input: unknown, dependencies: {
       if (signal.aborted) onAbort();
     });
     try { return await Promise.race([adapter.extract(request, { signal }), cancelled]); }
-    catch { throw new Error('Provider extraction failed; check configuration, limits and authentication'); }
+    catch (error) {
+      const reason = error && typeof error === 'object' && 'code' in error && ['cli_incompatible', 'network_unavailable', 'sandbox_blocked'].includes(String(error.code)) ? String(error.code) : undefined;
+      throw Object.assign(new Error('Provider extraction failed; check configuration, limits and authentication'), reason ? { code: reason } : {});
+    }
     finally { signal.removeEventListener('abort', onAbort); }
   } };
 }

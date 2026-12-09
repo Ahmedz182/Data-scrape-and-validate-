@@ -14,11 +14,14 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:ai:live": "vitest run packages/providers/src/live.test.ts"
+    "test:ai:live": "vitest run packages/providers/src/live.test.ts",
+    "build": "node scripts/build-settings.mjs",
+    "start": "npm run build && node dist/settings/server.mjs"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.0",
-    "@types/node": "^24.0.0"
+    "vitest": "^4.0.0"
   }
 }

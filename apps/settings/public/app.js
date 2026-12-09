@@ -1,0 +1,191 @@
+const $ = selector => document.querySelector(selector);
+const form = $('#profile-form');
+const names = { openai: 'OpenAI', anthropic: 'Claude', gemini: 'Gemini' };
+const cliNames = { openai: 'Codex CLI', anthropic: 'Claude Code', gemini: 'Gemini CLI' };
+const variables = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' };
+const messages = {
+  authenticated: 'Sign-in was confirmed by the provider.', credential_missing: 'Add an API key or configure its environment variable.',
+  executable_missing: 'The CLI was not found at this location.', authentication_failed: 'Sign-in could not be confirmed. Sign in through the CLI, or check your API key.',
+  model_unavailable: 'This model could not be found for the account.', request_blocked: 'The check could not complete. Check your connection and try again.',
+  auth_check_unavailable: 'This CLI has no separate sign-in check. Use a live test after signing in through Gemini CLI.',
+  live_passed: 'The model returned the expected price with valid source evidence.', live_failed: 'The live extraction did not pass. Check the model, CLI compatibility and account access.',
+  disabled: 'Enable and save this connection before running a live test.', cancelled: 'The running check was cancelled.',
+  cli_incompatible: 'This CLI version or model cannot run with the required restrictions. Update the CLI or choose a compatible model.',
+  network_unavailable: 'The provider could not be reached. Check network access before retrying.',
+  sandbox_blocked: 'A local security restriction blocked the CLI. Its protections were left enabled.'
+};
+const errors = { profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
+  live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
+  invalid_request: 'Check the connection fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
+let state = { profiles: [], discovery: [] };
+let selected = null;
+let dirty = false;
+let feedbackTimer;
+const watching = new Set();
+
+function notify(message, error = false) {
+  const area = $('#feedback'); area.textContent = message; area.className = 'feedback' + (error ? ' error' : ''); area.hidden = false;
+  clearTimeout(feedbackTimer); feedbackTimer = setTimeout(() => { area.hidden = true; }, 6500);
+}
+async function request(path, method = 'GET', body) {
+  const response = await fetch(path, { method, credentials: 'same-origin', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
+  const data = await response.json();
+  if (!response.ok) {
+    if (response.status === 401) { $('#workspace').hidden = true; $('#session-gate').hidden = false; }
+    throw new Error(errors[data.error] ?? 'The app could not complete this request.');
+  }
+  return data;
+}
+const provider = () => form.elements.provider.value;
+const kind = () => form.elements.kind.value;
+const connectionName = entry => entry.profile.kind === 'cli' ? cliNames[entry.profile.provider] : names[entry.profile.provider] + ' API';
+function markDirty() { dirty = true; $('#dirty-label').hidden = false; $('#save-status').textContent = 'Save changes before checking this connection.'; renderChecks(); }
+function setBadge(element, text, status = 'neutral') { element.textContent = text; element.className = 'badge ' + status; }
+
+function renderList() {
+  $('#profile-count').textContent = String(state.profiles.length);
+  const list = $('#profile-list'); list.replaceChildren();
+  if (!state.profiles.length) { const p = document.createElement('p'); p.className = 'empty-list'; p.textContent = 'No connections yet. Add an API key or connect a CLI subscription.'; list.append(p); }
+  for (const entry of state.profiles) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'profile-button' + (selected?.profile.id === entry.profile.id ? ' selected' : '');
+    const mark = document.createElement('span'); mark.className = 'provider-letter ' + (entry.profile.provider === 'anthropic' ? 'claude' : entry.profile.provider); mark.textContent = names[entry.profile.provider][0];
+    const text = document.createElement('span'); const title = document.createElement('strong'); title.textContent = entry.profile.id;
+    const detail = document.createElement('small'); detail.textContent = connectionName(entry) + ' · ' + (entry.activeOperation ? 'Checking…' : entry.profile.enabled ? 'Available' : 'Off'); text.append(title, detail); button.append(mark, text);
+    button.addEventListener('click', () => {
+      if (dirty && !window.confirm('Discard unsaved connection changes?')) return;
+      selectProfile(entry);
+    }); list.append(button);
+  }
+}
+function updateMode() {
+  const isApi = kind() === 'api';
+  $('#api-fields').hidden = !isApi; $('#cli-fields').hidden = isApi; $('#credential-env-label').hidden = !isApi;
+  $('#executable').required = !isApi; form.elements.credentialEnv.required = isApi;
+  form.elements.maxOutputTokens.disabled = !isApi;
+  $('#model-hint').textContent = 'Use a model supported by ' + (isApi ? names[provider()] + ' API' : cliNames[provider()]) + '.';
+  const found = state.discovery.find(item => item.provider === provider())?.executable;
+  $('#use-detected').disabled = !found;
+  $('#use-detected').textContent = found ? 'Use detected CLI' : 'CLI not detected';
+  $('#executable').placeholder = '/absolute/path/to/' + ({ openai: 'codex', anthropic: 'claude', gemini: 'gemini' }[provider()]);
+  if (!selected) {
+    form.elements.credentialEnv.value = variables[provider()];
+    if (!$('#profile-id').dataset.touched) {
+      const base = ({ openai: 'openai', anthropic: 'claude', gemini: 'gemini' }[provider()]) + '-' + kind();
+      let name = base, n = 2; while (state.profiles.some(entry => entry.profile.id === name)) name = base + '-' + n++;
+      $('#profile-id').value = name;
+    }
+  }
+}
+function selectProfile(entry) {
+  selected = entry; dirty = false; form.reset(); $('#api-key').value = ''; delete $('#profile-id').dataset.touched;
+  if (entry) {
+    const p = entry.profile;
+    for (const name of ['id', 'model', 'provider', 'kind', 'maxCalls', 'maxOutputTokens']) form.elements[name].value = p[name];
+    form.elements.enabled.checked = p.enabled; form.elements.timeoutSeconds.value = p.timeoutMs / 1000;
+    form.elements.inputKB.value = p.maxInputBytes / 1000; form.elements.responseKB.value = p.maxResponseBytes / 1000;
+    if (p.kind === 'api') form.elements.credentialEnv.value = p.credentialEnv; else form.elements.executable.value = p.executable;
+  }
+  $('#profile-id').readOnly = !!entry; $('#dirty-label').hidden = true;
+  $('#editor-kicker').textContent = entry ? connectionName(entry).toUpperCase() : 'NEW CONNECTION';
+  $('#editor-title').textContent = entry ? entry.profile.id : 'Add a provider';
+  $('#save-status').textContent = entry ? 'Changes stay on this computer.' : 'Sign-in checks don’t run automatically.';
+  updateMode(); renderList(); renderChecks();
+}
+function renderChecks() {
+  const current = selected?.currentVerifications ?? [];
+  const active = selected?.activeOperation;
+  const ready = selected?.readiness.ready;
+  $('#check-auth').disabled = !selected || dirty || !!active || !ready;
+  $('#check-live').disabled = !selected || dirty || !!active || !ready || !selected.profile.enabled;
+  $('#cancel-check').hidden = !active; $('#cancel-check').dataset.operation = active ?? '';
+  $('#forget-key').hidden = !selected || selected.profile.kind !== 'api' || !ready;
+  $('#key-status').textContent = selected?.profile.kind === 'api' && ready ? 'Available in this session' : 'Not added';
+  for (const mode of ['authentication', 'live']) {
+    const key = mode === 'authentication' ? 'auth' : 'live';
+    const result = current.find(item => item.kind === mode);
+    setBadge($('#' + key + '-badge'), result ? result.status === 'passed' ? 'Last check passed' : 'Not confirmed' : key === 'auth' ? 'Not checked' : 'Not run', result?.status ?? 'neutral');
+    $('#' + key + '-status').textContent = !selected ? 'Save a connection to check ' + (key === 'auth' ? 'sign-in.' : 'live extraction.')
+      : dirty ? 'Save your changes before checking.' : !ready ? (kind() === 'api' ? 'Add a key, then save this connection.' : 'The CLI location is unavailable. Update it before checking.')
+      : result ? messages[result.code] : key === 'live' && !selected.profile.enabled ? 'Enable and save this connection to run a live test.'
+      : key === 'auth' ? 'Check the selected account without generating a response.' : 'Test a made-up camp price with your selected model.';
+  }
+  if (active) { setBadge($('#auth-badge'), 'Check running', 'running'); $('#check-auth').textContent = 'Checking…'; watchOperation(active); }
+  else $('#check-auth').textContent = 'Check sign-in';
+  const history = $('#history-list'); history.replaceChildren();
+  for (const result of selected?.verifications ?? []) {
+    const li = document.createElement('li'); li.textContent = (result.kind === 'live' ? 'Live test' : 'Sign-in') + ' · ' + (result.status === 'passed' ? 'Passed' : 'Not confirmed');
+    const time = document.createElement('time'); time.textContent = new Date(result.checkedAt).toLocaleString(); li.append(time); history.append(li);
+  }
+  if (!history.children.length) { const li = document.createElement('li'); li.textContent = 'No checks recorded for these settings.'; history.append(li); }
+}
+async function refresh(selectId) {
+  state = await request('/api/state'); $('#workspace').hidden = false; $('#session-gate').hidden = true;
+  if (selectId) selectProfile(state.profiles.find(entry => entry.profile.id === selectId) ?? null);
+  else if (selected) {
+    const actual = state.profiles.find(entry => entry.profile.id === selected.profile.id);
+    if (actual?.configurationHash === selected.configurationHash) selected = actual;
+    else if (!dirty) { markDirty(); notify(errors.profile_changed, true); }
+  }
+  renderList(); updateMode(); renderChecks();
+  return state;
+}
+async function watchOperation(id) {
+  if (watching.has(id)) return; watching.add(id);
+  try {
+    let operation;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      operation = await request('/api/verifications/' + id);
+      await refresh();
+    } while (operation.state === 'running');
+    notify(operation.result?.status === 'passed' ? (operation.kind === 'live' ? 'Live extraction verified.' : 'Sign-in verified.') : messages[operation.result?.code] ?? 'The check could not be completed.', operation.result?.status === 'failed');
+  } catch (error) { notify(error.message, true); }
+  finally { watching.delete(id); }
+}
+async function startCheck(kind, consent = false) {
+  if (!selected || dirty) return;
+  try {
+    const result = await request('/api/verifications', 'POST', { profileId: selected.profile.id, configurationHash: selected.configurationHash, kind, consent });
+    selected.activeOperation = result.id; renderChecks(); watchOperation(result.id);
+  } catch (error) { notify(error.message, true); }
+}
+form.addEventListener('input', event => { if (event.target.id === 'profile-id') event.target.dataset.touched = '1'; markDirty(); });
+form.addEventListener('change', event => { if (['provider', 'kind'].includes(event.target.name)) { $('#api-key').value = ''; updateMode(); } });
+form.addEventListener('submit', async event => {
+  event.preventDefault(); if (!form.reportValidity()) return;
+  const button = $('#save-profile'); button.disabled = true; button.textContent = 'Saving…';
+  const secret = $('#api-key').value; $('#api-key').value = '';
+  const profile = { id: form.elements.id.value, provider: provider(), kind: kind(), model: form.elements.model.value.trim(), enabled: form.elements.enabled.checked,
+    timeoutMs: Number(form.elements.timeoutSeconds.value) * 1000, maxCalls: Number(form.elements.maxCalls.value), maxInputBytes: Number(form.elements.inputKB.value) * 1000,
+    maxResponseBytes: Number(form.elements.responseKB.value) * 1000, maxOutputTokens: Number(form.elements.maxOutputTokens.value),
+    ...(kind() === 'api' ? { credentialEnv: form.elements.credentialEnv.value } : { executable: form.elements.executable.value.trim() }) };
+  try {
+    const saved = await request('/api/profiles', 'PUT', { profile, expectedConfigurationHash: selected?.configurationHash ?? null });
+    selected = { profile, ...saved, verifications: [], currentVerifications: [], readiness: { ready: false }, activeOperation: null }; $('#profile-id').readOnly = true;
+    if (secret && profile.kind === 'api') await request('/api/credentials', 'POST', { profileId: profile.id, configurationHash: saved.configurationHash, secret });
+    dirty = false; await refresh(profile.id); $('#save-status').textContent = 'Saved. You can check this connection now.'; notify('Connection saved on this computer.');
+  } catch (error) { notify(error.message, true); }
+  finally { button.disabled = false; button.textContent = 'Save connection'; }
+});
+$('#add-profile').addEventListener('click', () => { if (!dirty || window.confirm('Discard unsaved connection changes?')) { selectProfile(null); $('#profile-id').focus(); } });
+$('#use-detected').addEventListener('click', () => { const found = state.discovery.find(item => item.provider === provider())?.executable; if (found) { $('#executable').value = found; markDirty(); } });
+$('#forget-key').addEventListener('click', async () => {
+  if (!selected || dirty) return;
+  try { await request('/api/credentials', 'POST', { profileId: selected.profile.id, configurationHash: selected.configurationHash, secret: '' }); await refresh(); notify('The session key was forgotten.'); }
+  catch (error) { notify(error.message, true); }
+});
+$('#check-auth').addEventListener('click', () => startCheck('authentication'));
+$('#check-live').addEventListener('click', () => {
+  if (!selected) return;
+  $('#live-provider-name').textContent = connectionName(selected) + ' (' + selected.profile.model + ')';
+  $('#live-consent').checked = false; $('#confirm-live').disabled = true; $('#live-dialog').showModal();
+});
+$('#live-consent').addEventListener('change', event => { $('#confirm-live').disabled = !event.target.checked; });
+$('#live-dialog').addEventListener('close', () => { if ($('#live-dialog').returnValue === 'run' && $('#live-consent').checked) startCheck('live', true); });
+$('#cancel-check').addEventListener('click', async event => { try { await request('/api/verifications/' + event.target.dataset.operation + '/cancel', 'POST', {}); notify('Cancelling the running check…'); } catch (error) { notify(error.message, true); } });
+$('#retry-session').addEventListener('click', () => initialize());
+async function initialize() {
+  try { await refresh(); selectProfile(state.profiles[0] ?? null); }
+  catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
+}
+initialize();

@@ -33,4 +33,6 @@ Extraction work is at least once: a crash or lease expiry may cause another adap
 
 A structurally valid extraction result with unknown values is saved as a review-needed draft, and its job completes. The queue does not auto-approve it, retry it to invent missing values, or replace any approved export. Approval remains a separate explicit review operation.
 
-Still pending: authenticated live provider verification, tokenizer-specific and persistent spending budgets, fuzzy/nested entity resolution, continuous worker service, authenticated UI, deployment and the Linux browser-isolation acceptance check. Phase 3 and Phase 4 exit criteria are not yet complete.
+Still pending: authenticated live provider verification, tokenizer-specific and persistent spending budgets, fuzzy/nested entity resolution, continuous worker service, authenticated review UI, deployment and the Linux browser-isolation acceptance check. Phase 3 and Phase 4 exit criteria are not yet complete.
+
+The local [Settings UI](SETTINGS_APP.md) now handles provider configuration and connection checks. Gaggle hierarchy-specific scheduling remains subject to the [current model gaps](CURRENT_DOMAIN_MODEL.md).

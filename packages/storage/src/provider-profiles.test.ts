@@ -28,7 +28,7 @@ it('migrates a populated v9 database and preserves configuration snapshots', () 
     const saved = first.saveProviderProfile(profile, null);
     first.close();
     const previous = new DatabaseSync(path);
-    try { previous.exec('DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; PRAGMA user_version=9;'); }
+    try { previous.exec('DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; PRAGMA user_version=9;'); }
     finally { previous.close(); }
     const upgraded = openStorage(path);
     try {

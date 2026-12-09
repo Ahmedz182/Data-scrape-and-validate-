@@ -1,0 +1,11 @@
+{
+  "name": "@data-platform/settings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@data-platform/providers": "0.1.0",
+    "@data-platform/storage": "0.1.0",
+    "zod": "^4.0.0"
+  }
+}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connections · Scraper</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span>Scraper<span class="local-label">Local workspace</span></a><span class="topbar-section">Settings</span></header>
+  <main>
+    <div class="page-heading"><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>Provider connections</h1><p class="intro">Choose how your extraction jobs connect to AI.</p></div><span class="device-label">On this computer</span></div>
+    <div id="session-gate" class="notice" hidden><h2>Connect to your local session</h2><p>Open <strong>data/settings/open-settings.html</strong> from the running app’s folder. The private launch link connects this browser to your settings.</p><button id="retry-session" type="button" class="secondary">Try again</button></div>
+    <div id="workspace" class="workspace" hidden>
+      <aside class="connections"><div class="section-heading"><h2>Your connections</h2><span id="profile-count" class="count">0</span></div><div id="profile-list" class="profile-list"></div><button id="add-profile" class="add-button" type="button"><span aria-hidden="true">＋</span>Add connection</button><p class="sidebar-note">API keys and CLI subscriptions are separate connections. Choose either for each provider.</p></aside>
+      <section class="editor" aria-labelledby="editor-title">
+        <div class="editor-heading"><div><p id="editor-kicker" class="eyebrow">NEW CONNECTION</p><h2 id="editor-title">Add a provider</h2></div><span id="dirty-label" class="muted" hidden>Unsaved changes</span></div>
+        <div class="editor-grid">
+          <form id="profile-form" class="profile-form">
+            <fieldset><legend>Provider</legend><div class="provider-picker">
+              <label><input type="radio" name="provider" value="openai" checked><span><b class="provider-letter openai">O</b>OpenAI</span></label>
+              <label><input type="radio" name="provider" value="anthropic"><span><b class="provider-letter claude">C</b>Claude</span></label>
+              <label><input type="radio" name="provider" value="gemini"><span><b class="provider-letter gemini">G</b>Gemini</span></label>
+            </div></fieldset>
+            <fieldset><legend>Connection method</legend><div class="mode-picker">
+              <label><input type="radio" name="kind" value="api" checked><span><strong>API key</strong><small>Use your provider’s API account</small></span></label>
+              <label><input type="radio" name="kind" value="cli"><span><strong>CLI subscription</strong><small>Use an installed, signed-in CLI</small></span></label>
+            </div></fieldset>
+            <div class="field-row"><label>Name<input name="id" id="profile-id" required pattern="[a-z][a-z0-9_\-]{0,63}" maxlength="64" placeholder="openai-personal" autocomplete="off"><small>Lowercase letters, numbers, dashes or underscores.</small></label></div>
+            <div class="field-row"><label>Model<input name="model" id="model" required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,199}" placeholder="Enter a model available to your account" autocomplete="off"><small id="model-hint">Use the exact model name supported by your account.</small></label></div>
+            <section id="api-fields" class="connection-fields"><div class="field-label-row"><label for="api-key">API key</label><span id="key-status" class="muted">Not added</span></div><input id="api-key" type="password" placeholder="Paste a key to use in this app session" autocomplete="new-password" spellcheck="false"><p class="field-note">Keys entered here stay in memory until the app closes. They aren’t saved in the profile.</p><button id="forget-key" class="text-button" type="button" hidden>Forget session key</button></section>
+            <section id="cli-fields" class="connection-fields" hidden><div class="field-label-row"><label for="executable">CLI location</label><button id="use-detected" class="text-button" type="button">Use detected CLI</button></div><input name="executable" id="executable" placeholder="/absolute/path/to/codex" autocomplete="off"><p id="cli-hint" class="field-note">The CLI uses its own saved sign-in. You don’t need to paste a subscription token.</p></section>
+            <details class="limits"><summary>Request limits <span>Time, response size and usage</span></summary><div class="limits-grid">
+              <label>Timeout (seconds)<input name="timeoutSeconds" type="number" min="1" max="120" value="60" required></label>
+              <label>Calls per worker<input name="maxCalls" type="number" min="1" max="1000" value="1" required></label>
+              <label>Request size (KB)<input name="inputKB" type="number" min="1" max="1000" value="250" required></label>
+              <label>Response size (KB)<input name="responseKB" type="number" min="1" max="5000" value="1000" required></label>
+              <label>Output tokens <span class="muted">API only</span><input name="maxOutputTokens" type="number" min="128" max="16384" value="4096" required></label>
+            </div><label id="credential-env-label">API environment variable<input name="credentialEnv" value="OPENAI_API_KEY" pattern="[A-Z_][A-Z0-9_]{0,127}" autocomplete="off"></label><p class="field-note">Worker call counts reset when a worker is recreated. These limits are not a total spending budget.</p></details>
+            <label class="enable-row"><input name="enabled" type="checkbox"><span><strong>Available for extraction</strong><small>Allow this connection to be selected by extraction workers.</small></span></label>
+            <div class="form-actions"><button id="save-profile" class="primary" type="submit">Save connection</button><p id="save-status" role="status" class="muted">Sign-in checks don’t run automatically.</p></div>
+          </form>
+          <aside class="verification" aria-labelledby="verification-title"><h3 id="verification-title">Connection check</h3><p class="verification-intro">Confirm access before you use this connection.</p>
+            <div class="check-step"><span class="check-number" aria-hidden="true">1</span><div><h4>Sign-in</h4><p id="auth-status">Save a connection to check sign-in.</p><span id="auth-badge" class="badge neutral">Not checked</span></div></div>
+            <button id="check-auth" class="secondary full" type="button" disabled>Check sign-in</button>
+            <div class="check-divider"></div>
+            <div class="check-step"><span class="check-number" aria-hidden="true">2</span><div><h4>Live extraction</h4><p id="live-status">Test a made-up camp price with your selected model.</p><span id="live-badge" class="badge neutral">Not run</span></div></div>
+            <button id="check-live" class="secondary full" type="button" disabled>Run live test</button><p class="quota-note">A live test uses API credits or CLI subscription quota.</p>
+            <button id="cancel-check" class="text-button" type="button" hidden>Cancel running check</button>
+            <details class="history"><summary>Previous checks</summary><ol id="history-list"></ol></details>
+          </aside>
+        </div>
+      </section>
+    </div>
+    <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+  </main>
+  <dialog id="live-dialog"><form method="dialog"><p class="eyebrow">LIVE CONNECTION TEST</p><h2>Run a small extraction?</h2><p>This sends a made-up camp price to <strong id="live-provider-name"></strong>. It won’t read your projects or crawl websites.</p><p>The test uses your API credits or CLI subscription quota. It does not approve or publish any extracted records.</p><label class="consent-row"><input id="live-consent" type="checkbox">I understand this uses my selected account.</label><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="confirm-live" value="run" class="primary" disabled>Run test</button></div></form></dialog>
+</body>
+</html>

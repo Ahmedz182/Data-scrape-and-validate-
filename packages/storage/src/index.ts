@@ -5,6 +5,7 @@ import { reviewStorage } from './reviews.js';
 import { extractionJobStorage } from './extraction-jobs.js';
 import { entityStorage } from './entities.js';
 import { providerProfileStorage } from './provider-profiles.js';
+import { verificationStorage } from './verifications.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -12,7 +13,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 11) throw new Error('Unsupported database version');
+    if (version > 12) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -157,6 +158,19 @@ export function openStorage(path: string) {
         id TEXT PRIMARY KEY, configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash)
       ) STRICT; PRAGMA user_version=11;`);
     }
+    if (version < 12) {
+      db.exec(`CREATE TABLE provider_verifications (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+        configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash),
+        kind TEXT NOT NULL CHECK(kind IN ('authentication','live')),
+        status TEXT NOT NULL CHECK(status IN ('passed','failed','blocked')), code TEXT NOT NULL,
+        checked_at INTEGER NOT NULL CHECK(checked_at>=0)
+      ) STRICT;
+      CREATE INDEX provider_verification_history ON provider_verifications(configuration_hash,sequence);
+      CREATE TRIGGER provider_verifications_no_update BEFORE UPDATE ON provider_verifications BEGIN SELECT RAISE(ABORT,'Immutable provider verification'); END;
+      CREATE TRIGGER provider_verifications_no_delete BEFORE DELETE ON provider_verifications BEGIN SELECT RAISE(ABORT,'Immutable provider verification'); END;
+      PRAGMA user_version=12;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -168,6 +182,7 @@ export function openStorage(path: string) {
     ...extractionJobStorage(db),
     ...entityStorage(db),
     ...providerProfileStorage(db),
+    ...verificationStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');

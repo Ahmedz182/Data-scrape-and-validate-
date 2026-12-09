@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add a local Settings UI with guarded loopback API, private session launch, API/CLI profile editing, memory-only pasted keys, sign-in checks, explicit consent/cancellation for live tests and immutable verification history (migration 12). Add HTTP security, verification, migration and responsive browser tests. Record actual installed-provider results without relaxing sandbox protections.
+- Adopt the supplied Gaggle internal model, illustrative hierarchy and Povio mapping as the provisional current reference baseline. Preserve exact reference files and source hashes; document nested-model gaps and missing per-field/live OpenAPI inputs.
 - Add API and CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini, secret-free persistent settings (migration 11), bounded invocation/request handling, and an explicit opt-in live smoke test. Default tests use mocks/local fixture processes; authenticated live compatibility remains unverified.
 - Add context selection budgets bound to extraction drafts/job plans and provider-scoped strong-key entity resolution with immutable aliases/conflict detection (migration 10). Add application-configured worker routing without automatically retargeting queued jobs.
 - Add SQLite migration 9 and an orchestration workspace for persistent extraction plans/jobs, adapter-scoped claims, bounded retries, restart recovery and lease-fenced atomic draft publication. Load source text from integrity-checked, size-bounded crawler snapshots; preserve explicit reviewer approval.

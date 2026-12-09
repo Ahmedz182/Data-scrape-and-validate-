@@ -245,13 +245,13 @@ it('migrates a populated v8 database and protects job identity from mutation', a
   try {
     env.db.close(); originalClosed = true;
     const previous = new DatabaseSync(env.path);
-    try { previous.exec('DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
+    try { previous.exec('DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
     reopened = openStorage(env.path);
     expect(reopened.getPageObservation('p', 'page')?.sourceUrl).toBe(url);
     scheduleExtraction(reopened, request);
     const inspect = new DatabaseSync(env.path);
     try {
-      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
+      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(12);
       expect(() => inspect.exec("UPDATE extraction_jobs SET adapter_id='other'")).toThrow('Immutable extraction job identity');
     } finally { inspect.close(); }
     expect((await processNextExtraction(reopened, env.snapshots, fixture, options)).state).toBe('done');

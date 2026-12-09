@@ -51,4 +51,6 @@ Persistent extraction jobs are now available through [the orchestration package]
 
 API/CLI profiles and context budgets are implemented in [provider configuration](PROVIDERS.md), with [strong-key entity resolution](ENTITY_RESOLUTION.md) available to scheduling. Context is an optional `{ entries, maxCharacters }` input; selected entries reach the adapter and selection metadata is part of the draft/revision hash. Existing context-free drafts keep their original envelope shape and hash behavior.
 
-Still pending: authenticated live provider verification, tokenizer-specific and persistent spending budgets, fuzzy/nested entity resolution, a continuous worker service, authenticated review/settings UI, explicit revocation and retention/deletion policies, and destination-specific exports. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; these features do not bypass it.
+Still pending: authenticated live provider verification, tokenizer-specific and persistent spending budgets, fuzzy/nested entity resolution, a continuous worker service, authenticated review UI, explicit revocation and retention/deletion policies, and destination-specific exports. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; these features do not bypass it.
+
+Provider profiles can now be edited and checked in the [local Settings app](SETTINGS_APP.md). The [current Gaggle/Povio baseline](CURRENT_DOMAIN_MODEL.md) is adopted as the target domain, while this extractor remains flat and generic.

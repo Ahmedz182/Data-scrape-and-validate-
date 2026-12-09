@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, chmod, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProviderAdapter, providerReadiness, providerProfileSnapshot, parseProviderProfile } from './index.js';
-import { runCli } from './cli.js';
+import { runCli, cliFailureCode } from './cli.js';
 import type { CliInvocation } from './cli.js';
 import { extractRecord } from '../../extraction/src/index.js';
 
@@ -121,6 +121,13 @@ it('rejects reported CLI tool activity and oversized CLI output', async () => {
   await expect(extractRecord(input, tool)).rejects.toThrow('Provider extraction failed');
   const huge = createProviderAdapter({ ...cliProfile, maxResponseBytes: 256 }, { runCli: async () => 'x'.repeat(257) });
   await expect(extractRecord(input, huge)).rejects.toThrow('Provider extraction failed');
+});
+
+it('classifies only safe compatibility, network and sandbox categories', () => {
+  expect(cliFailureCode('Code Mode is unavailable because code-mode host is disabled')).toBe('cli_incompatible');
+  expect(cliFailureCode('error sending request')).toBe('network_unavailable');
+  expect(cliFailureCode('Operation not permitted')).toBe('sandbox_blocked');
+  expect(cliFailureCode('private unknown error')).toBeUndefined();
 });
 
 it('runs a local fixture process with stdin and bounded stdout/stderr, without a shell', async () => {

@@ -1,0 +1,171 @@
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { access, readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { providerReadiness } from '../../../packages/providers/src/index.js';
+import { verifyProviderAuthentication, verifyProviderLive } from '../../../packages/providers/src/verification.js';
+import type { VerificationDependencies, VerificationResult } from '../../../packages/providers/src/verification.js';
+import type { openStorage } from '../../../packages/storage/src/index.js';
+
+type Storage = ReturnType<typeof openStorage>;
+type Operation = { id: string; profileId: string; kind: 'authentication' | 'live'; state: 'running' | 'finished'; result?: VerificationResult; controller: AbortController; task: Promise<void> };
+const same = (a: string, b: string) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
+const token = () => randomBytes(32).toString('hex');
+
+export function createSettingsServer(options: {
+  storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
+  verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
+}) {
+  const environment = { ...(options.environment ?? process.env) };
+  let connectCode = token();
+  const session = token();
+  let origin = '';
+  let liveCalls = 0;
+  const operations = new Map<string, Operation>();
+  const active = new Map<string, string>();
+  const currentResults = new Set<string>();
+  const credentialEpochs = new Map<string, number>();
+  const profileById = (id: string, hash?: string) => {
+    const found = options.storage.listProviderProfiles().find(entry => entry.profile.id === id);
+    if (!found) throw new Error('profile_missing');
+    if (hash && found.configurationHash !== hash) throw new Error('profile_changed');
+    return found;
+  };
+  async function discover() {
+    return Promise.all([['openai', 'codex'], ['anthropic', 'claude'], ['gemini', 'gemini']].map(async ([provider, command]) => {
+      for (const directory of (environment.PATH ?? '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean)) {
+        const path = join(directory, command!);
+        try { await access(path, constants.X_OK); return { provider, executable: path }; } catch { /* Try next PATH entry. */ }
+      }
+      return { provider, executable: null };
+    }));
+  }
+  const server = createServer(async (req, res) => {
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    const send = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
+    try {
+      if (!origin || req.headers.host !== new URL(origin).host || (req.socket.remoteAddress !== '127.0.0.1' && req.socket.remoteAddress !== '::ffff:127.0.0.1')) { send(403, { error: 'local_access_required' }); return; }
+      const url = new URL(req.url ?? '/', origin);
+      const cookie = (req.headers.cookie ?? '').split(';').map(item => item.trim()).find(item => item.startsWith('scraper_session='))?.slice('scraper_session='.length) ?? '';
+      if (req.method === 'GET' && url.pathname === '/connect') {
+        if (same(cookie, session)) { res.writeHead(303, { location: '/' }); res.end(); return; }
+        const code = url.searchParams.get('code') ?? '';
+        if (!connectCode || !same(code, connectCode)) { send(401, { error: 'invalid_launch_link' }); return; }
+        connectCode = '';
+        res.writeHead(303, { 'set-cookie': `scraper_session=${session}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); res.end(); return;
+      }
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+      if (req.method === 'GET' && assets[url.pathname]) {
+        const [file, type] = assets[url.pathname]!;
+        const body = await readFile(join(options.staticDirectory, file));
+        res.writeHead(200, { 'content-type': type + '; charset=utf-8' }); res.end(body); return;
+      }
+      if (!url.pathname.startsWith('/api/')) { send(404, { error: 'not_found' }); return; }
+      if (!same(cookie, session)) { send(401, { error: 'session_required' }); return; }
+      if ((req.headers.origin && req.headers.origin !== origin) || (req.method !== 'GET' && req.headers.origin !== origin)) { send(403, { error: 'origin_rejected' }); return; }
+      if (req.headers['sec-fetch-site'] === 'cross-site') { send(403, { error: 'origin_rejected' }); return; }
+      let body: unknown = {};
+      if (req.method !== 'GET') {
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') { send(415, { error: 'json_required' }); return; }
+        const chunks: Buffer[] = []; let bytes = 0;
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > 32_768) { send(413, { error: 'request_too_large' }); return; }
+          chunks.push(chunk);
+        }
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      }
+      if (req.method === 'GET' && url.pathname === '/api/state') {
+        const profiles = await Promise.all(options.storage.listProviderProfiles().map(async entry => {
+          const verifications = options.storage.listProviderVerifications(entry.configurationHash);
+          return { ...entry, readiness: await providerReadiness({ ...entry.profile, enabled: true }, environment), verifications,
+            currentVerifications: verifications.filter(result => currentResults.has(result.id)), activeOperation: active.get(entry.profile.id) ?? null };
+        }));
+        send(200, { profiles, discovery: await discover(), liveCallsRemaining: Math.max(0, 10 - liveCalls) }); return;
+      }
+      if (req.method === 'PUT' && url.pathname === '/api/profiles') {
+        const input = z.strictObject({ profile: z.unknown(), expectedConfigurationHash: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).parse(body);
+        send(200, options.storage.saveProviderProfile(input.profile, input.expectedConfigurationHash)); return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/credentials') {
+        const input = z.strictObject({ profileId: z.string(), configurationHash: z.string(), secret: z.string().max(16_384) }).parse(body);
+        const selected = profileById(input.profileId, input.configurationHash);
+        if (selected.profile.kind !== 'api') { send(400, { error: 'api_profile_required' }); return; }
+        const secret = input.secret.trim();
+        if (/[\x00-\x1f]/.test(secret)) { send(400, { error: 'invalid_credential' }); return; }
+        if (secret) environment[selected.profile.credentialEnv] = secret;
+        else delete environment[selected.profile.credentialEnv];
+        credentialEpochs.set(selected.profile.credentialEnv, (credentialEpochs.get(selected.profile.credentialEnv) ?? 0) + 1);
+        for (const entry of options.storage.listProviderProfiles()) {
+          if (entry.profile.kind === 'api' && entry.profile.credentialEnv === selected.profile.credentialEnv) {
+            for (const result of options.storage.listProviderVerifications(entry.configurationHash)) currentResults.delete(result.id);
+            const running = active.get(entry.profile.id);
+            if (running) operations.get(running)?.controller.abort();
+          }
+        }
+        send(200, { available: !!secret }); return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/verifications') {
+        const input = z.strictObject({ profileId: z.string(), configurationHash: z.string(), kind: z.enum(['authentication', 'live']), consent: z.boolean().optional() }).parse(body);
+        const selected = profileById(input.profileId, input.configurationHash);
+        if (active.has(input.profileId) || active.size >= 2) { send(409, { error: 'verification_busy' }); return; }
+        if (input.kind === 'live' && (!input.consent || !selected.profile.enabled)) { send(400, { error: input.consent ? 'profile_disabled' : 'live_consent_required' }); return; }
+        if (input.kind === 'live' && liveCalls >= 10) { send(429, { error: 'session_live_limit' }); return; }
+        if (input.kind === 'live') liveCalls++;
+        const id = randomUUID();
+        const controller = new AbortController();
+        const credentialEnv = selected.profile.kind === 'api' ? selected.profile.credentialEnv : null;
+        const credentialEpoch = credentialEnv ? credentialEpochs.get(credentialEnv) ?? 0 : 0;
+        const operation: Operation = { id, profileId: input.profileId, kind: input.kind, state: 'running', controller, task: Promise.resolve() };
+        operations.set(id, operation); active.set(input.profileId, id);
+        operation.task = (async () => {
+          let result: VerificationResult;
+          try {
+            const dependencies = { ...options.verificationDependencies, environment, signal: controller.signal };
+            result = await (input.kind === 'live' ? verifyProviderLive : verifyProviderAuthentication)(selected.profile, dependencies);
+          } catch { result = { status: 'blocked', code: 'request_blocked' }; }
+          if (credentialEnv && (credentialEpochs.get(credentialEnv) ?? 0) !== credentialEpoch) result = { status: 'blocked', code: 'cancelled' };
+          operation.result = result; operation.state = 'finished';
+          try { options.storage.saveProviderVerification({ ...result, id, kind: input.kind, configurationHash: selected.configurationHash, checkedAt: Date.now() }); }
+          catch { operation.result = { status: 'blocked', code: 'request_blocked' }; }
+          if (!credentialEnv || (credentialEpochs.get(credentialEnv) ?? 0) === credentialEpoch) currentResults.add(id);
+          active.delete(input.profileId);
+          if (operations.size > 100) for (const [key, value] of operations) { if (value.state === 'finished' && key !== id) { operations.delete(key); break; } }
+        })();
+        send(202, { id }); return;
+      }
+      const match = /^\/api\/verifications\/([a-f0-9-]+)(\/cancel)?$/.exec(url.pathname);
+      if (match) {
+        const operation = operations.get(match[1]!);
+        if (!operation) { send(404, { error: 'verification_missing' }); return; }
+        if (req.method === 'POST' && match[2]) { operation.controller.abort(); send(200, { cancelled: true }); return; }
+        if (req.method === 'GET' && !match[2]) { send(200, { id: operation.id, state: operation.state, kind: operation.kind, result: operation.result }); return; }
+      }
+      send(404, { error: 'not_found' });
+    } catch (error) {
+      const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
+      send(conflict ? 409 : 400, { error: conflict ? 'profile_changed' : 'invalid_request' });
+    }
+  });
+  server.requestTimeout = 15_000; server.headersTimeout = 10_000;
+  return {
+    async listen(port = 0) {
+      await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Settings server address unavailable');
+      origin = 'http://127.0.0.1:' + address.port;
+      return { origin, connectUrl: origin + '/connect?code=' + connectCode };
+    },
+    async close() {
+      for (const operation of operations.values()) operation.controller.abort();
+      await Promise.allSettled([...operations.values()].map(operation => operation.task));
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  };
+}

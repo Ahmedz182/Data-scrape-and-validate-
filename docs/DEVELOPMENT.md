@@ -10,6 +10,8 @@ Resumable extraction scheduling and a single-job worker are implemented in `pack
 
 Migrations 10–11 add strong-key entity resolution and provider profiles. `packages/providers` supports API and CLI backends with fixture contract tests; `packages/entity-resolution` supplies conservative identity normalization. Context budgets and `createConfiguredExtractionWorker` connect them to extraction jobs. See [providers](PROVIDERS.md) and [entity resolution](ENTITY_RESOLUTION.md). Default tests skip the live AI smoke test; it requires explicit opt-in and account/model configuration.
 
+The local Settings UI is in `apps/settings`; `npm start` builds and starts it on loopback. Open its private launch file to connect. Migration 12 stores verification history. Default tests include HTTP security and native-check contracts; actual inference and browser tests are opt-in. See [Settings setup and observed provider outcomes](SETTINGS_APP.md). The supplied [Gaggle/Povio model baseline](CURRENT_DOMAIN_MODEL.md) is now the domain reference.
+
 ## Planned layout
 
 - apps/desktop, apps/cli, apps/api
