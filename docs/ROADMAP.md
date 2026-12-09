@@ -16,6 +16,10 @@ Documentation baseline and initial TypeScript scaffold started 2026-12-08. Phase
 ## Open decisions
 Representative schema and sample record; export destination; local versus shared execution; radius policy; authorized AI providers; authentication scope; expected scale; service areas; geocoder licence; discovery source; missing-value policy; personal-data retention.
 
+## Phase 3 extraction foundation
+
+An adapter contract, runtime response validation, page-version/quotation checks, inference permissions, flat scalar mapping, explicit unresolved values and deterministic draft identity/revision IDs are implemented in `packages/extraction`. Local fixture tests cover the boundary and a crawler-snapshot-to-draft flow. No live AI service is configured or called. Context integration, persistence, entity resolution, reviewer approval and versioned export remain pending. Phase 3 exit criteria are not met; Phase 2's Linux browser-isolation acceptance blocker also remains open. See [extraction scope and limitations](EXTRACTION.md).
+
 ## MVP
 Phases 0–3 establish schema import, one provider, URL discovery, static/browser fetch, rules, evidence, entity resolution, validation, versioned JSON export and incremental refresh. Security controls are implemented alongside their components, not deferred.
 

@@ -1,5 +1,9 @@
 # Development guide
 
+## Extraction development
+
+The first Phase 3 slice is in `packages/extraction`. Run `npm run typecheck` and `npm test` to validate it, including the local crawler-snapshot-to-draft integration test. No AI credentials, remote requests or Chromium process are required for these tests. See [the adapter contract and current limits](EXTRACTION.md). This does not close the Linux browser-isolation blocker or complete Phase 3.
+
 ## Planned layout
 - apps/desktop, apps/cli, apps/api
 - packages/contracts, schema-engine, configuration, rule-engine, context-engine, crawler, extraction, mapping, agents, qa, versioning, storage, geospatial, observability, security
@@ -12,7 +16,7 @@ Confirm representative schema and authorized benchmark websites; establish label
 ## Engineering workflow
 Use TypeScript, deterministic logic where possible, Vitest unit/integration tests and Playwright end-to-end tests. Add regression fixtures for every extraction or QA bug. Keep docs and changelog current; use small conventional commits. Do not claim tests pass unless executed.
 
-Use Node.js 24 and npm workspaces. Run `npm install`, `npm run typecheck`, and `npm test`. Initial contracts, JSON Schema validation and configuration snapshot packages are present. CI verification and a committed lockfile are pending.
+Use Node.js 24 and npm workspaces. Run `npm ci --ignore-scripts`, `npm run typecheck`, and `npm test`. A dependency lockfile is committed. Initial contracts, JSON Schema validation and configuration snapshot packages are present; current CI results must be checked separately from local verification.
 
 Schema inference is conservative; inferred fields are not required by default. Field catalogs currently reject references and composition and support simple field names only. Configuration resolution supports numeric restrict and array append; broader policy types remain pending. Tests are not yet verified.
 

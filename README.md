@@ -26,7 +26,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
 | Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
-| AI extraction | Evidence-backed facts, entity resolution and schema mapping | Planned |
+| AI extraction | Adapter boundary, source-citation checks and flat scalar draft mapping; live AI provider and entity resolution pending | Initial foundation |
 | QA and versioning | Review uncertain facts, approve versions and export structured records | Planned |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
 
@@ -84,6 +84,7 @@ packages/
   context-engine/   Context selection and character budgeting
   storage/          SQLite migrations and persistence
   crawler/          URL normalization and origin filtering
+  extraction/       Adapter contract, evidence checks and draft mapping
 fixtures/
   schemas/          Example schema
 docs/               Architecture, roadmap and development guide
@@ -97,7 +98,7 @@ Prerequisites: Node.js 24 and npm.
 ```bash
 git clone https://github.com/Ahmedz182/Data-scrape-and-validate-.git
 cd Data-scrape-and-validate-
-npm install
+npm ci --ignore-scripts
 npm run typecheck
 npm test
 ```
@@ -108,7 +109,7 @@ For watch-mode testing:
 npm run test:watch
 ```
 
-The repository currently contains library packages and tests. There is no runnable crawler, desktop UI or production API yet. A reproducible dependency lockfile remains outstanding.
+The repository currently contains library packages and tests. There is no runnable crawler, desktop UI or production API yet. The committed dependency lockfile supports reproducible installation with `npm ci --ignore-scripts`.
 
 ## Design principles
 
@@ -139,6 +140,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Development guide](docs/DEVELOPMENT.md)
+- [Extraction foundation](docs/EXTRACTION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

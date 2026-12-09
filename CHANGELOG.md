@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Commit the dependency lockfile and use `npm ci --ignore-scripts` for reproducible local and CI installation.
+- Add the Phase 3 extraction foundation: provider-independent adapter boundary, runtime validation, exact source-citation checks, rule-gated inference, flat scalar draft mapping, unresolved-value QA and deterministic provider-scoped identity/revision IDs. Add local boundary and crawler-snapshot integration tests; no live AI provider is configured.
 - Establish architecture, roadmap, development and contribution documentation.
 - Record security requirements and initial project status.
 - Add npm workspaces, strict TypeScript, shared contracts, JSON Schema validation and hashed configuration snapshots.

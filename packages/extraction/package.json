@@ -1,0 +1,14 @@
+{
+  "name": "@data-platform/extraction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@data-platform/configuration": "0.1.0",
+    "@data-platform/contracts": "0.1.0",
+    "@data-platform/rule-engine": "0.1.0",
+    "@data-platform/schema-engine": "0.1.0",
+    "zod": "^4.0.0"
+  }
+}

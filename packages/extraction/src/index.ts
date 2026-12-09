@@ -1,0 +1,159 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { CandidateFact } from '../../contracts/src/index.js';
+import { createConfigurationSnapshot } from '../../configuration/src/index.js';
+import { buildFieldCatalog, compileSchema } from '../../schema-engine/src/index.js';
+import { selectRules } from '../../rule-engine/src/index.js';
+import type { ExtractionRule } from '../../rule-engine/src/index.js';
+
+const text = z.string().trim().min(1);
+const sourceSchema = z.strictObject({
+  sourceUrl: z.url().refine(value => {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  }, 'Credential-free HTTPS source required'),
+  pageVersionId: text,
+  text: z.string().min(1)
+});
+export type ExtractionSource = z.infer<typeof sourceSchema>;
+
+export interface ExtractionInput {
+  providerId: string;
+  recordKey: string;
+  schema: unknown;
+  sources: readonly ExtractionSource[];
+  rules: readonly ExtractionRule[];
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface ExtractionRequest {
+  recordKey: string;
+  schema: unknown;
+  sources: readonly ExtractionSource[];
+  rules: readonly ExtractionRule[];
+}
+
+// Providers return untrusted data. This boundary grants no tools or network access.
+export interface ExtractionAdapter {
+  id: string;
+  extract(request: ExtractionRequest, options: { signal: AbortSignal }): Promise<unknown>;
+}
+
+const factSchema = z.strictObject({
+  recordKey: text,
+  fieldPath: text,
+  value: z.union([z.string().max(100_000), z.number().finite(), z.boolean(), z.null()]).optional(),
+  status: z.enum(['observed', 'inferred', 'unknown', 'not_applicable', 'conflicting', 'not_checked']),
+  evidence: z.array(z.strictObject({ sourceUrl: text.max(8192), pageVersionId: text.max(1024), snippet: text.max(100_000) })).max(20),
+  confidence: z.number().min(0).max(1).optional()
+});
+
+export interface ExtractionIssue {
+  fieldPath: string;
+  code: 'missing_fact' | 'missing_value' | 'unresolved_value' | 'invalid_evidence' | 'inference_forbidden' | 'invalid_value' | 'mandatory_unchecked';
+}
+
+/** One caller-identified record with flat scalar fields; always returns a draft. */
+export async function extractRecord(input: ExtractionInput, adapter: ExtractionAdapter) {
+  const providerId = text.parse(input.providerId);
+  const recordKey = text.parse(input.recordKey);
+  const adapterId = text.parse(adapter.id);
+  const timeoutMs = input.timeoutMs ?? 30_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid extraction timeout');
+  input.signal?.throwIfAborted();
+
+  const schema = z.record(z.string(), z.unknown()).parse(structuredClone(input.schema));
+  if (schema.type !== 'object') throw new Error('Flat object schema required');
+  const fields = buildFieldCatalog(schema);
+  if (!fields.length || fields.length > 100 || fields.some(field =>
+    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) ||
+    ['__proto__', 'prototype', 'constructor'].includes(field.path) ||
+    !field.types.length || field.types.some(type => !['string', 'number', 'integer', 'boolean', 'null'].includes(type))
+  )) throw new Error('Only 1–100 flat scalar fields are supported');
+  const validate = compileSchema(schema);
+  const properties = schema.properties as Record<string, unknown>;
+  // Compile before calling a provider, so unsupported field schemas fail locally.
+  const validators = new Map(fields.map(field => [field.path, compileSchema(properties[field.path])]));
+  const rules = selectRules(input.rules, fields.map(field => field.path));
+  const sources = z.array(sourceSchema).min(1).max(20).parse(input.sources);
+  if (sources.reduce((size, source) => size + source.text.length, 0) > 100_000) throw new Error('Source text budget exceeded');
+  const versions = new Set<string>();
+  for (const source of sources) {
+    if (versions.has(source.pageVersionId)) throw new Error('Duplicate source page version');
+    versions.add(source.pageVersionId);
+  }
+
+  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(input.signal ? [input.signal] : [])]);
+  let onAbort: () => void = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  let response: unknown;
+  try {
+    signal.throwIfAborted();
+    // The adapter receives a separate copy; it cannot alter the evidence used by QA.
+    response = await Promise.race([
+      adapter.extract(structuredClone({ recordKey, schema, sources, rules }), { signal }), aborted
+    ]);
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+  const candidates = z.array(factSchema).max(fields.length).parse(response);
+  const byField = new Map<string, z.infer<typeof factSchema>>();
+  for (const candidate of candidates) {
+    if (candidate.recordKey !== recordKey || !validators.has(candidate.fieldPath) || byField.has(candidate.fieldPath)) {
+      throw new Error('Wrong record, unknown field or duplicate fact');
+    }
+    byField.set(candidate.fieldPath, candidate);
+  }
+
+  const issues: ExtractionIssue[] = [];
+  const data: Record<string, unknown> = {};
+  const facts: CandidateFact[] = [];
+  for (const field of fields) {
+    const candidate = byField.get(field.path);
+    const applicableRules = rules.filter(rule => rule.fieldPath === field.path);
+    const reject = (code: ExtractionIssue['code']) => issues.push({ fieldPath: field.path, code });
+    const unknown: CandidateFact = { recordKey, fieldPath: field.path, status: 'unknown', evidence: [], extractionMethod: adapterId };
+    if (!candidate) {
+      reject('missing_fact');
+      facts.push(unknown);
+      continue;
+    }
+    const resolved = candidate.status === 'observed' || candidate.status === 'inferred';
+    const hasValue = Object.hasOwn(candidate, 'value');
+    let acceptable = true;
+    const fail = (code: ExtractionIssue['code']) => { reject(code); acceptable = false; };
+    if (resolved && !hasValue) fail('missing_value');
+    if (!resolved && hasValue) fail('unresolved_value');
+    if (candidate.evidence.some(evidence => !sources.some(source =>
+      source.pageVersionId === evidence.pageVersionId && source.sourceUrl === evidence.sourceUrl && source.text.includes(evidence.snippet)
+    )) || (resolved && !candidate.evidence.length)) fail('invalid_evidence');
+    if (candidate.status === 'inferred' && (!applicableRules.length || applicableRules.some(rule => !rule.allowInference))) fail('inference_forbidden');
+    if (candidate.status === 'not_checked' && applicableRules.some(rule => rule.mandatory)) fail('mandatory_unchecked');
+    if (resolved && hasValue && !validators.get(field.path)!(candidate.value).valid) fail('invalid_value');
+    if (!acceptable) {
+      facts.push(unknown);
+      continue;
+    }
+    const fact: CandidateFact = { recordKey, fieldPath: field.path, status: candidate.status, evidence: candidate.evidence, extractionMethod: adapterId };
+    if (candidate.confidence !== undefined) fact.confidence = candidate.confidence;
+    if (resolved) {
+      fact.value = candidate.value;
+      data[field.path] = candidate.value;
+    }
+    facts.push(fact);
+  }
+  const validation = validate(data);
+  const entityId = createHash('sha256').update(JSON.stringify([providerId, recordKey])).digest('hex');
+  const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify({ entityId, schema, facts, rules })));
+  return {
+    entityId, revisionId: snapshot.hash, facts, data, validation, issues,
+    status: validation.valid && !issues.length && facts.every(fact => fact.status === 'observed') ? 'validated' as const : 'needs_review' as const,
+    approval: 'draft' as const
+  };
+}
