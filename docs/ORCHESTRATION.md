@@ -1,10 +1,10 @@
 # Resumable extraction jobs
 
-`packages/orchestration` connects published crawler snapshots to the extraction engine and immutable draft storage. This is a bounded single-job worker API, not a background service or live AI integration. Tests use local adapters and require no credentials, browser or network access.
+`packages/orchestration` connects published crawler snapshots to the extraction engine and immutable draft storage. It can use [application-selected API/CLI profiles](PROVIDERS.md) through `createConfiguredExtractionWorker`. This remains a bounded single-job worker API; no background service starts automatically. Default tests use fixtures and require no credentials, browser or network access.
 
 ## Scheduling
 
-Call `scheduleExtraction(storage, input)` with a job `id`, provider ID, stable record key, adapter ID, JSON Schema, rules and 1–20 unique `pageVersionIds`. Every page must already be published for that provider. The scheduler captures its final URL and content snapshot hash, sorts the source references and saves a content-addressed plan using configuration storage.
+Call `scheduleExtraction(storage, input)` with a job `id`, provider ID, a stable record key or strong entity `identity`, adapter ID, JSON Schema, rules and 1–20 unique `pageVersionIds`. Every page must already be published for that provider. The scheduler captures its final URL and content snapshot hash, sorts the source references and saves a content-addressed plan using configuration storage. [Entity conflicts](ENTITY_RESOLUTION.md) stop scheduling. Optional context entries and their character budget are also bound to the plan and checked at publication.
 
 Plans bind schema, rules, source versions/hashes and these limits:
 
@@ -33,4 +33,4 @@ Extraction work is at least once: a crash or lease expiry may cause another adap
 
 A structurally valid extraction result with unknown values is saved as a review-needed draft, and its job completes. The queue does not auto-approve it, retry it to invent missing values, or replace any approved export. Approval remains a separate explicit review operation.
 
-Still pending: authorized live AI adapters, context/model budgets, entity resolution, continuous worker service, authenticated UI, deployment and the Linux browser-isolation acceptance check. Phase 3 and Phase 4 exit criteria are not yet complete.
+Still pending: authenticated live provider verification, tokenizer-specific and persistent spending budgets, fuzzy/nested entity resolution, continuous worker service, authenticated UI, deployment and the Linux browser-isolation acceptance check. Phase 3 and Phase 4 exit criteria are not yet complete.

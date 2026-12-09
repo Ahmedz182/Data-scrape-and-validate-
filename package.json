@@ -13,7 +13,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:ai:live": "vitest run packages/providers/src/live.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

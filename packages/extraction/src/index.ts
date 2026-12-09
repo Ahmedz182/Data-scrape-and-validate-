@@ -5,6 +5,8 @@ import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import { buildFieldCatalog, compileSchema } from '../../schema-engine/src/index.js';
 import { selectRules } from '../../rule-engine/src/index.js';
 import type { ExtractionRule } from '../../rule-engine/src/index.js';
+import { selectContext } from '../../context-engine/src/index.js';
+import type { ContextPolicy, ContextEntry } from '../../context-engine/src/index.js';
 
 const text = z.string().trim().min(1);
 const sourceSchema = z.strictObject({
@@ -25,6 +27,7 @@ export interface ExtractionInput {
   rules: readonly ExtractionRule[];
   signal?: AbortSignal;
   timeoutMs?: number;
+  context?: ContextPolicy;
 }
 
 export interface ExtractionRequest {
@@ -32,6 +35,7 @@ export interface ExtractionRequest {
   schema: unknown;
   sources: readonly ExtractionSource[];
   rules: readonly ExtractionRule[];
+  context?: readonly ContextEntry[];
 }
 
 // Providers return untrusted data. This boundary grants no tools or network access.
@@ -76,6 +80,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
   // Compile before calling a provider, so unsupported field schemas fail locally.
   const validators = new Map(fields.map(field => [field.path, compileSchema(properties[field.path])]));
   const rules = selectRules(input.rules, fields.map(field => field.path));
+  const context = input.context ? selectContext(input.context) : undefined;
   const sources = z.array(sourceSchema).min(1).max(20).parse(input.sources);
   if (sources.reduce((size, source) => size + source.text.length, 0) > 100_000) throw new Error('Source text budget exceeded');
   const versions = new Set<string>();
@@ -96,7 +101,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
     signal.throwIfAborted();
     // The adapter receives a separate copy; it cannot alter the evidence used by QA.
     response = await Promise.race([
-      adapter.extract(structuredClone({ recordKey, schema, sources, rules }), { signal }), aborted
+      adapter.extract(structuredClone({ recordKey, schema, sources, rules, ...(context ? { context: context.included } : {}) }), { signal }), aborted
     ]);
     signal.throwIfAborted();
   } finally {
@@ -156,7 +161,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
       sourceUrl: source.sourceUrl, pageVersionId: source.pageVersionId,
       textSha256: createHash('sha256').update(source.text).digest('hex')
     })).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId)),
-    facts, data, validation, issues,
+    facts, data, validation, issues, ...(context ? { context } : {}),
     status: validation.valid && !issues.length && facts.every(fact => fact.status === 'observed') ? 'validated' as const : 'needs_review' as const,
     approval: 'draft' as const
   };

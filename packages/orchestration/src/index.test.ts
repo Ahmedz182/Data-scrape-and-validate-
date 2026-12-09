@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { openStorage, openSnapshots } from '../../storage/src/index.js';
 import { extractRecord } from '../../extraction/src/index.js';
 import type { ExtractionAdapter } from '../../extraction/src/index.js';
-import { scheduleExtraction, processNextExtraction } from './index.js';
+import { scheduleExtraction, processNextExtraction, createConfiguredExtractionWorker } from './index.js';
 
 const url = 'https://example.com/camp';
 const html = '<main>Camp costs 40 dollars.</main><script>untrusted script</script>';
@@ -65,6 +65,46 @@ it('deduplicates a plan and preserves the same entity and revision on intentiona
     scheduleExtraction(env.db, { ...request, id: 'rerun', generation: 2 });
     await processNextExtraction(env.db, env.snapshots, fixture, options);
     expect(env.db.listExtractionRevisions('p', 'camp')).toHaveLength(1);
+  } finally { await env.cleanup(); }
+});
+
+it('resolves provider identities and publishes only the context selection bound to the job plan', async () => {
+  const env = await setup();
+  try {
+    const { recordKey: _unused, ...withoutKey } = request;
+    const context = { entries: [{ id: 'included', source: 'policy', text: '12345' }, { id: 'omitted', source: 'policy', text: '67890' }], maxCharacters: 5 };
+    const identity = { entityType: 'offering', keys: [{ kind: 'external_id' as const, value: 'provider:camp-1' }] };
+    const scheduled = scheduleExtraction(env.db, { ...withoutKey, identity, context });
+    expect(scheduled.recordKey).toMatch(/^offering:/);
+    await processNextExtraction(env.db, env.snapshots, { id: fixture.id, extract: async (input, options) => {
+      expect(input.context?.map(entry => entry.id)).toEqual(['included']);
+      return fixture.extract(input, options);
+    } }, options);
+    const draft = env.db.latestExtractionRevision('p', scheduled.recordKey)!;
+    expect(JSON.parse(draft.json).context.omitted).toEqual(['omitted']);
+    expect(scheduleExtraction(env.db, { ...withoutKey, id: 'repeat', identity, context }).inserted).toBe(false);
+  } finally { await env.cleanup(); }
+});
+
+it('routes application-selected provider profiles through the queue and refuses stale settings', async () => {
+  const env = await setup();
+  try {
+    const profile = { id: 'api', kind: 'api', provider: 'openai', enabled: true, model: 'test-model', credentialEnv: 'TEST_KEY', maxCalls: 2 };
+    const settings = env.db.saveProviderProfile(profile, null);
+    const worker = createConfiguredExtractionWorker(env.db, env.snapshots, 'api', {
+      environment: { TEST_KEY: 'fixture-key' },
+      fetch: async () => Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ facts: [{
+        recordKey: 'camp', fieldPath: 'price', value: 40, status: 'observed', confidence: null,
+        evidence: [{ sourceUrl: url, pageVersionId: 'page', snippet: '40 dollars' }]
+      }] }) }] }] })
+    });
+    expect(await worker.readiness()).toMatchObject({ ready: true });
+    const { adapterId: _unused, ...scheduled } = request;
+    worker.schedule(scheduled);
+    expect((await worker.process(options)).state).toBe('done');
+    expect(worker.usage().calls).toBe(1);
+    env.db.saveProviderProfile({ ...profile, enabled: false }, settings.configurationHash);
+    expect(() => worker.process(options)).toThrow('settings changed');
   } finally { await env.cleanup(); }
 });
 
@@ -205,13 +245,13 @@ it('migrates a populated v8 database and protects job identity from mutation', a
   try {
     env.db.close(); originalClosed = true;
     const previous = new DatabaseSync(env.path);
-    try { previous.exec('DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
+    try { previous.exec('DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
     reopened = openStorage(env.path);
     expect(reopened.getPageObservation('p', 'page')?.sourceUrl).toBe(url);
     scheduleExtraction(reopened, request);
     const inspect = new DatabaseSync(env.path);
     try {
-      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
       expect(() => inspect.exec("UPDATE extraction_jobs SET adapter_id='other'")).toThrow('Immutable extraction job identity');
     } finally { inspect.close(); }
     expect((await processNextExtraction(reopened, env.snapshots, fixture, options)).state).toBe('done');

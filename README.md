@@ -26,7 +26,8 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
 | Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
-| AI extraction | Adapter boundary, source-citation checks and flat scalar draft mapping; live AI provider and entity resolution pending | Initial foundation |
+| AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and flat draft mapping; live account verification pending | Initial foundation |
+| Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Draft QA, immutable history, explicit reviewer decisions and approved JSON export; authenticated UI pending | Initial foundation |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
@@ -87,6 +88,8 @@ packages/
   crawler/          URL normalization and origin filtering
   extraction/       Adapter contract, evidence checks and versioned draft mapping
   orchestration/    Resumable extraction jobs from stored crawl snapshots
+  providers/        Configurable API and CLI extraction backends
+  entity-resolution/ Strong identity normalization and conflict-aware matching
 fixtures/
   schemas/          Example schema
 docs/               Architecture, roadmap and development guide
@@ -144,6 +147,8 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [Development guide](docs/DEVELOPMENT.md)
 - [Extraction foundation](docs/EXTRACTION.md)
 - [Resumable extraction jobs](docs/ORCHESTRATION.md)
+- [API and CLI provider configuration](docs/PROVIDERS.md)
+- [Entity resolution](docs/ENTITY_RESOLUTION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

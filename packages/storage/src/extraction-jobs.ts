@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { canonicalJson } from '../../configuration/src/index.js';
 import { parseExtractionPlan } from './extraction-plan.js';
 import { parseExtractionSnapshot, saveExtractionRevisionInTransaction } from './extractions.js';
+import { selectContext } from '../../context-engine/src/index.js';
 
 export interface ExtractionJob {
   id: string;
@@ -82,6 +83,7 @@ export function extractionJobStorage(db: DatabaseSync) {
         const draft = parseExtractionSnapshot(snapshot);
         if (draft.providerId !== job.providerId || draft.recordKey !== job.recordKey ||
             !equal(draft.document.schema, plan.schema) || !equal(draft.document.rules, plan.rules) ||
+            !equal(draft.document.context ?? null, plan.context ? selectContext(plan.context) : null) ||
             draft.document.facts.some((fact: Record<string, unknown>) => fact.extractionMethod !== job.adapterId) ||
             draft.sources.length !== plan.sources.length || draft.sources.some(source => !plan.sources.some(page =>
               source.pageVersionId === page.pageVersionId && source.sourceUrl === page.sourceUrl))) throw new Error('Extraction result does not match its job plan');

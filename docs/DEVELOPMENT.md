@@ -8,8 +8,9 @@ Reviewer decisions and approved JSON export are implemented in `packages/storage
 
 Resumable extraction scheduling and a single-job worker are implemented in `packages/orchestration`. Migration 9 adds the extraction queue. Tests exercise restart/lease recovery, bounded retries, snapshot integrity and size budgets, plan binding and atomic completion. See [orchestration behavior and limits](ORCHESTRATION.md).
 
-## Planned layout
+Migrations 10–11 add strong-key entity resolution and provider profiles. `packages/providers` supports API and CLI backends with fixture contract tests; `packages/entity-resolution` supplies conservative identity normalization. Context budgets and `createConfiguredExtractionWorker` connect them to extraction jobs. See [providers](PROVIDERS.md) and [entity resolution](ENTITY_RESOLUTION.md). Default tests skip the live AI smoke test; it requires explicit opt-in and account/model configuration.
 
+## Planned layout
 
 - apps/desktop, apps/cli, apps/api
 - packages/contracts, schema-engine, configuration, rule-engine, context-engine, crawler, extraction, mapping, agents, qa, versioning, storage, geospatial, observability, security

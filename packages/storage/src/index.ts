@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { extractionStorage } from './extractions.js';
 import { reviewStorage } from './reviews.js';
 import { extractionJobStorage } from './extraction-jobs.js';
+import { entityStorage } from './entities.js';
+import { providerProfileStorage } from './provider-profiles.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -10,7 +12,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 9) throw new Error('Unsupported database version');
+    if (version > 11) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -130,6 +132,31 @@ export function openStorage(path: string) {
         BEGIN SELECT RAISE(ABORT,'Immutable extraction job identity'); END;
       PRAGMA user_version=9;`);
     }
+    if (version < 10) {
+      db.exec(`CREATE TABLE entity_identity_types (
+        entity_id TEXT PRIMARY KEY REFERENCES extraction_entities(id), entity_type TEXT NOT NULL,
+        UNIQUE(entity_id,entity_type)
+      ) STRICT;
+      CREATE UNIQUE INDEX extraction_entity_scope ON extraction_entities(provider_id,id);
+      CREATE TABLE entity_identity_keys (
+        provider_id TEXT NOT NULL, entity_type TEXT NOT NULL,
+        key_kind TEXT NOT NULL CHECK(key_kind IN ('external_id','canonical_url')), key_value TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        PRIMARY KEY(provider_id,entity_type,key_kind,key_value),
+        FOREIGN KEY(provider_id,entity_id) REFERENCES extraction_entities(provider_id,id),
+        FOREIGN KEY(entity_id,entity_type) REFERENCES entity_identity_types(entity_id,entity_type)
+      ) STRICT;
+      PRAGMA user_version=10;`);
+      for (const table of ['entity_identity_types', 'entity_identity_keys']) {
+        db.exec(`CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable entity identity'); END;
+          CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable entity identity'); END;`);
+      }
+    }
+    if (version < 11) {
+      db.exec(`CREATE TABLE provider_profiles (
+        id TEXT PRIMARY KEY, configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash)
+      ) STRICT; PRAGMA user_version=11;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -139,6 +166,8 @@ export function openStorage(path: string) {
     ...extractionStorage(db),
     ...reviewStorage(db),
     ...extractionJobStorage(db),
+    ...entityStorage(db),
+    ...providerProfileStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');

@@ -14,6 +14,19 @@ const fact = (fieldPath: string, value: unknown) => ({ recordKey: input.recordKe
 const adapter = (response: unknown): ExtractionAdapter => ({ id: 'fixture', extract: async () => response });
 
 describe('evidence-backed extraction boundary', () => {
+  it('sends only budget-selected context and binds selection and omitted IDs to the draft', async () => {
+    const entries = [{ id: 'first', source: 'provider-policy', text: '12345' }, { id: 'second', source: 'provider-policy', text: '67890' }];
+    const result = await extractRecord({ ...input, context: { entries, maxCharacters: 5 } }, {
+      id: 'context-fixture', extract: async request => {
+        expect(request.context).toEqual([entries[0]]);
+        return [fact('name', 'Summer camp'), fact('price', 40)];
+      }
+    });
+    expect(result.context).toMatchObject({ used: 5, omitted: ['second'], maxCharacters: 5 });
+    const changed = await extractRecord({ ...input, context: { entries, maxCharacters: 10 } }, adapter([fact('name', 'Summer camp'), fact('price', 40)]));
+    expect(changed.revisionId).not.toBe(result.revisionId);
+    await expect(extractRecord({ ...input, context: { entries, maxCharacters: -1 } }, adapter([]))).rejects.toThrow();
+  });
   it('binds QA issues and all source text to the revision hash', async () => {
     const missing = await extractRecord(input, adapter([]));
     const rejected = await extractRecord(input, adapter([{ ...fact('price', -1) }]));

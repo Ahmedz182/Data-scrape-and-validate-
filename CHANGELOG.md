@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add API and CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini, secret-free persistent settings (migration 11), bounded invocation/request handling, and an explicit opt-in live smoke test. Default tests use mocks/local fixture processes; authenticated live compatibility remains unverified.
+- Add context selection budgets bound to extraction drafts/job plans and provider-scoped strong-key entity resolution with immutable aliases/conflict detection (migration 10). Add application-configured worker routing without automatically retargeting queued jobs.
 - Add SQLite migration 9 and an orchestration workspace for persistent extraction plans/jobs, adapter-scoped claims, bounded retries, restart recovery and lease-fenced atomic draft publication. Load source text from integrity-checked, size-bounded crawler snapshots; preserve explicit reviewer approval.
 - Add SQLite migration 8 for immutable reviewer decisions with idempotent operation IDs and stale-approval protection. Add schema-revalidated, provider-scoped approved JSON exports that preserve prior approvals through failed or unreviewed extraction, with explicit inference acknowledgement and audit history.
 - Add SQLite migration 7 for immutable extraction draft revisions, provider-owned source references, atomic deduplicated saves and provider-scoped history/retrieval. Include the full draft QA and all source text hashes in revision IDs; test migrations, restarts, rollback and integrity checks.

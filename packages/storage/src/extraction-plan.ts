@@ -12,7 +12,11 @@ const schema = z.strictObject({
     snapshotHash: z.string().regex(/^[a-f0-9]{64}$/)
   })).min(1).max(20),
   timeoutMs: z.number().int().min(1).max(120_000),
-  maxHtmlBytes: z.number().int().min(1).max(5_000_000)
+  maxHtmlBytes: z.number().int().min(1).max(5_000_000),
+  context: z.strictObject({
+    entries: z.array(z.strictObject({ id: text, source: text, text: z.string().min(1).max(50_000) })).max(100),
+    maxCharacters: z.number().int().min(0).max(50_000)
+  }).optional()
 });
 export type ExtractionPlan = z.infer<typeof schema>;
 export function parseExtractionPlan(json: string): ExtractionPlan {
