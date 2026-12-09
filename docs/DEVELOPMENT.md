@@ -6,7 +6,10 @@ Phase 3 extraction is in `packages/extraction`; draft persistence is in `package
 
 Reviewer decisions and approved JSON export are implemented in `packages/storage/src/reviews.ts`. Migration 8 adds an append-only review log. Local tests cover approval, rejection, stale expectations, inference acknowledgement, restart/migration, integrity checks and preservation of approved exports during later failed or unreviewed extraction. See [review/export policy](EXTRACTION.md#reviewer-decisions-and-approved-export).
 
+Resumable extraction scheduling and a single-job worker are implemented in `packages/orchestration`. Migration 9 adds the extraction queue. Tests exercise restart/lease recovery, bounded retries, snapshot integrity and size budgets, plan binding and atomic completion. See [orchestration behavior and limits](ORCHESTRATION.md).
+
 ## Planned layout
+
 
 - apps/desktop, apps/cli, apps/api
 - packages/contracts, schema-engine, configuration, rule-engine, context-engine, crawler, extraction, mapping, agents, qa, versioning, storage, geospatial, observability, security

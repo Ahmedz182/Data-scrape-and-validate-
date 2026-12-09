@@ -142,7 +142,7 @@ it('upgrades a populated v6 database without losing crawler history', async () =
     const previous = new DatabaseSync(path);
     try {
       // Remove only the v7 additions, restoring the pre-extraction schema.
-      previous.exec('DROP TABLE extraction_reviews; DROP TABLE extraction_revision_sources; DROP TABLE extraction_revisions; DROP TABLE extraction_entities; DROP INDEX page_observation_source; PRAGMA user_version=6;');
+      previous.exec('DROP TABLE extraction_jobs; DROP TABLE extraction_reviews; DROP TABLE extraction_revision_sources; DROP TABLE extraction_revisions; DROP TABLE extraction_entities; DROP INDEX page_observation_source; PRAGMA user_version=6;');
     } finally { previous.close(); }
     const upgraded = openStorage(path);
     try {
@@ -151,6 +151,6 @@ it('upgrades a populated v6 database without losing crawler history', async () =
       expect(upgraded.saveExtractionRevision(result.snapshot).inserted).toBe(true);
     } finally { upgraded.close(); }
     const inspect = new DatabaseSync(path);
-    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(8); } finally { inspect.close(); }
+    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(9); } finally { inspect.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

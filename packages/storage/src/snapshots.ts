@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, link, unlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, link, unlink, open } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export function openSnapshots(directory: string) {
@@ -24,8 +24,25 @@ export function openSnapshots(directory: string) {
       } finally { await unlink(temp); }
       return hash;
     },
-    async read(hash: string) {
-      const body = await readFile(pathFor(hash));
+    async read(hash: string, maxBytes?: number) {
+      let body: Buffer;
+      if (maxBytes === undefined) body = await readFile(pathFor(hash));
+      else {
+        if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 5_000_000) throw new Error('Invalid snapshot read budget');
+        const file = await open(pathFor(hash), 'r');
+        try {
+          if ((await file.stat()).size > maxBytes) throw new Error('Snapshot read budget exceeded');
+          const buffer = Buffer.alloc(maxBytes + 1);
+          let used = 0;
+          while (used < buffer.length) {
+            const { bytesRead } = await file.read(buffer, used, buffer.length - used, null);
+            if (!bytesRead) break;
+            used += bytesRead;
+            if (used > maxBytes) throw new Error('Snapshot read budget exceeded');
+          }
+          body = buffer.subarray(0, used);
+        } finally { await file.close(); }
+      }
       if (createHash('sha256').update(body).digest('hex') !== hash) throw new Error('Snapshot integrity failure');
       return body;
     }

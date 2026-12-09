@@ -45,25 +45,12 @@ export function extractionStorage(db: DatabaseSync) {
     // Accept only trusted engine snapshots; this checks integrity and ownership, not semantic QA.
     saveExtractionRevision(snapshot: Snapshot, now = Date.now()) {
       if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid extraction timestamp');
-      const document = parseExtractionSnapshot(snapshot);
+      parseExtractionSnapshot(snapshot);
       db.exec('BEGIN IMMEDIATE');
       try {
-        for (const source of document.sources) {
-          const page = db.prepare('SELECT 1 FROM page_observations WHERE provider_id=? AND job_id=? AND final_url=?').get(document.providerId, source.pageVersionId, source.sourceUrl);
-          if (!page) throw new Error('Missing or cross-provider extraction source');
-        }
-        db.prepare('INSERT INTO extraction_entities(id,provider_id,record_key) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING').run(document.entityId, document.providerId, document.recordKey);
-        const inserted = db.prepare('INSERT INTO extraction_revisions(hash,entity_id,json,created_at) VALUES (?,?,?,?) ON CONFLICT(hash) DO NOTHING').run(snapshot.hash, document.entityId, snapshot.json, now).changes === 1;
-        if (inserted) {
-          for (const source of document.sources) {
-            db.prepare('INSERT INTO extraction_revision_sources(revision_hash,provider_id,page_version_id,source_url) VALUES (?,?,?,?)').run(snapshot.hash, document.providerId, source.pageVersionId, source.sourceUrl);
-          }
-        } else {
-          const existing = db.prepare('SELECT json FROM extraction_revisions WHERE hash=?').get(snapshot.hash);
-          if (existing?.json !== snapshot.json) throw new Error('Extraction integrity failure');
-        }
+        const saved = saveExtractionRevisionInTransaction(db, snapshot, now);
         db.exec('COMMIT');
-        return { hash: snapshot.hash, inserted };
+        return saved;
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
@@ -79,4 +66,24 @@ export function extractionStorage(db: DatabaseSync) {
       return read(db.prepare('SELECT r.hash,r.json,r.created_at FROM extraction_revisions r JOIN extraction_entities e ON e.id=r.entity_id WHERE e.provider_id=? AND e.record_key=? ORDER BY r.sequence DESC LIMIT 1').get(providerId, recordKey));
     }
   };
+}
+
+// The caller owns the transaction, including any job-state update.
+export function saveExtractionRevisionInTransaction(db: DatabaseSync, snapshot: Snapshot, now: number) {
+  const document = parseExtractionSnapshot(snapshot);
+  for (const source of document.sources) {
+    const page = db.prepare('SELECT 1 FROM page_observations WHERE provider_id=? AND job_id=? AND final_url=?').get(document.providerId, source.pageVersionId, source.sourceUrl);
+    if (!page) throw new Error('Missing or cross-provider extraction source');
+  }
+  db.prepare('INSERT INTO extraction_entities(id,provider_id,record_key) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING').run(document.entityId, document.providerId, document.recordKey);
+  const inserted = db.prepare('INSERT INTO extraction_revisions(hash,entity_id,json,created_at) VALUES (?,?,?,?) ON CONFLICT(hash) DO NOTHING').run(snapshot.hash, document.entityId, snapshot.json, now).changes === 1;
+  if (inserted) {
+    for (const source of document.sources) {
+      db.prepare('INSERT INTO extraction_revision_sources(revision_hash,provider_id,page_version_id,source_url) VALUES (?,?,?,?)').run(snapshot.hash, document.providerId, source.pageVersionId, source.sourceUrl);
+    }
+  } else {
+    const existing = db.prepare('SELECT json FROM extraction_revisions WHERE hash=?').get(snapshot.hash);
+    if (existing?.json !== snapshot.json) throw new Error('Extraction integrity failure');
+  }
+  return { hash: snapshot.hash, inserted };
 }

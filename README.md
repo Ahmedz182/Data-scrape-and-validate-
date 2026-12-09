@@ -27,6 +27,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
 | Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
 | AI extraction | Adapter boundary, source-citation checks and flat scalar draft mapping; live AI provider and entity resolution pending | Initial foundation |
+| Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Draft QA, immutable history, explicit reviewer decisions and approved JSON export; authenticated UI pending | Initial foundation |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
 
@@ -85,6 +86,7 @@ packages/
   storage/          SQLite migrations and persistence
   crawler/          URL normalization and origin filtering
   extraction/       Adapter contract, evidence checks and versioned draft mapping
+  orchestration/    Resumable extraction jobs from stored crawl snapshots
 fixtures/
   schemas/          Example schema
 docs/               Architecture, roadmap and development guide
@@ -141,6 +143,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [Roadmap](docs/ROADMAP.md)
 - [Development guide](docs/DEVELOPMENT.md)
 - [Extraction foundation](docs/EXTRACTION.md)
+- [Resumable extraction jobs](docs/ORCHESTRATION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [Changelog](CHANGELOG.md)

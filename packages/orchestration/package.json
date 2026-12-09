@@ -1,0 +1,14 @@
+{
+  "name": "@data-platform/orchestration",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@data-platform/configuration": "0.1.0",
+    "@data-platform/crawler": "0.1.0",
+    "@data-platform/extraction": "0.1.0",
+    "@data-platform/rule-engine": "0.1.0",
+    "@data-platform/storage": "0.1.0"
+  }
+}

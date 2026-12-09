@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { extractionStorage } from './extractions.js';
 import { reviewStorage } from './reviews.js';
+import { extractionJobStorage } from './extraction-jobs.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -9,7 +10,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 8) throw new Error('Unsupported database version');
+    if (version > 9) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -111,6 +112,24 @@ export function openStorage(path: string) {
       CREATE TRIGGER extraction_reviews_no_delete BEFORE DELETE ON extraction_reviews BEGIN SELECT RAISE(ABORT,'Immutable review'); END;
       PRAGMA user_version=8;`);
     }
+    if (version < 9) {
+      db.exec(`CREATE TABLE extraction_jobs (
+        id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id), record_key TEXT NOT NULL,
+        adapter_id TEXT NOT NULL, configuration_hash TEXT NOT NULL REFERENCES configuration_versions(hash),
+        state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','done','failed')),
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND max_attempts), max_attempts INTEGER NOT NULL CHECK(max_attempts BETWEEN 1 AND 10),
+        available_at INTEGER NOT NULL CHECK(available_at>=0), lease_until INTEGER, lease_token TEXT,
+        result_revision_hash TEXT REFERENCES extraction_revisions(hash),
+        last_error TEXT CHECK(last_error IN ('lease_expired','invalid_plan','source_unavailable','extraction_failed','publication_failed')),
+        CHECK((state='leased' AND lease_until IS NOT NULL AND lease_token IS NOT NULL) OR (state<>'leased' AND lease_until IS NULL AND lease_token IS NULL)),
+        CHECK((state='done' AND result_revision_hash IS NOT NULL) OR (state<>'done' AND result_revision_hash IS NULL)),
+        UNIQUE(provider_id,record_key,adapter_id,configuration_hash)
+      ) STRICT;
+      CREATE INDEX extraction_jobs_ready ON extraction_jobs(adapter_id,state,available_at,lease_until);
+      CREATE TRIGGER extraction_job_identity BEFORE UPDATE OF id,provider_id,record_key,adapter_id,configuration_hash,max_attempts ON extraction_jobs
+        BEGIN SELECT RAISE(ABORT,'Immutable extraction job identity'); END;
+      PRAGMA user_version=9;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -119,6 +138,7 @@ export function openStorage(path: string) {
   return {
     ...extractionStorage(db),
     ...reviewStorage(db),
+    ...extractionJobStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');

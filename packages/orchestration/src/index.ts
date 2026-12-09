@@ -1,0 +1,77 @@
+import { createHash } from 'node:crypto';
+import { createConfigurationSnapshot } from '../../configuration/src/index.js';
+import { parseHtml } from '../../crawler/src/html.js';
+import { extractRecord } from '../../extraction/src/index.js';
+import type { ExtractionAdapter } from '../../extraction/src/index.js';
+import type { ExtractionRule } from '../../rule-engine/src/index.js';
+import type { openStorage } from '../../storage/src/index.js';
+import { parseExtractionPlan } from '../../storage/src/extraction-plan.js';
+
+type Storage = ReturnType<typeof openStorage>;
+type Queue = Pick<Storage, 'getPageObservation' | 'saveConfiguration' | 'getConfiguration' | 'enqueueExtractionJob' | 'claimExtractionJob' | 'failExtractionJob' | 'publishExtractionJob'>;
+
+export function scheduleExtraction(queue: Queue, input: {
+  id: string; providerId: string; recordKey: string; adapterId: string;
+  schema: unknown; rules: readonly ExtractionRule[]; pageVersionIds: readonly string[];
+  timeoutMs?: number; maxHtmlBytes?: number; maxAttempts?: number; generation?: number; now?: number;
+}) {
+  if (input.pageVersionIds.length < 1 || input.pageVersionIds.length > 20 ||
+      new Set(input.pageVersionIds).size !== input.pageVersionIds.length) throw new Error('Invalid extraction page versions');
+  const sources = input.pageVersionIds.map(id => {
+    const page = queue.getPageObservation(input.providerId, id);
+    if (!page) throw new Error('Missing or cross-provider source page');
+    return page;
+  }).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId));
+  const plan = parseExtractionPlan(JSON.stringify({
+    formatVersion: 1, generation: input.generation ?? 1, schema: input.schema, rules: input.rules, sources,
+    timeoutMs: input.timeoutMs ?? 30_000, maxHtmlBytes: input.maxHtmlBytes ?? 1_000_000
+  }));
+  const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify(plan)));
+  queue.saveConfiguration(snapshot);
+  const inserted = queue.enqueueExtractionJob({ id: input.id, providerId: input.providerId, recordKey: input.recordKey,
+    adapterId: input.adapterId, configurationHash: snapshot.hash, maxAttempts: input.maxAttempts ?? 3, now: input.now ?? Date.now() });
+  return { configurationHash: snapshot.hash, inserted };
+}
+
+export async function processNextExtraction(queue: Queue, snapshots: { read(hash: string, maxBytes?: number): Promise<Uint8Array> },
+  adapter: ExtractionAdapter, options: { leaseMs: number; retryDelayMs: number; signal?: AbortSignal; now?: () => number }) {
+  const now = options.now ?? Date.now;
+  if (!Number.isSafeInteger(options.retryDelayMs) || options.retryDelayMs < 0) throw new Error('Invalid extraction retry delay');
+  options.signal?.throwIfAborted();
+  const job = queue.claimExtractionJob(adapter.id, now(), options.leaseMs);
+  if (!job) return { state: 'idle' as const };
+  const token = job.leaseToken!;
+  let code: 'invalid_plan' | 'source_unavailable' | 'extraction_failed' | 'publication_failed' = 'invalid_plan';
+  try {
+    const configuration = queue.getConfiguration(job.configurationHash);
+    if (!configuration || createHash('sha256').update(configuration.json).digest('hex') !== job.configurationHash) throw new Error('Missing or corrupt extraction plan');
+    const plan = parseExtractionPlan(configuration.json);
+    if (options.leaseMs <= plan.timeoutMs) throw new Error('Extraction lease must exceed adapter timeout');
+    code = 'source_unavailable';
+    let remainingBytes = plan.maxHtmlBytes;
+    const sources = [];
+    for (const source of plan.sources) {
+      options.signal?.throwIfAborted();
+      const page = queue.getPageObservation(job.providerId, source.pageVersionId);
+      if (!page || page.snapshotHash !== source.snapshotHash || page.sourceUrl !== source.sourceUrl) throw new Error('Extraction source changed');
+      if (remainingBytes < 1) throw new Error('Extraction HTML budget exceeded');
+      const body = await snapshots.read(source.snapshotHash, remainingBytes);
+      if (body.byteLength > remainingBytes || createHash('sha256').update(body).digest('hex') !== source.snapshotHash) throw new Error('Extraction snapshot integrity or budget failure');
+      remainingBytes -= body.byteLength;
+      const parsed = parseHtml(Buffer.from(body).toString('utf8'), source.sourceUrl, [new URL(source.sourceUrl).origin]);
+      sources.push({ pageVersionId: source.pageVersionId, sourceUrl: source.sourceUrl, text: parsed.text });
+    }
+    const remainingLeaseMs = job.leaseUntil! - now();
+    if (remainingLeaseMs < 1) throw new Error('Extraction lease expired');
+    const signal = AbortSignal.any([AbortSignal.timeout(Math.min(remainingLeaseMs, plan.timeoutMs)), ...(options.signal ? [options.signal] : [])]);
+    code = 'extraction_failed';
+    const result = await extractRecord({ providerId: job.providerId, recordKey: job.recordKey, schema: plan.schema,
+      rules: plan.rules, sources, timeoutMs: plan.timeoutMs, signal }, adapter);
+    code = 'publication_failed';
+    const published = queue.publishExtractionJob(job.id, token, now(), result.snapshot);
+    return { state: published ? 'done' as const : 'lease_lost' as const, id: job.id, ...(published ? { revisionId: result.revisionId } : {}) };
+  } catch {
+    const recorded = queue.failExtractionJob(job.id, token, now(), options.retryDelayMs, code);
+    return { state: recorded ? 'attempt_failed' as const : 'lease_lost' as const, id: job.id };
+  }
+}

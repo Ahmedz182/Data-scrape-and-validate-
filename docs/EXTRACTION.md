@@ -47,4 +47,6 @@ New, failed, unresolved or rejected drafts do not remove or replace approved rec
 
 The first slice supports 1–100 flat, explicitly typed scalar fields. Nested records, arrays, references and composition need a later mapping/IR implementation. Input is limited to 20 unique page versions and 100,000 total text characters. The default deadline is 30 seconds, configurable from 1 to 120,000 milliseconds. Output has at most one fact per field and 20 evidence entries per fact, with bounded scalar strings and snippets.
 
-Still pending: an authorized live AI provider and model, context integration and model budgets, persistent extraction job orchestration, entity resolution, authenticated review UI, explicit revocation and retention/deletion policies, and destination-specific exports. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; review/export does not bypass it.
+Persistent extraction jobs are now available through [the orchestration package](ORCHESTRATION.md), including bounded retries, snapshot verification and atomic publication. Direct draft APIs remain available for trusted callers.
+
+Still pending: an authorized live AI provider and model, context integration and model budgets, entity resolution, a continuous worker service, authenticated review UI, explicit revocation and retention/deletion policies, and destination-specific exports. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; orchestration does not bypass it.
