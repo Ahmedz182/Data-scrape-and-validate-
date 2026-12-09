@@ -65,7 +65,7 @@ export function createSettingsServer(options: {
         connectCode = '';
         res.writeHead(303, { 'set-cookie': `scraper_session=${session}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); res.end(); return;
       }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
       if (req.method === 'GET' && assets[url.pathname]) {
         const [file, type] = assets[url.pathname]!;
         const body = await readFile(join(options.staticDirectory, file));

@@ -71,3 +71,23 @@ RUN_SETTINGS_BROWSER_TESTS=1 npx vitest run apps/settings/src/ui.browser.test.ts
 These tests use simulated website and model responses. They cannot prove live account authentication or fix the observed CLI compatibility blocker.
 
 Workspace verification on 2026-12-09 (Node 24.21.0): typecheck and build passed; default suite: **144 passed, 6 skipped** (opt-in tests); the authenticated simulated workflow covers page import, explicit AI consent, evidence-checked approval, optimistic updates, cancellation fencing and downloads. All three Settings/workspace Chromium fixture tests passed with Chromium's sandbox enabled, including mobile navigation and overflow checks. The separately requested `RUN_BROWSER_TESTS=1` crawler checks produced **one pass and one failure**: intercepted rendering passed; verified-executable namespace rendering failed with `Linux network isolation required` on macOS. Browser crawling remains unavailable; no restriction was bypassed. No new live AI or Povio requests were made.
+
+## Browsing the catalog
+
+Catalog now opens a provider directory with name search, status filters and 12 records per page. Open a provider for a dedicated profile with Overview, Locations, Offerings, Sessions, Details and History sections. Open an offering to see its sessions; open a session to read its dates, actual venue and parent offering. Locations have separate profiles for primary and satellite relationships. Breadcrumbs, shareable hash URLs, browser back/forward, and direct reloads preserve the browsing context. Search/filter/page choices live in the URL.
+
+Create and edit are separate screens, with parent choices filled from the current provider/location/offering. Common fields use labeled inputs; additional model fields stay in a collapsed JSON editor. Hold, archive and a required change reason remain explicit. Unsaved edits require a decision before leaving. Details present nested fields as labeled values, preserve null/false/empty distinctions, and keep internal metadata/raw JSON collapsed. History shows field, relationship and status changes with full saved records available on demand.
+
+This interface reads this repository's local catalog. The existing Next.js dashboard at `Desktop/projects/gagle` was used as a reference; this change does not connect to or modify its Django production data. Import a hierarchy or create local records to populate these screens. Browser QA uses illustrative records in a temporary database.
+
+To collect and extract a provider's pages:
+
+1. Add the provider with its HTTPS website in Catalog.
+2. In Sources & crawls, choose the provider, enter a starting URL from that website, set page/depth limits, authorize collection, and select **Create paused crawl**, then **Start**. Saved pages appear below the run list.
+3. Configure an enabled AI connection and save an extraction recipe.
+4. In Extraction jobs, choose the provider, connection, recipe, target catalog record, and saved pages. Queue the extraction, then start it after confirming account usage.
+5. Review the result in Review & exports. Approve only after checking evidence; apply approved fields to the matching catalog record or download approved data.
+
+Collection and extraction are separate actions. A crawl saves source pages; it does not automatically create offerings or sessions. Static HTTPS collection is available; browser-rendered crawling still requires the unresolved Linux isolation support.
+
+Catalog-screen verification on 2026-12-09: typecheck/build passed; default tests **144 passed, 8 skipped**; all **five opt-in UI browser tests passed** with Chromium sandboxing enabled. Tests cover hierarchy links, a session venue differing from its offering's location, direct reloads, null/false/empty preservation, edit history, unsaved-edit protection, pagination/search/status filters, browser back, and mobile overflow. These checks use temporary local fixture data and make no live provider or production-backend calls.
