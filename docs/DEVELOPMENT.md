@@ -2,7 +2,7 @@
 
 ## Extraction development
 
-The first Phase 3 slice is in `packages/extraction`. Run `npm run typecheck` and `npm test` to validate it, including the local crawler-snapshot-to-draft integration test. No AI credentials, remote requests or Chromium process are required for these tests. See [the adapter contract and current limits](EXTRACTION.md). This does not close the Linux browser-isolation blocker or complete Phase 3.
+Phase 3 extraction is in `packages/extraction`; draft persistence is in `packages/storage/src/extractions.ts`. Run `npm run typecheck` and `npm test` to validate them, including the local crawler-snapshot-to-persisted-draft integration test and SQLite migration/restart tests. Migration 7 runs automatically on opening an older database. No AI credentials, remote requests or Chromium process are required for these tests. See [the adapter contract and current limits](EXTRACTION.md). This does not close the Linux browser-isolation blocker or complete Phase 3.
 
 ## Planned layout
 - apps/desktop, apps/cli, apps/api

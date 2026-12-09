@@ -27,7 +27,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
 | Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
 | AI extraction | Adapter boundary, source-citation checks and flat scalar draft mapping; live AI provider and entity resolution pending | Initial foundation |
-| QA and versioning | Review uncertain facts, approve versions and export structured records | Planned |
+| QA and versioning | Draft QA, immutable revision persistence and history implemented; approval and export pending | Initial foundation |
 | Desktop application | Local management UI and authenticated engine integration | Planned |
 
 ## How the platform will work
@@ -84,7 +84,7 @@ packages/
   context-engine/   Context selection and character budgeting
   storage/          SQLite migrations and persistence
   crawler/          URL normalization and origin filtering
-  extraction/       Adapter contract, evidence checks and draft mapping
+  extraction/       Adapter contract, evidence checks and versioned draft mapping
 fixtures/
   schemas/          Example schema
 docs/               Architecture, roadmap and development guide

@@ -14,6 +14,15 @@ const fact = (fieldPath: string, value: unknown) => ({ recordKey: input.recordKe
 const adapter = (response: unknown): ExtractionAdapter => ({ id: 'fixture', extract: async () => response });
 
 describe('evidence-backed extraction boundary', () => {
+  it('binds QA issues and all source text to the revision hash', async () => {
+    const missing = await extractRecord(input, adapter([]));
+    const rejected = await extractRecord(input, adapter([{ ...fact('price', -1) }]));
+    expect(missing.facts).toEqual(rejected.facts);
+    expect(missing.revisionId).not.toBe(rejected.revisionId);
+    const changedSource = await extractRecord({ ...input, sources: [{ ...source, text: 'Changed source text.' }] }, adapter([]));
+    expect(changedSource.revisionId).not.toBe(missing.revisionId);
+    expect(JSON.parse(missing.snapshot.json)).toMatchObject({ formatVersion: 1, providerId: input.providerId, recordKey: input.recordKey, approval: 'draft' });
+  });
   it('maps validated facts into a draft with stable provider-scoped identity and revision', async () => {
     const response = [fact('name', 'Summer camp'), fact('price', 40)];
     const first = await extractRecord(input, adapter(response));

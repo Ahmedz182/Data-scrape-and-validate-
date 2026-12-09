@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
+import { extractionStorage } from './extractions.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -7,7 +8,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 6) throw new Error('Unsupported database version');
+    if (version > 7) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -70,12 +71,37 @@ export function openStorage(path: string) {
       ALTER TABLE page_observations ADD COLUMN rendered_hash TEXT;
       PRAGMA user_version=6;`);
     }
+    if (version < 7) {
+      db.exec(`CREATE UNIQUE INDEX page_observation_source ON page_observations(provider_id,job_id,final_url);
+      CREATE TABLE extraction_entities (
+        id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id), record_key TEXT NOT NULL,
+        UNIQUE(provider_id,record_key)
+      ) STRICT;
+      CREATE TABLE extraction_revisions (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE,
+        entity_id TEXT NOT NULL REFERENCES extraction_entities(id), json TEXT NOT NULL,
+        created_at INTEGER NOT NULL CHECK(created_at>=0)
+      ) STRICT;
+      CREATE TABLE extraction_revision_sources (
+        revision_hash TEXT NOT NULL REFERENCES extraction_revisions(hash),
+        provider_id TEXT NOT NULL, page_version_id TEXT NOT NULL, source_url TEXT NOT NULL,
+        PRIMARY KEY(revision_hash,page_version_id),
+        FOREIGN KEY(provider_id,page_version_id,source_url) REFERENCES page_observations(provider_id,job_id,final_url)
+      ) STRICT;
+      CREATE INDEX extraction_history ON extraction_revisions(entity_id,sequence);
+      PRAGMA user_version=7;`);
+      for (const table of ['extraction_entities', 'extraction_revisions', 'extraction_revision_sources']) {
+        db.exec(`CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable extraction'); END;
+          CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable extraction'); END;`);
+      }
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
     throw error;
   }
   return {
+    ...extractionStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');

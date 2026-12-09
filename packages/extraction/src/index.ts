@@ -150,10 +150,17 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
   }
   const validation = validate(data);
   const entityId = createHash('sha256').update(JSON.stringify([providerId, recordKey])).digest('hex');
-  const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify({ entityId, schema, facts, rules })));
-  return {
-    entityId, revisionId: snapshot.hash, facts, data, validation, issues,
+  const draft = {
+    formatVersion: 1 as const, providerId, recordKey, entityId, schema, rules,
+    sources: sources.map(source => ({
+      sourceUrl: source.sourceUrl, pageVersionId: source.pageVersionId,
+      textSha256: createHash('sha256').update(source.text).digest('hex')
+    })).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId)),
+    facts, data, validation, issues,
     status: validation.valid && !issues.length && facts.every(fact => fact.status === 'observed') ? 'validated' as const : 'needs_review' as const,
     approval: 'draft' as const
   };
+  // Include QA and all source versions, even when a source produced no accepted fact.
+  const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify(draft)));
+  return { ...draft, revisionId: snapshot.hash, snapshot };
 }

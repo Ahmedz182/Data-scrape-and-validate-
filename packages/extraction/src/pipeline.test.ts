@@ -38,6 +38,11 @@ it('extracts a draft from a published crawler snapshot and preserves its page pr
     });
     expect(result).toMatchObject({ data: { price: 40 }, approval: 'draft', status: 'validated' });
     expect(result.facts[0]?.evidence[0]?.pageVersionId).toBe('page-1');
+    expect(queue.saveExtractionRevision(result.snapshot).inserted).toBe(true);
+    expect(queue.saveExtractionRevision(result.snapshot).inserted).toBe(false);
+    const stored = queue.getExtractionRevision('provider', result.revisionId)!;
+    expect(JSON.parse(stored.json).data).toEqual({ price: 40 });
+    expect(queue.latestExtractionRevision('provider', 'camp')?.hash).toBe(result.revisionId);
   } finally {
     queue.close();
     await rm(directory, { recursive: true, force: true });

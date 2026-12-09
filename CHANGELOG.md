@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add SQLite migration 7 for immutable extraction draft revisions, provider-owned source references, atomic deduplicated saves and provider-scoped history/retrieval. Include the full draft QA and all source text hashes in revision IDs; test migrations, restarts, rollback and integrity checks.
 - Commit the dependency lockfile and use `npm ci --ignore-scripts` for reproducible local and CI installation.
 - Add the Phase 3 extraction foundation: provider-independent adapter boundary, runtime validation, exact source-citation checks, rule-gated inference, flat scalar draft mapping, unresolved-value QA and deterministic provider-scoped identity/revision IDs. Add local boundary and crawler-snapshot integration tests; no live AI provider is configured.
 - Establish architecture, roadmap, development and contribution documentation.
