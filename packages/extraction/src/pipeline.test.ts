@@ -43,6 +43,10 @@ it('extracts a draft from a published crawler snapshot and preserves its page pr
     const stored = queue.getExtractionRevision('provider', result.revisionId)!;
     expect(JSON.parse(stored.json).data).toEqual({ price: 40 });
     expect(queue.latestExtractionRevision('provider', 'camp')?.hash).toBe(result.revisionId);
+    queue.reviewExtractionRevision({ id: 'fixture-review', providerId: 'provider', revisionId: result.revisionId,
+      reviewer: 'fixture-reviewer', reason: 'Compared against stored source.', decision: 'approve', expectedApprovedRevision: null });
+    const exported = queue.exportApprovedRecords('provider');
+    expect(JSON.parse(exported.json).records[0]).toMatchObject({ revisionId: result.revisionId, data: { price: 40 } });
   } finally {
     queue.close();
     await rm(directory, { recursive: true, force: true });

@@ -4,7 +4,10 @@
 
 Phase 3 extraction is in `packages/extraction`; draft persistence is in `packages/storage/src/extractions.ts`. Run `npm run typecheck` and `npm test` to validate them, including the local crawler-snapshot-to-persisted-draft integration test and SQLite migration/restart tests. Migration 7 runs automatically on opening an older database. No AI credentials, remote requests or Chromium process are required for these tests. See [the adapter contract and current limits](EXTRACTION.md). This does not close the Linux browser-isolation blocker or complete Phase 3.
 
+Reviewer decisions and approved JSON export are implemented in `packages/storage/src/reviews.ts`. Migration 8 adds an append-only review log. Local tests cover approval, rejection, stale expectations, inference acknowledgement, restart/migration, integrity checks and preservation of approved exports during later failed or unreviewed extraction. See [review/export policy](EXTRACTION.md#reviewer-decisions-and-approved-export).
+
 ## Planned layout
+
 - apps/desktop, apps/cli, apps/api
 - packages/contracts, schema-engine, configuration, rule-engine, context-engine, crawler, extraction, mapping, agents, qa, versioning, storage, geospatial, observability, security
 - fixtures/test-sites, fixtures/schemas, fixtures/expected-extractions

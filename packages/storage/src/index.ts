@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { extractionStorage } from './extractions.js';
+import { reviewStorage } from './reviews.js';
 
 export function openStorage(path: string) {
   const db = new DatabaseSync(path);
@@ -8,7 +9,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 7) throw new Error('Unsupported database version');
+    if (version > 8) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -95,6 +96,21 @@ export function openStorage(path: string) {
           CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable extraction'); END;`);
       }
     }
+    if (version < 8) {
+      db.exec(`CREATE TABLE extraction_reviews (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+        revision_hash TEXT NOT NULL REFERENCES extraction_revisions(hash),
+        decision TEXT NOT NULL CHECK(decision IN ('approve','reject')),
+        reviewer TEXT NOT NULL, reason TEXT NOT NULL,
+        allow_inferred INTEGER NOT NULL CHECK(allow_inferred IN (0,1)),
+        expected_approved_hash TEXT REFERENCES extraction_revisions(hash),
+        created_at INTEGER NOT NULL CHECK(created_at>=0)
+      ) STRICT;
+      CREATE INDEX extraction_review_history ON extraction_reviews(revision_hash,sequence);
+      CREATE TRIGGER extraction_reviews_no_update BEFORE UPDATE ON extraction_reviews BEGIN SELECT RAISE(ABORT,'Immutable review'); END;
+      CREATE TRIGGER extraction_reviews_no_delete BEFORE DELETE ON extraction_reviews BEGIN SELECT RAISE(ABORT,'Immutable review'); END;
+      PRAGMA user_version=8;`);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -102,6 +118,7 @@ export function openStorage(path: string) {
   }
   return {
     ...extractionStorage(db),
+    ...reviewStorage(db),
     saveConfiguration(snapshot: { hash: string; json: string }) {
       JSON.parse(snapshot.json);
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');

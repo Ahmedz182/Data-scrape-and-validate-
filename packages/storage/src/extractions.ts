@@ -6,7 +6,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value === value.trim();
 
-function parseSnapshot(snapshot: Snapshot) {
+export function parseExtractionSnapshot(snapshot: Snapshot) {
   if (!isDigest(snapshot.hash) || digest(snapshot.json) !== snapshot.hash) throw new Error('Invalid extraction snapshot hash');
   const document = JSON.parse(snapshot.json);
   if (!document || document.formatVersion !== 1 || document.approval !== 'draft' ||
@@ -31,21 +31,21 @@ function parseSnapshot(snapshot: Snapshot) {
     versions.add(source.pageVersionId);
     sources.push(source);
   }
-  return { providerId: String(document.providerId), recordKey: String(document.recordKey), entityId: String(document.entityId), sources };
+  return { providerId: String(document.providerId), recordKey: String(document.recordKey), entityId: String(document.entityId), sources, document };
 }
 
 export function extractionStorage(db: DatabaseSync) {
   const read = (row: Record<string, unknown> | undefined) => {
     if (!row) return undefined;
     const snapshot = { hash: String(row.hash), json: String(row.json) };
-    parseSnapshot(snapshot);
+    parseExtractionSnapshot(snapshot);
     return { ...snapshot, createdAt: Number(row.created_at) };
   };
   return {
     // Accept only trusted engine snapshots; this checks integrity and ownership, not semantic QA.
     saveExtractionRevision(snapshot: Snapshot, now = Date.now()) {
       if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid extraction timestamp');
-      const document = parseSnapshot(snapshot);
+      const document = parseExtractionSnapshot(snapshot);
       db.exec('BEGIN IMMEDIATE');
       try {
         for (const source of document.sources) {

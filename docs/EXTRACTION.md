@@ -31,8 +31,20 @@ Read snapshots with `getExtractionRevision(providerId, hash)`, `listExtractionRe
 
 Revision hashes from the initial, unstored extraction prototype change because the versioned envelope now covers QA and sources. Existing database versions 0–6 migrate on open; no previously persisted extraction revision format existed. Tests cover a populated version-6 upgrade, restart recovery, deduplication, historical ordering, failed-write rollback and mutation rejection.
 
+## Reviewer decisions and approved export
+
+SQLite migration 8 adds an append-only review log without modifying draft payloads. `reviewExtractionRevision(input, now?)` takes a unique operation `id`, `providerId`, `revisionId`, `decision` (`approve` or `reject`), `reviewer`, `reason`, and `expectedApprovedRevision` (the currently approved hash, or `null` for the first approval). The expected hash is checked inside a write transaction so a stale reviewer cannot silently replace another approval. Repeating the same operation ID and input is idempotent; reusing an ID with different input fails. Review history is available through `listExtractionReviews(providerId, recordKey)`.
+
+Approval independently recompiles the draft's JSON Schema and checks its projected data, rejects outstanding QA issues and unresolved facts, and checks that projection values match cited facts. Rule-permitted inferred facts additionally require `allowInferred: true` from the reviewer. This initial export policy requires every fact to be resolved; exporting unresolved required or optional values needs a later explicit policy. Schema/citation checks do not establish semantic truth: the reviewer must inspect the evidence. Reviewer names are audit metadata supplied by the caller; authentication and reviewer authorization belong to the future application layer.
+
+A rejection records a decision about a draft and leaves the approved export unchanged. A rejected draft can later receive a new approval operation after further review. Rejection cannot revoke a revision that was already approved. Approving a different draft replaces the active approved selection for that record while preserving prior drafts and review history. Explicit revocation, withdrawal/deletion policy and an interactive review UI remain pending.
+
+`exportApprovedRecords(providerId)` returns deterministic `{ hash, json }` containing a format-version-1 envelope. Its `records` array includes one latest explicitly approved revision per record, sorted by record key, with schema, projected data, facts, source references and reviewer metadata. A provider with no approvals exports an empty array; an unknown provider is rejected. Export uses a consistent read transaction and rechecks draft integrity and schema validity. The hash identifies the exact export content; callers can save the returned JSON to their chosen destination. Files are not written automatically.
+
+New, failed, unresolved or rejected drafts do not remove or replace approved records. Retrying an extraction does not implicitly approve it. Approvals remain separate from immutable draft snapshots, whose own `approval` field continues to be `draft`.
+
 ## Current limits
 
 The first slice supports 1–100 flat, explicitly typed scalar fields. Nested records, arrays, references and composition need a later mapping/IR implementation. Input is limited to 20 unique page versions and 100,000 total text characters. The default deadline is 30 seconds, configurable from 1 to 120,000 milliseconds. Output has at most one fact per field and 20 evidence entries per fact, with bounded scalar strings and snippets.
 
-Still pending: an authorized live AI provider and model, context integration and model budgets, persistent extraction job orchestration, entity resolution, reviewer decisions, approved version history, retention/deletion policies and export. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; draft persistence does not bypass it.
+Still pending: an authorized live AI provider and model, context integration and model budgets, persistent extraction job orchestration, entity resolution, authenticated review UI, explicit revocation and retention/deletion policies, and destination-specific exports. Phase 2's Linux browser-isolation acceptance blocker remains unresolved; review/export does not bypass it.
