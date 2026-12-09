@@ -2,89 +2,394 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { workspaceFixture } from './workspace-fixture.js';
 it('runs the authenticated source → extraction → review → catalog/export workflow without live services', async () => {
-    const env = await workspaceFixture();
-    try {
-        expect((await fetch(env.address.origin + '/api/workspace/state')).status).toBe(401);
-        const p = (await env.call('catalog', 'POST', { kind: 'provider', fields: { name: 'Cedar programs', website_url: 'https://example.com' }, expectedVersion: null })).data;
-        const l = (await env.call('catalog', 'POST', { kind: 'location', providerId: p.id, fields: { name: 'Original venue' }, expectedVersion: null })).data;
-        const providerId = p.id;
-        expect((await env.call('sources', 'POST', { providerId, url: 'https://elsewhere.example/page', html: '<h1>Cedar Camp</h1>' })).status).toBe(400);
-        const source = await env.call('sources', 'POST', { providerId, url: 'https://example.com/camp', html: '<h1>Cedar Camp</h1><script>untrusted()</script>' });
-        expect(source.status).toBe(201);
-        const preview = await env.call('source?providerId=' + providerId + '&id=' + source.data.id);
-        expect(preview.data.text).toContain('Cedar Camp');
-        expect(preview.data.text).not.toContain('untrusted()');
-        const recipe = (await env.call('recipes', 'PUT', { expectedHash: null, recipe: { name: 'Name', schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false }, rules: [{ id: 'name', fieldPath: 'name', instruction: 'Use a source quote.', mandatory: true, allowInference: false }], context: { entries: [], maxCharacters: 0 } } })).data;
-        env.db.saveProviderProfile({ id: 'fixture', kind: 'api', provider: 'openai', model: 'fixture-model', enabled: true, credentialEnv: 'TEST_KEY' }, null);
-        const job = await env.call('extractions', 'POST', { providerId, profileId: 'fixture', recipeId: recipe.id, pageIds: [source.data.id], recordKey: l.id });
-        expect(job.status).toBe(201);
-        expect(env.calls()).toBe(0);
-        const control = { providerId, id: job.data.id, profileId: 'fixture', action: 'start' };
-        expect((await env.call('extraction/control', 'POST', control)).status).toBe(400);
-        expect(env.calls()).toBe(0);
-        expect((await env.call('extraction/control', 'POST', { ...control, consent: true })).status).toBe(202);
-        let revisionId = '';
-        for (let n = 0; n < 100; n++) {
-            const stored = env.db.getExtractionJob(providerId, job.data.id);
-            if (stored?.resultRevisionId) {
-                revisionId = stored.resultRevisionId;
-                break;
+  const env = await workspaceFixture();
+  try {
+    expect(
+      (await fetch(env.address.origin + '/api/workspace/state')).status
+    ).toBe(401);
+    const p = (
+      await env.call('catalog', 'POST', {
+        kind: 'provider',
+        fields: { name: 'Cedar programs', website_url: 'https://example.com' },
+        expectedVersion: null
+      })
+    ).data;
+    const l = (
+      await env.call('catalog', 'POST', {
+        kind: 'location',
+        providerId: p.id,
+        fields: { name: 'Original venue' },
+        expectedVersion: null
+      })
+    ).data;
+    const providerId = p.id;
+    expect(
+      (
+        await env.call('sources', 'POST', {
+          providerId,
+          url: 'https://elsewhere.example/page',
+          html: '<h1>Cedar Camp</h1>'
+        })
+      ).status
+    ).toBe(400);
+    const source = await env.call('sources', 'POST', {
+      providerId,
+      url: 'https://example.com/camp',
+      html: '<h1>Cedar Camp</h1><script>untrusted()</script>'
+    });
+    expect(source.status).toBe(201);
+    const preview = await env.call(
+      'source?providerId=' + providerId + '&id=' + source.data.id
+    );
+    expect(preview.data.text).toContain('Cedar Camp');
+    expect(preview.data.text).not.toContain('untrusted()');
+    const recipe = (
+      await env.call('recipes', 'PUT', {
+        expectedHash: null,
+        recipe: {
+          name: 'Name',
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+            additionalProperties: false
+          },
+          rules: [
+            {
+              id: 'name',
+              fieldPath: 'name',
+              instruction: 'Use a source quote.',
+              mandatory: true,
+              allowInference: false
             }
-            await new Promise(r => setTimeout(r, 10));
+          ],
+          context: { entries: [], maxCharacters: 0 }
         }
-        expect(revisionId).toMatch(/^[a-f0-9]{64}$/);
-        expect(env.calls()).toBe(1);
-        const state = (await env.call('state?providerId=' + providerId)).data;
-        expect(state.sources[0].sourceKind).toBe('manual_upload');
-        expect(state.drafts[0].document).toBeUndefined();
-        expect(state.drafts[0].status).toBe('validated');
-        const draft = (await env.call('draft?providerId=' + providerId + '&id=' + revisionId)).data;
-        expect(draft.document.data).toEqual({ name: 'Cedar Camp' });
-        expect(JSON.parse((await env.call('export?providerId=' + providerId + '&kind=approved')).data.json).records).toHaveLength(0);
-        expect((await env.call('catalog/apply', 'POST', { providerId, recordId: l.id, revisionId, expectedVersion: 1 })).status).toBe(400);
-        const decision = { providerId, revisionId, decision: 'approve', reviewer: 'Fixture reviewer', reason: 'Verified quote', expectedApprovedRevision: null, allowInferred: false };
-        expect((await env.call('reviews', 'POST', decision)).status).toBe(200);
-        expect((await env.call('reviews', 'POST', decision)).status).toBe(409);
-        const applied = await env.call('catalog/apply', 'POST', { providerId, recordId: l.id, revisionId, expectedVersion: 1 });
-        expect(applied.status).toBe(200);
-        expect(applied.data.fields.name).toBe('Cedar Camp');
-        expect(applied.data.onHold).toBe(true);
-        expect(JSON.parse((await env.call('export?providerId=' + providerId + '&kind=approved')).data.json).records).toHaveLength(1);
-        const exported = JSON.parse((await env.call('export?providerId=' + providerId + '&kind=catalog')).data.json);
-        expect(exported.provider.locations[0].name).toBe('Cedar Camp');
-        // A scoped cancellation cannot publish into the cancelled job or consume another job.
-        const cancelled = (await env.call('extractions', 'POST', { providerId, profileId: 'fixture', recipeId: recipe.id, pageIds: [source.data.id], recordKey: l.id })).data;
-        expect(env.db.nextExtractionGeneration(providerId, l.id)).toBe(3);
-        const lease = env.db.claimExtractionJob(env.db.listProviderProfiles()[0]!.adapterId, Date.now(), 60000, cancelled.id)!;
-        await env.call('extraction/control', 'POST', { providerId, id: cancelled.id, action: 'cancel' });
-        expect(env.db.failExtractionJob(cancelled.id, lease.leaseToken!, Date.now(), 0, 'extraction_failed')).toBe(false);
-        expect((await env.call('extraction/control', 'POST', { providerId, id: cancelled.id, profileId: 'fixture', action: 'start', consent: true })).status).toBe(400);
+      })
+    ).data;
+    env.db.saveProviderProfile(
+      {
+        id: 'fixture',
+        kind: 'api',
+        provider: 'openai',
+        model: 'fixture-model',
+        enabled: true,
+        credentialEnv: 'TEST_KEY'
+      },
+      null
+    );
+    const job = await env.call('extractions', 'POST', {
+      providerId,
+      profileId: 'fixture',
+      recipeId: recipe.id,
+      pageIds: [source.data.id],
+      recordKey: l.id
+    });
+    expect(job.status).toBe(201);
+    expect(env.calls()).toBe(0);
+    const control = {
+      providerId,
+      id: job.data.id,
+      profileId: 'fixture',
+      action: 'start'
+    };
+    expect((await env.call('extraction/control', 'POST', control)).status).toBe(
+      400
+    );
+    expect(env.calls()).toBe(0);
+    expect(
+      (
+        await env.call('extraction/control', 'POST', {
+          ...control,
+          consent: true
+        })
+      ).status
+    ).toBe(202);
+    let revisionId = '';
+    for (let n = 0; n < 100; n++) {
+      const stored = env.db.getExtractionJob(providerId, job.data.id);
+      if (stored?.resultRevisionId) {
+        revisionId = stored.resultRevisionId;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10));
     }
-    finally {
-        await env.close();
-    }
+    expect(revisionId).toMatch(/^[a-f0-9]{64}$/);
+    expect(env.calls()).toBe(1);
+    const state = (await env.call('state?providerId=' + providerId)).data;
+    expect(state.sources[0].sourceKind).toBe('manual_upload');
+    expect(state.drafts[0].document).toBeUndefined();
+    expect(state.drafts[0].status).toBe('validated');
+    const draft = (
+      await env.call('draft?providerId=' + providerId + '&id=' + revisionId)
+    ).data;
+    expect(draft.document.data).toEqual({ name: 'Cedar Camp' });
+    expect(
+      JSON.parse(
+        (await env.call('export?providerId=' + providerId + '&kind=approved'))
+          .data.json
+      ).records
+    ).toHaveLength(0);
+    expect(
+      (
+        await env.call('catalog/apply', 'POST', {
+          providerId,
+          recordId: l.id,
+          revisionId,
+          expectedVersion: 1
+        })
+      ).status
+    ).toBe(400);
+    const decision = {
+      providerId,
+      revisionId,
+      decision: 'approve',
+      reviewer: 'Fixture reviewer',
+      reason: 'Verified quote',
+      expectedApprovedRevision: null,
+      allowInferred: false
+    };
+    expect((await env.call('reviews', 'POST', decision)).status).toBe(200);
+    expect((await env.call('reviews', 'POST', decision)).status).toBe(409);
+    const applied = await env.call('catalog/apply', 'POST', {
+      providerId,
+      recordId: l.id,
+      revisionId,
+      expectedVersion: 1
+    });
+    expect(applied.status).toBe(200);
+    expect(applied.data.fields.name).toBe('Cedar Camp');
+    expect(applied.data.onHold).toBe(true);
+    expect(
+      JSON.parse(
+        (await env.call('export?providerId=' + providerId + '&kind=approved'))
+          .data.json
+      ).records
+    ).toHaveLength(1);
+    const exported = JSON.parse(
+      (await env.call('export?providerId=' + providerId + '&kind=catalog')).data
+        .json
+    );
+    expect(exported.provider.locations[0].name).toBe('Cedar Camp');
+    // A scoped cancellation cannot publish into the cancelled job or consume another job.
+    const cancelled = (
+      await env.call('extractions', 'POST', {
+        providerId,
+        profileId: 'fixture',
+        recipeId: recipe.id,
+        pageIds: [source.data.id],
+        recordKey: l.id
+      })
+    ).data;
+    expect(env.db.nextExtractionGeneration(providerId, l.id)).toBe(3);
+    const lease = env.db.claimExtractionJob(
+      env.db.listProviderProfiles()[0]!.adapterId,
+      Date.now(),
+      60000,
+      cancelled.id
+    )!;
+    await env.call('extraction/control', 'POST', {
+      providerId,
+      id: cancelled.id,
+      action: 'cancel'
+    });
+    expect(
+      env.db.failExtractionJob(
+        cancelled.id,
+        lease.leaseToken!,
+        Date.now(),
+        0,
+        'extraction_failed'
+      )
+    ).toBe(false);
+    expect(
+      (
+        await env.call('extraction/control', 'POST', {
+          providerId,
+          id: cancelled.id,
+          profileId: 'fixture',
+          action: 'start',
+          consent: true
+        })
+      ).status
+    ).toBe(400);
+  } finally {
+    await env.close();
+  }
 });
 it('creates paused bounded crawls, requires consent and retains local access protections', async () => {
-    const env = await workspaceFixture();
-    try {
-        const p = env.db.saveCatalogRecord({ kind: 'provider', fields: { name: 'Cedar', website_url: 'https://example.com' }, expectedVersion: null });
-        const body = { providerId: p.id, seedUrl: 'https://example.com/camp', maxPages: 1, maxDepth: 0, consent: true };
-        const run = (await env.call('runs', 'POST', body)).data;
-        expect(env.crawls()).toBe(0);
-        expect(env.db.listWorkspaceRuns(p.id)[0]?.state).toBe('paused');
-        expect((await env.call('run/control', 'POST', { providerId: p.id, id: run.id, action: 'start' })).status).toBe(400);
-        expect((await env.call('run/control', 'POST', { providerId: p.id, id: run.id, action: 'start', consent: true })).status).toBe(202);
-        for (let n = 0; n < 100; n++) {
-            if (env.db.listWorkspaceRuns(p.id)[0]?.state === 'completed')
-                break;
-            await new Promise(r => setTimeout(r, 20));
-        }
-        expect(env.db.listWorkspaceRuns(p.id)[0]?.state).toBe('completed');
-        expect(env.crawls()).toBe(2);
-        const cross = await fetch(env.address.origin + '/api/workspace/catalog', { method: 'POST', headers: { cookie: env.cookie, origin: 'https://untrusted.example', 'content-type': 'application/json' }, body: JSON.stringify({ id: randomUUID() }) });
-        expect(cross.status).toBe(403);
+  const env = await workspaceFixture();
+  try {
+    const p = env.db.saveCatalogRecord({
+      kind: 'provider',
+      fields: { name: 'Cedar', website_url: 'https://example.com' },
+      expectedVersion: null
+    });
+    const body = {
+      providerId: p.id,
+      seedUrl: 'https://example.com/camp',
+      maxPages: 1,
+      maxDepth: 0,
+      consent: true
+    };
+    const run = (await env.call('runs', 'POST', body)).data;
+    expect(env.crawls()).toBe(0);
+    expect(env.db.listWorkspaceRuns(p.id)[0]?.state).toBe('paused');
+    expect(
+      (
+        await env.call('run/control', 'POST', {
+          providerId: p.id,
+          id: run.id,
+          action: 'start'
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await env.call('run/control', 'POST', {
+          providerId: p.id,
+          id: run.id,
+          action: 'start',
+          consent: true
+        })
+      ).status
+    ).toBe(202);
+    for (let n = 0; n < 100; n++) {
+      if (env.db.listWorkspaceRuns(p.id)[0]?.state === 'completed') break;
+      await new Promise((r) => setTimeout(r, 20));
     }
-    finally {
-        await env.close();
-    }
+    expect(env.db.listWorkspaceRuns(p.id)[0]?.state).toBe('completed');
+    expect(env.crawls()).toBe(2);
+    const cross = await fetch(env.address.origin + '/api/workspace/catalog', {
+      method: 'POST',
+      headers: {
+        cookie: env.cookie,
+        origin: 'https://untrusted.example',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ id: randomUUID() })
+    });
+    expect(cross.status).toBe(403);
+  } finally {
+    await env.close();
+  }
 });
+it('collects from a URL alone and follows linked portal tenants within a shared page budget', async () => {
+  const visited: string[] = [];
+  const env = await workspaceFixture(async (url) => {
+    visited.push(url);
+    if (url.endsWith('/robots.txt'))
+      return new Response('User-agent: *\nAllow: /');
+    const html =
+      url === 'https://cedar.example/'
+        ? '<h1>Cedar</h1><a href="/about">About</a><a href="https://app.iclasspro.com/portal/cedar/classes">Register</a><a href="https://advertising.example/ad">Advertising</a>'
+        : url === 'https://app.iclasspro.com/portal/cedar/classes'
+          ? '<div id="root"></div><script src="/app.js"></script><a href="/portal/cedar/camps">Camps</a><a href="/portal/other/classes">Other tenant</a><a href="/portal/cedar/login">Login</a>'
+          : '<h1>Public camp page</h1>';
+    return new Response(html, { headers: { 'content-type': 'text/html' } });
+  });
+  try {
+    expect(
+      (
+        await env.call('collect', 'POST', {
+          url: 'cedar.example',
+          consent: false
+        })
+      ).status
+    ).toBe(400);
+    expect(env.crawls()).toBe(0);
+    const response = await env.call('collect', 'POST', {
+      url: 'cedar.example',
+      maxPages: 4,
+      consent: true
+    });
+    expect(response.status).toBe(202);
+    const { providerId, id } = response.data;
+    for (let n = 0; n < 300; n++) {
+      if (['completed', 'failed'].includes(env.db.getWorkspaceRunState(id)))
+        break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(env.db.getWorkspaceRunState(id)).toBe('completed');
+    expect(env.db.listProviders()).toHaveLength(1);
+    expect(env.db.listCatalogRecords(providerId)[0]?.onHold).toBe(true);
+    const state = (await env.call('state?providerId=' + providerId)).data;
+    expect(state.sources).toHaveLength(4);
+    expect(state.runs).toHaveLength(1);
+    expect(state.runs[0].done).toBe(4);
+    expect(state.runs[0].total).toBe(4);
+    expect(state.portals).toHaveLength(1);
+    expect(state.portals[0].vendor).toBe('iClassPro');
+    expect(state.portals[0].status).toBe('needs_browser');
+    expect(state.portals[0].sourcePageId).toBeTruthy();
+    expect(visited).toContain('https://app.iclasspro.com/robots.txt');
+    expect(visited).toContain('https://app.iclasspro.com/portal/cedar/camps');
+    expect(
+      visited.some(
+        (url) =>
+          url.includes('/other/') ||
+          url.includes('/login') ||
+          url.includes('advertising.example')
+      )
+    ).toBe(false);
+    expect(env.calls()).toBe(0);
+    const again = await env.call('collect', 'POST', {
+      url: 'https://cedar.example/about',
+      maxPages: 1,
+      consent: true
+    });
+    expect(again.data.providerId).toBe(providerId);
+    expect(env.db.listProviders()).toHaveLength(1);
+  } finally {
+    await env.close();
+  }
+}, 15000);
+it('cancels portal work with its parent crawl and prevents late publication', async () => {
+  let entered = false;
+  const env = await workspaceFixture(async (url, init) => {
+    if (url.endsWith('/robots.txt'))
+      return new Response('User-agent: *\nAllow: /');
+    if (url === 'https://cedar.example/')
+      return new Response(
+        '<a href="https://app.iclasspro.com/portal/cedar/classes">Register</a>'
+      );
+    entered = true;
+    await new Promise((_, reject) => {
+      if (init.signal?.aborted) reject(new Error('cancelled'));
+      else
+        init.signal?.addEventListener(
+          'abort',
+          () => reject(new Error('cancelled')),
+          { once: true }
+        );
+    });
+    throw new Error('unreachable');
+  });
+  try {
+    const response = await env.call('collect', 'POST', {
+      url: 'cedar.example',
+      consent: true
+    });
+    const { providerId, id } = response.data;
+    for (let n = 0; n < 100 && !entered; n++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(entered).toBe(true);
+    const portal = env.db.listPortals(providerId)[0]!;
+    await env.call('run/control', 'POST', { providerId, id, action: 'cancel' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(env.db.getWorkspaceRunState(id)).toBe('cancelled');
+    expect(env.db.getWorkspaceRunState(String(portal.id))).toBe('cancelled');
+    expect(env.db.listPages(providerId)).toHaveLength(1);
+    expect(env.calls()).toBe(0);
+  } finally {
+    await env.close();
+  }
+});
+
+it('handles provider www redirects while refusing redirects beyond the declared website scope',async()=>{
+ const visited:string[]=[];
+ const env=await workspaceFixture(async url=>{visited.push(url);if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');if(url==='https://cedar.example/')return new Response(null,{status:301,headers:{location:'https://www.cedar.example/'}});if(url==='https://www.cedar.example/')return new Response('<h1>Cedar</h1>');return new Response(null,{status:302,headers:{location:'https://127.0.0.1/private'}});});
+ try{const first=(await env.call('collect','POST',{url:'cedar.example',maxPages:1,consent:true})).data;for(let n=0;n<100&&env.db.getWorkspaceRunState(first.id)==='running';n++)await new Promise(r=>setTimeout(r,20));expect(env.db.getWorkspaceRunState(first.id)).toBe('completed');expect(env.db.listPages(first.providerId)[0]?.finalUrl).toBe('https://www.cedar.example/');
+ const second=(await env.call('collect','POST',{url:'https://www.cedar.example/redirect',maxPages:1,consent:true})).data;expect(second.providerId).toBe(first.providerId);for(let n=0;n<200&&env.db.getWorkspaceRunState(second.id)==='running';n++)await new Promise(r=>setTimeout(r,20));expect(env.db.getWorkspaceRunState(second.id)).toBe('failed');expect(visited.some(url=>url.includes('127.0.0.1'))).toBe(false);
+ }finally{await env.close();}
+},10000);

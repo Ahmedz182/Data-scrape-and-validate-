@@ -82,11 +82,14 @@ it.skipIf(!enabled)(
       await f.getByRole('button', { name: 'Save location' }).click();
       await page.getByRole('heading', { name: 'Venue', exact: true }).waitFor();
       await nav('Sources & crawls');
-      f = page.locator('.work-form').first();
+      await page
+        .getByText('Import saved HTML (optional)', { exact: true })
+        .click();
+      f = page.locator('.manual-source-form');
       await f.locator('[name="url"]').fill('https://example.com/camp');
       await f.locator('[name="html"]').fill('<h1>Cedar Camp</h1>');
       await f.getByRole('button', { name: 'Save source' }).click();
-      await page.getByRole('cell', { name: 'manual_upload' }).waitFor();
+      await page.getByRole('cell', { name: 'Manual HTML' }).waitFor();
       await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await page
         .locator('.json-preview')
@@ -194,4 +197,85 @@ it.skipIf(!enabled)(
     }
   },
   60000
+);
+
+it.skipIf(!enabled)(
+  'starts website and booking portal HTML collection from a URL without creating a provider or uploading HTML first',
+  async () => {
+    const env = await workspaceFixture(async (url) =>
+      url.endsWith('/robots.txt')
+        ? new Response('User-agent: *\nAllow: /')
+        : new Response(
+            url === 'https://cedar.example/'
+              ? '<h1>Cedar Camp</h1><a href="https://app.iclasspro.com/portal/cedar/classes">Register</a>'
+              : '<h1>Public class schedule</h1>',
+            { headers: { 'content-type': 'text/html' } }
+          )
+    );
+    const browser = await chromium.launch({
+      headless: true,
+      chromiumSandbox: true
+    });
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 1050 }
+      });
+      await context.addCookies([
+        {
+          name: 'scraper_session',
+          value: env.cookie.split('=')[1]!,
+          url: env.address.origin
+        }
+      ]);
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto(env.address.origin + '/#sources');
+      await page
+        .getByRole('heading', {
+          name: 'Start from a provider URL',
+          exact: true
+        })
+        .waitFor();
+      expect(await page.locator('.manual-source-form').count()).toBe(0);
+      await page
+        .getByLabel('Provider website URL', { exact: true })
+        .fill('cedar.example');
+      await page
+        .getByRole('button', { name: 'Start crawl', exact: true })
+        .click();
+      await page
+        .getByRole('heading', {
+          name: 'Discovered booking portals',
+          exact: true
+        })
+        .waitFor();
+      await page
+        .getByRole('cell', { name: 'Public HTML saved', exact: true })
+        .waitFor({ timeout: 15000 });
+      expect(env.db.listProviders()).toHaveLength(1);
+      expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
+      expect(await page.locator('.manual-source-form').isVisible()).toBe(false);
+      expect(env.calls()).toBe(0);
+      expect(errors).toEqual([]);
+      await page.screenshot({
+        path: 'data/settings/qa-url-crawl-desktop.png',
+        fullPage: true
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      ).toBe(true);
+      await page.screenshot({
+        path: 'data/settings/qa-url-crawl-mobile.png',
+        fullPage: true
+      });
+    } finally {
+      await browser.close();
+      await env.close();
+    }
+  },
+  30000
 );

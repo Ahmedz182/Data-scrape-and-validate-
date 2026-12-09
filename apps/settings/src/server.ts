@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { access, readFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { constants, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { providerReadiness } from '../../../packages/providers/src/index.js';
@@ -48,6 +48,9 @@ export function createSettingsServer(options: {
       return { provider, executable: null };
     }));
   }
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+  // Keep assets aligned with the server code even if a new build is written while this process runs.
+  const assetBodies = new Map(Object.values(assets).map(([file]) => [file, readFileSync(join(options.staticDirectory, file))]));
   const server = createServer(async (req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
@@ -65,10 +68,9 @@ export function createSettingsServer(options: {
         connectCode = '';
         res.writeHead(303, { 'set-cookie': `scraper_session=${session}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); res.end(); return;
       }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
       if (req.method === 'GET' && assets[url.pathname]) {
         const [file, type] = assets[url.pathname]!;
-        const body = await readFile(join(options.staticDirectory, file));
+        const body = assetBodies.get(file)!;
         res.writeHead(200, { 'content-type': type + '; charset=utf-8' }); res.end(body); return;
       }
       if (!url.pathname.startsWith('/api/')) { send(404, { error: 'not_found' }); return; }
@@ -159,7 +161,8 @@ export function createSettingsServer(options: {
       send(404, { error: 'not_found' });
     } catch (error) {
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : 'invalid_request' });
+      const workspaceCode = error instanceof Error && ['crawl_busy', 'provider_archived', 'website_url_invalid'].includes(error.message) ? error.message : 'invalid_request';
+      send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode });
     }
   });
   server.requestTimeout = 15_000; server.headersTimeout = 10_000;

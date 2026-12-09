@@ -11,6 +11,7 @@ const routes = {
   model: 'Model & rules',
   connections: 'AI connections'
 };
+let sourceDraft = {};
 let state,
   profiles = [],
   providerId = '',
@@ -237,6 +238,7 @@ function render() {
     nav.append(a);
   }
   const root = $('#workbench');
+  root.dataset.route = route;
   root.replaceChildren();
   if (route === 'connections') return;
   if (route === 'catalog') {
@@ -256,6 +258,8 @@ function render() {
     [['', 'Choose a provider'], ...state.providers.map((p) => [p.id, p.name])],
     providerId
   );
+  if (route === 'sources' && !state.providers.length)
+    s.parentElement.hidden = true;
   s.addEventListener('change', () =>
     run(async () => {
       providerId = s.value;
@@ -323,16 +327,110 @@ function overview(root) {
   );
 }
 function sources(root) {
-  if (needProvider(root)) return;
   const provider = state.providers.find((p) => p.id === providerId);
-  const p = panel('Save source HTML', root);
+  const start = panel('Start from a provider URL', root);
+  start.append(
+    el(
+      'p',
+      'Enter the website. We fetch its HTML, discover same-site pages and linked public booking portals, and save the pages here. No HTML upload is needed.'
+    )
+  );
+  const c = el('form', undefined, 'work-form crawl-start-form');
+  start.append(c);
+  const url = field(
+    c,
+    'Provider website URL',
+    'url',
+    sourceDraft.url ?? provider?.website ?? '',
+    'text',
+    true
+  );
+  url.placeholder = 'https://provider.com';
+  url.autocomplete = 'url';
+  const limits = el('details', undefined, 'catalog-advanced');
+  limits.append(el('summary', 'Crawl limits · optional'));
+  c.append(limits);
+  const max = field(
+    limits,
+    'Maximum pages (website + booking portals)',
+    'pages',
+    sourceDraft.pages ?? 20,
+    'number',
+    true
+  );
+  max.min = 1;
+  max.max = 100;
+  const depth = field(
+    limits,
+    'Link depth',
+    'depth',
+    sourceDraft.depth ?? 2,
+    'number',
+    true
+  );
+  depth.min = 0;
+  depth.max = 5;
+  c.append(
+    el(
+      'p',
+      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. No sign-in, booking, payment, or AI extraction runs automatically.',
+      'field-note'
+    )
+  );
+  for (const input of [url, max, depth])
+    input.addEventListener('input', () => {
+      sourceDraft = { url: url.value, pages: max.value, depth: depth.value };
+    });
+  submit(c, 'Start crawl', async (v, form) => {
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    button.textContent = 'Starting…';
+    try {
+      const result = await api('collect', 'POST', {
+        url: v.url,
+        maxPages: Number(v.pages),
+        maxDepth: Number(v.depth),
+        consent: true
+      });
+      providerId = result.providerId;
+      await refresh();
+      notify(
+        'Crawl started. HTML pages and booking portals will appear below.'
+      );
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Start crawl';
+    }
+  });
+  if (!providerId) {
+    start.append(
+      el(
+        'p',
+        'A provider record will be created from the website URL and kept on hold for review.',
+        'muted'
+      )
+    );
+    return;
+  }
+  const crawl = panel('Crawl progress', root);
+  if (state.runs.some((r) => r.state === 'failed'))
+    crawl.append(
+      el(
+        'p',
+        'Some pages could not be read. Access controls, robots rules, redirects, or JavaScript-only content can limit collection. Saved pages remain available.',
+        'field-note'
+      )
+    );
+  const p = el('details', undefined, 'catalog-advanced');
+  p.append(el('summary', 'Import saved HTML (optional)'));
+  root.append(p);
   p.append(
     el(
       'p',
       'Upload a page you saved or paste HTML. This records a manual source; it does not claim a website visit. Only URLs from this provider’s website are accepted.'
     )
   );
-  const f = el('form', undefined, 'work-form');
+  const f = el('form', undefined, 'work-form manual-source-form');
   p.append(f);
   field(f, 'Original page URL', 'url', provider?.website, 'url', true);
   const html = field(f, 'Page HTML', 'html', '', 'textarea', true);
@@ -346,39 +444,6 @@ function sources(root) {
     await refresh();
     notify('Source saved.');
   });
-  const crawl = panel('Website crawl', root);
-  crawl.append(
-    el(
-      'p',
-      'Reads public HTTPS pages with robots checks and one-second pacing. Browser rendering is unavailable. A new crawl is paused until you start it.'
-    )
-  );
-  const c = el('form', undefined, 'work-form');
-  crawl.append(c);
-  field(c, 'Starting URL', 'url', provider?.website, 'url', true);
-  const max = field(c, 'Maximum pages', 'pages', 10, 'number', true);
-  max.min = 1;
-  max.max = 100;
-  const depth = field(c, 'Link depth', 'depth', 1, 'number', true);
-  depth.min = 0;
-  depth.max = 5;
-  check(
-    c,
-    'I authorize collecting pages from this provider’s website.',
-    'consent'
-  );
-  submit(c, 'Create paused crawl', async (v, form) => {
-    if (!form.elements.consent.checked)
-      throw new Error('Confirm website collection first.');
-    await api('runs', 'POST', {
-      providerId,
-      seedUrl: v.url,
-      maxPages: Number(v.pages),
-      maxDepth: Number(v.depth),
-      consent: true
-    });
-    await refresh();
-  });
   table(
     ['State', 'Pages saved / total', 'Failed', 'Actions'],
     state.runs.map((r) => [
@@ -386,9 +451,9 @@ function sources(root) {
       r.done + ' / ' + r.total,
       r.failed,
       actions(
-        ...(r.state !== 'cancelled'
+        ...(!['cancelled', 'completed', 'failed'].includes(r.state)
           ? [
-              button(r.active ? 'Pause' : 'Start', async () => {
+              button(r.active ? 'Pause' : 'Resume', async () => {
                 const action = r.active ? 'pause' : 'start';
                 if (
                   action === 'start' &&
@@ -425,12 +490,48 @@ function sources(root) {
     ]),
     crawl
   );
+  if (state.portals?.length) {
+    const portals = panel('Discovered booking portals', root);
+    table(
+      ['Service', 'Linked portal', 'HTML pages', 'Status'],
+      state.portals.map((p) => [
+        p.vendor,
+        p.url,
+        p.done + ' / ' + p.total,
+        p.status === 'needs_browser'
+          ? 'JavaScript rendering needed'
+          : p.state === 'cancelled'
+            ? 'Cancelled'
+            : p.state === 'paused'
+              ? 'Paused'
+              : p.status === 'collected'
+                ? 'Public HTML saved'
+                : p.status === 'failed'
+                  ? 'Could not read public pages'
+                  : p.status
+      ]),
+      portals
+    );
+    portals.append(
+      el(
+        'p',
+        'Portals are restricted to their discovered account/path. JavaScript-only or sign-in-only listings are not extracted by this HTML crawler.',
+        'field-note'
+      )
+    );
+  }
   const pages = panel('Saved pages', root);
   table(
     ['URL', 'Source', 'Observed', 'Actions'],
     state.sources.map((s) => [
       s.finalUrl,
-      s.sourceKind,
+      s.sourceKind === 'manual_upload'
+        ? 'Manual HTML'
+        : state.portals?.some(
+              (p) => new URL(p.url).origin === new URL(s.finalUrl).origin
+            )
+          ? 'Booking portal HTML'
+          : 'Website HTML',
       new Date(s.observedAt).toLocaleString(),
       button('Preview', async () => {
         detail = await api(

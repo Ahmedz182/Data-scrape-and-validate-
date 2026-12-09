@@ -1,91 +1,297 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
-import { compileSchema, buildFieldCatalog } from '../../schema-engine/src/index.js';
+import {
+  compileSchema,
+  buildFieldCatalog
+} from '../../schema-engine/src/index.js';
 import { selectRules } from '../../rule-engine/src/index.js';
 import { selectContext } from '../../context-engine/src/index.js';
 import { parseExtractionSnapshot } from './extractions.js';
 import { z } from 'zod';
-export const recipeSchema = z.strictObject({ name: z.string().trim().min(1).max(200), schema: z.record(z.string(), z.unknown()),
-    rules: z.array(z.strictObject({ id: z.string().min(1), fieldPath: z.string().min(1), instruction: z.string().min(1).max(8192), mandatory: z.boolean(), allowInference: z.boolean() })).max(100),
-    context: z.strictObject({ entries: z.array(z.strictObject({ id: z.string().min(1), source: z.string().min(1), text: z.string().min(1).max(50000) })).max(100), maxCharacters: z.number().int().min(0).max(50000) })
+export const recipeSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  schema: z.record(z.string(), z.unknown()),
+  rules: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        fieldPath: z.string().min(1),
+        instruction: z.string().min(1).max(8192),
+        mandatory: z.boolean(),
+        allowInference: z.boolean()
+      })
+    )
+    .max(100),
+  context: z.strictObject({
+    entries: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1),
+          source: z.string().min(1),
+          text: z.string().min(1).max(50000)
+        })
+      )
+      .max(100),
+    maxCharacters: z.number().int().min(0).max(50000)
+  })
 });
 export function workspaceStorage(db: DatabaseSync) {
-    return {
-        listProviders() { return db.prepare('SELECT id,name,website FROM providers ORDER BY name,id').all().map(row => ({ id: String(row.id), name: String(row.name), website: String(row.website) })); },
-        saveRecipe(input: unknown, id: string, expectedHash: string | null) {
-            const recipe = recipeSchema.parse(input);
-            compileSchema(recipe.schema);
-            const fields = buildFieldCatalog(recipe.schema);
-            if (!fields.length || fields.length > 100 || fields.some(field => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) || field.types.some(type => ['object', 'array'].includes(type))))
-                throw new Error('Only flat scalar extraction fields are supported');
-            selectRules(recipe.rules, fields.map(field => field.path));
-            selectContext(recipe.context);
-            const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify(recipe)));
-            db.exec('BEGIN IMMEDIATE');
-            try {
-                const old = db.prepare('SELECT configuration_hash FROM workspace_recipes WHERE id=?').get(id);
-                if ((old?.configuration_hash ?? null) !== expectedHash)
-                    throw new Error('Recipe changed; refresh before saving');
-                db.prepare('INSERT INTO configuration_versions(hash,json) VALUES (?,?) ON CONFLICT(hash) DO NOTHING').run(snapshot.hash, snapshot.json);
-                db.prepare('INSERT INTO workspace_recipes(id,configuration_hash) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET configuration_hash=excluded.configuration_hash').run(id, snapshot.hash);
-                db.exec('COMMIT');
-                return { id, configurationHash: snapshot.hash, ...recipe };
-            }
-            catch (error) {
-                db.exec('ROLLBACK');
-                throw error;
-            }
-        },
-        listRecipes() {
-            return db.prepare('SELECT w.id,w.configuration_hash,c.json FROM workspace_recipes w JOIN configuration_versions c ON c.hash=w.configuration_hash ORDER BY w.id').all()
-                .map(row => ({ id: String(row.id), configurationHash: String(row.configuration_hash), ...recipeSchema.parse(JSON.parse(String(row.json))) }));
-        },
-        listPages(providerId: string) {
-            return db.prepare(`SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,
+  return {
+    registerCollection(rootRunId: string, maxPages: number, maxDepth: number) {
+      db.prepare('INSERT INTO workspace_collections VALUES (?,?,?)').run(
+        rootRunId,
+        maxPages,
+        maxDepth
+      );
+    },
+    getCollection(rootRunId: string) {
+      return db
+        .prepare(
+          'SELECT root_run_id AS id,max_pages AS maxPages,max_depth AS maxDepth FROM workspace_collections WHERE root_run_id=?'
+        )
+        .get(rootRunId);
+    },
+    getWorkspaceRunState(runId: string) {
+      return String(
+        db.prepare('SELECT state FROM workspace_runs WHERE run_id=?').get(runId)
+          ?.state ?? 'missing'
+      );
+    },
+    addPortal(input: {
+      runId: string;
+      rootRunId: string;
+      sourcePageId: string;
+      url: string;
+      vendor: string;
+      scope: unknown;
+    }) {
+      if (
+        !db
+          .prepare(
+            'SELECT 1 FROM crawl_runs root JOIN crawl_runs child ON child.provider_id=root.provider_id JOIN page_observations source ON source.provider_id=root.provider_id WHERE root.id=? AND child.id=? AND source.job_id=?'
+          )
+          .get(input.rootRunId, input.runId, input.sourcePageId)
+      )
+        throw new Error('Cross-provider portal provenance');
+      db.prepare(
+        'INSERT INTO workspace_portals(run_id,root_run_id,source_page_id,url,vendor,scope_json) VALUES (?,?,?,?,?,?)'
+      ).run(
+        input.runId,
+        input.rootRunId,
+        input.sourcePageId,
+        input.url,
+        input.vendor,
+        JSON.stringify(input.scope)
+      );
+    },
+    setPortalStatus(runId: string, status: string) {
+      if (
+        ![
+          'queued',
+          'collecting',
+          'collected',
+          'needs_browser',
+          'failed'
+        ].includes(status)
+      )
+        throw new Error('Invalid portal status');
+      db.prepare('UPDATE workspace_portals SET status=? WHERE run_id=?').run(
+        status,
+        runId
+      );
+    },
+    listPortals(providerId: string) {
+      return db
+        .prepare(
+          `SELECT p.run_id AS id,p.root_run_id AS rootRunId,p.source_page_id AS sourcePageId,p.url,p.vendor,p.scope_json AS scopeJson,p.status,w.state,
+          (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=p.run_id) AS total,(SELECT count(*) FROM crawl_jobs j WHERE j.run_id=p.run_id AND j.state='done') AS done
+          FROM workspace_portals p JOIN crawl_runs r ON r.id=p.run_id JOIN workspace_runs w ON w.run_id=p.run_id WHERE r.provider_id=? ORDER BY p.rowid`
+        )
+        .all(providerId);
+    },
+    listProviders() {
+      return db
+        .prepare('SELECT id,name,website FROM providers ORDER BY name,id')
+        .all()
+        .map((row) => ({
+          id: String(row.id),
+          name: String(row.name),
+          website: String(row.website)
+        }));
+    },
+    saveRecipe(input: unknown, id: string, expectedHash: string | null) {
+      const recipe = recipeSchema.parse(input);
+      compileSchema(recipe.schema);
+      const fields = buildFieldCatalog(recipe.schema);
+      if (
+        !fields.length ||
+        fields.length > 100 ||
+        fields.some(
+          (field) =>
+            !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) ||
+            field.types.some((type) => ['object', 'array'].includes(type))
+        )
+      )
+        throw new Error('Only flat scalar extraction fields are supported');
+      selectRules(
+        recipe.rules,
+        fields.map((field) => field.path)
+      );
+      selectContext(recipe.context);
+      const snapshot = createConfigurationSnapshot(
+        JSON.parse(JSON.stringify(recipe))
+      );
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const old = db
+          .prepare(
+            'SELECT configuration_hash FROM workspace_recipes WHERE id=?'
+          )
+          .get(id);
+        if ((old?.configuration_hash ?? null) !== expectedHash)
+          throw new Error('Recipe changed; refresh before saving');
+        db.prepare(
+          'INSERT INTO configuration_versions(hash,json) VALUES (?,?) ON CONFLICT(hash) DO NOTHING'
+        ).run(snapshot.hash, snapshot.json);
+        db.prepare(
+          'INSERT INTO workspace_recipes(id,configuration_hash) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET configuration_hash=excluded.configuration_hash'
+        ).run(id, snapshot.hash);
+        db.exec('COMMIT');
+        return { id, configurationHash: snapshot.hash, ...recipe };
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    listRecipes() {
+      return db
+        .prepare(
+          'SELECT w.id,w.configuration_hash,c.json FROM workspace_recipes w JOIN configuration_versions c ON c.hash=w.configuration_hash ORDER BY w.id'
+        )
+        .all()
+        .map((row) => ({
+          id: String(row.id),
+          configurationHash: String(row.configuration_hash),
+          ...recipeSchema.parse(JSON.parse(String(row.json)))
+        }));
+    },
+    listPages(providerId: string) {
+      return db
+        .prepare(
+          `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id
-      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT 500`).all(providerId);
-        },
-        markManualSource(pageId: string) { db.prepare('INSERT INTO workspace_manual_sources(page_id) VALUES (?)').run(pageId); },
-        registerWorkspaceRun(id: string) { db.prepare("INSERT INTO workspace_runs(run_id,state) VALUES (?,'paused')").run(id); },
-        setWorkspaceRunState(id: string, state: 'running' | 'paused' | 'cancelled' | 'completed' | 'failed') {
-            if (!['running', 'paused', 'cancelled', 'completed', 'failed'].includes(state))
-                throw new Error('Invalid run state');
-            if (state === 'cancelled')
-                db.prepare("UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE run_id=? AND state IN ('queued','leased')").run(id);
-            db.prepare('UPDATE workspace_runs SET state=? WHERE run_id=?').run(state, id);
-        },
-        recoverWorkspaceRuns() { db.prepare("UPDATE workspace_runs SET state='paused' WHERE state='running'").run(); },
-        listWorkspaceRuns(providerId: string) {
-            return db.prepare(`SELECT r.id,r.configuration_hash AS configurationHash,w.state,
+      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT 500`
+        )
+        .all(providerId);
+    },
+    markManualSource(pageId: string) {
+      db.prepare(
+        'INSERT INTO workspace_manual_sources(page_id) VALUES (?)'
+      ).run(pageId);
+    },
+    registerWorkspaceRun(id: string) {
+      db.prepare(
+        "INSERT INTO workspace_runs(run_id,state) VALUES (?,'paused')"
+      ).run(id);
+    },
+    setWorkspaceRunState(
+      id: string,
+      state: 'running' | 'paused' | 'cancelled' | 'completed' | 'failed'
+    ) {
+      if (
+        !['running', 'paused', 'cancelled', 'completed', 'failed'].includes(
+          state
+        )
+      )
+        throw new Error('Invalid run state');
+      if (state === 'cancelled')
+        db.prepare(
+          "UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE run_id=? AND state IN ('queued','leased')"
+        ).run(id);
+      db.prepare('UPDATE workspace_runs SET state=? WHERE run_id=?').run(
+        state,
+        id
+      );
+    },
+    recoverWorkspaceRuns() {
+      db.prepare(
+        "UPDATE workspace_runs SET state='paused' WHERE state='running'"
+      ).run();
+    },
+    listWorkspaceRuns(providerId: string) {
+      return db
+        .prepare(
+          `SELECT r.id,r.configuration_hash AS configurationHash,w.state,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id) AS total,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='done') AS done,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='failed') AS failed
-      FROM crawl_runs r JOIN workspace_runs w ON w.run_id=r.id WHERE r.provider_id=? ORDER BY r.rowid DESC LIMIT 100`).all(providerId);
-        },
-        listCrawlJobs(runId: string) { return db.prepare('SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT 500').all(runId); },
-        listExtractionJobs(providerId: string) {
-            return db.prepare(`SELECT j.id,j.record_key AS recordKey,j.adapter_id AS adapterId,j.state,j.attempts,j.max_attempts AS maxAttempts,
+      FROM crawl_runs r JOIN workspace_runs w ON w.run_id=r.id WHERE r.provider_id=? ORDER BY r.rowid DESC LIMIT 100`
+        )
+        .all(providerId);
+    },
+    listCrawlJobs(runId: string) {
+      return db
+        .prepare(
+          'SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT 500'
+        )
+        .all(runId);
+    },
+    listExtractionJobs(providerId: string) {
+      return db
+        .prepare(
+          `SELECT j.id,j.record_key AS recordKey,j.adapter_id AS adapterId,j.state,j.attempts,j.max_attempts AS maxAttempts,
       j.configuration_hash AS configurationHash,j.result_revision_hash AS revisionId,j.last_error AS lastError,
-      CASE WHEN c.id IS NULL THEN 0 ELSE 1 END AS cancelled FROM extraction_jobs j LEFT JOIN workspace_cancellations c ON c.id=j.id WHERE j.provider_id=? ORDER BY j.rowid DESC LIMIT 200`).all(providerId);
-        },
-        cancelExtractionJob(providerId: string, id: string) {
-            db.exec('BEGIN IMMEDIATE');
-            try {
-                const result = db.prepare("UPDATE extraction_jobs SET state='failed',lease_token=NULL,lease_until=NULL,last_error='extraction_failed' WHERE provider_id=? AND id=? AND state IN ('queued','leased')").run(providerId, id);
-                if (result.changes)
-                    db.prepare('INSERT INTO workspace_cancellations(id,cancelled_at) VALUES (?,?) ON CONFLICT(id) DO NOTHING').run(id, Date.now());
-                db.exec('COMMIT');
-                return result.changes === 1;
-            }
-            catch (error) {
-                db.exec('ROLLBACK');
-                throw error;
-            }
-        },
-        nextExtractionGeneration(providerId: string, recordKey: string) { return Number(db.prepare("SELECT COALESCE(MAX(json_extract(c.json,'$.generation')),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?").get(providerId, recordKey)?.n); },
-        listDrafts(providerId: string) {
-            return db.prepare(`SELECT r.hash,r.json,r.created_at AS createdAt FROM extraction_revisions r JOIN extraction_entities e ON e.id=r.entity_id WHERE e.provider_id=? ORDER BY r.sequence DESC LIMIT 200`).all(providerId)
-                .map(row => { const document = parseExtractionSnapshot({ hash: String(row.hash), json: String(row.json) }); return { hash: String(row.hash), createdAt: Number(row.createdAt), recordKey: document.recordKey, status: document.document.status, issueCount: document.document.issues.length }; });
-        }
-    };
+      CASE WHEN c.id IS NULL THEN 0 ELSE 1 END AS cancelled FROM extraction_jobs j LEFT JOIN workspace_cancellations c ON c.id=j.id WHERE j.provider_id=? ORDER BY j.rowid DESC LIMIT 200`
+        )
+        .all(providerId);
+    },
+    cancelExtractionJob(providerId: string, id: string) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = db
+          .prepare(
+            "UPDATE extraction_jobs SET state='failed',lease_token=NULL,lease_until=NULL,last_error='extraction_failed' WHERE provider_id=? AND id=? AND state IN ('queued','leased')"
+          )
+          .run(providerId, id);
+        if (result.changes)
+          db.prepare(
+            'INSERT INTO workspace_cancellations(id,cancelled_at) VALUES (?,?) ON CONFLICT(id) DO NOTHING'
+          ).run(id, Date.now());
+        db.exec('COMMIT');
+        return result.changes === 1;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    nextExtractionGeneration(providerId: string, recordKey: string) {
+      return Number(
+        db
+          .prepare(
+            "SELECT COALESCE(MAX(json_extract(c.json,'$.generation')),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?"
+          )
+          .get(providerId, recordKey)?.n
+      );
+    },
+    listDrafts(providerId: string) {
+      return db
+        .prepare(
+          `SELECT r.hash,r.json,r.created_at AS createdAt FROM extraction_revisions r JOIN extraction_entities e ON e.id=r.entity_id WHERE e.provider_id=? ORDER BY r.sequence DESC LIMIT 200`
+        )
+        .all(providerId)
+        .map((row) => {
+          const document = parseExtractionSnapshot({
+            hash: String(row.hash),
+            json: String(row.json)
+          });
+          return {
+            hash: String(row.hash),
+            createdAt: Number(row.createdAt),
+            recordKey: document.recordKey,
+            status: document.document.status,
+            issueCount: document.document.issues.length
+          };
+        });
+    }
+  };
 }

@@ -1,0 +1,129 @@
+import { load } from 'cheerio';
+export interface PortalScope {
+  origin: string;
+  prefix: string;
+  query: Record<string, string>;
+}
+const vendors: [string, string][] = [
+  ['iclasspro.com', 'iClassPro'],
+  ['jackrabbitclass.com', 'Jackrabbit'],
+  ['jackrabbitregister.com', 'Jackrabbit'],
+  ['amilia.com', 'Amilia'],
+  ['hisawyer.com', 'Sawyer'],
+  ['sawyer.com', 'Sawyer'],
+  ['activityhero.com', 'ActivityHero'],
+  ['pike13.com', 'Pike13'],
+  ['mindbodyonline.com', 'Mindbody'],
+  ['active.com', 'ACTIVE']
+];
+const matches = (host: string, domain: string) =>
+  host === domain || host.endsWith('.' + domain);
+export function portalScope(input: string): PortalScope {
+  const url = new URL(input);
+  if (
+    [...url.searchParams.keys()].some((key) =>
+      /token|session|password|secret|authorization|api.?key/i.test(key)
+    )
+  )
+    throw new Error('Authenticated portal links are not public crawl sources');
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    (url.port && url.port !== '443')
+  )
+    throw new Error('Public HTTPS portal required');
+  const parts = url.pathname.split('/').filter(Boolean);
+  // Shared services put their tenant in the path. Never widen a tenant link to the entire service.
+  const tenant =
+    ['portal', 'customer-portal', 'customers', 'org', 'organizations'].includes(
+      parts[0]?.toLowerCase() ?? ''
+    ) && parts[1];
+  const prefix = tenant
+    ? '/' + parts.slice(0, 2).join('/')
+    : url.pathname.replace(/\/$/, '') || '/';
+  const query: Record<string, string> = {};
+  for (const [key, value] of url.searchParams)
+    if (!/^(page|offset|limit|sort|order|utm_.*|gclid|fbclid)$/i.test(key))
+      query[key] = value;
+  return { origin: url.origin, prefix, query };
+}
+export function portalAllows(scope: PortalScope, input: string) {
+  try {
+    const u = new URL(input);
+    return (
+      u.protocol === 'https:' &&
+      !u.username &&
+      !u.password &&
+      u.origin === scope.origin &&
+      !/%(?:2f|5c|2e|25|00)/i.test(u.pathname) &&
+      (u.pathname === scope.prefix ||
+        (scope.prefix !== '/' && u.pathname.startsWith(scope.prefix + '/')) ||
+        (scope.prefix === '/' && u.pathname === '/')) &&
+      Object.entries(scope.query).every(
+        ([key, value]) => u.searchParams.get(key) === value
+      ) &&
+      !/(^|\/)(login|logout|checkout|payment|payments|cart|account|profile|password)(\/|$)/i.test(
+        u.pathname
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+export function discoverPortals(html: string, base: string) {
+  const $ = load(html),
+    found = new Map<
+      string,
+      { url: string; vendor: string; scope: PortalScope }
+    >();
+  $('a[href],iframe[src]').each((_, element) => {
+    try {
+      const node = $(element),
+        value = node.attr('href') ?? node.attr('src');
+      if (!value) return;
+      const url = new URL(value, base);
+      if (url.origin === new URL(base).origin) return;
+      const vendor = vendors.find(([host]) => matches(url.hostname, host))?.[1];
+      const label = [node.text(), node.attr('title'), node.attr('aria-label')]
+        .filter(Boolean)
+        .join(' ');
+      if (
+        !vendor &&
+        !(
+          /\b(book(?:ing)?|register|registration|enroll?|enrolment|enrollment|class schedule|parent portal|customer portal)\b/i.test(
+            label
+          ) &&
+          /book|register|registration|enroll?|portal|schedule/i.test(
+            url.hostname + url.pathname
+          )
+        )
+      )
+        return;
+      if (
+        [
+          'facebook.com',
+          'instagram.com',
+          'youtube.com',
+          'google.com',
+          'twitter.com',
+          'x.com'
+        ].some((host) => matches(url.hostname, host))
+      )
+        return;
+      const scope = portalScope(url.href);
+      url.hash = '';
+      if (!portalAllows(scope, url.href)) return;
+      const key = JSON.stringify(scope);
+      if (!found.has(key))
+        found.set(key, {
+          url: url.href,
+          vendor: vendor ?? 'Linked booking portal',
+          scope
+        });
+    } catch {
+      /* Ignore links that are not public HTTPS booking candidates. */
+    }
+  });
+  return [...found.values()].slice(0, 3);
+}

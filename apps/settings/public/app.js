@@ -14,7 +14,7 @@ const messages = {
   network_unavailable: 'The provider could not be reached. Check network access before retrying.',
   sandbox_blocked: 'A local security restriction blocked the CLI. Its protections were left enabled.'
 };
-const errors = { profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
+const errors = { not_found: 'This action needs the updated local server. Restart the app and reconnect using the private launch file.', request_too_large: 'This request is too large. Use a smaller file.', crawl_busy: 'A crawl is already running for this provider, or the app is busy. Wait or cancel it first.', provider_archived: 'Restore this provider in Catalog before starting a crawl.', website_url_invalid: 'Enter a public HTTPS website URL without embedded credentials.', profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
   live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
   workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
 let state = { profiles: [], discovery: [] };
