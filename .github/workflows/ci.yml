@@ -24,6 +24,8 @@ jobs:
           node-version-file: .nvmrc
       - run: npm install --ignore-scripts
       - run: npx playwright install --with-deps chromium
+      - name: Enable user namespaces on disposable browser test runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npx vitest run packages/crawler/src/playwright.live.test.ts
         env:
           RUN_BROWSER_TESTS: '1'
