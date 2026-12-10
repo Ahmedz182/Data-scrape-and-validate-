@@ -1,3 +1,5 @@
+import type { CollectionBrowserRuntime } from './browser-runtime.js';
+import { createStaticRun } from './collection.js';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { workspaceFixture } from './workspace-fixture.js';
@@ -450,3 +452,168 @@ it('handles provider www redirects while refusing redirects beyond the declared 
     await env.close();
   }
 }, 10000);
+
+const fixtureBrowserPolicy = {
+  timeoutMs: 2000,
+  maxBytes: 100000,
+  expectedSha256: 'a'.repeat(64),
+  runtimeIdentity: 'b'.repeat(64),
+  keepRawOnFailure: true as const
+};
+it('keeps JavaScript collection unavailable until a browser runtime is configured', async () => {
+  const env = await workspaceFixture();
+  try {
+    const response = await env.call('collect', 'POST', {
+      url: 'cedar.example',
+      consent: true,
+      renderJavascript: true
+    });
+    expect(response.status).toBe(400);
+    expect(response.data.error).toBe('renderer_not_configured');
+    expect(env.db.listProviders()).toHaveLength(0);
+    expect(env.crawls()).toBe(0);
+    expect((await env.call('state')).data.browser.configured).toBe(false);
+  } finally {
+    await env.close();
+  }
+});
+it('binds rendering to the crawl policy, preserves raw/rendered snapshots and discovers portals from rendered HTML', async () => {
+  const requests: string[] = [];
+  let renderCalls = 0;
+  const runtime: CollectionBrowserRuntime = {
+    policy: { ...fixtureBrowserPolicy },
+    createRenderer: (transport) => ({
+      render: async (url, options) => {
+        renderCalls++;
+        await transport(new URL('/assets/app.js', url).href, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: options.signal,
+          renderResourceType: 'script'
+        });
+        if (url.includes('iclasspro')) {
+          await expect(
+            Promise.resolve().then(() =>
+              transport('https://app.iclasspro.com/portal/other/classes', {
+                method: 'GET',
+                redirect: 'manual',
+                renderResourceType: 'script'
+              })
+            )
+          ).rejects.toThrow('Outside linked portal tenant');
+          return { url, html: '<h1>Public portal camp listing</h1>' };
+        }
+        return {
+          url,
+          html: '<h1>Camp listings</h1><a href="/camps">Camps</a><a href="https://app.iclasspro.com/portal/cedar/classes">Register</a>'
+        };
+      }
+    })
+  };
+  const env = await workspaceFixture(async (url) => {
+    requests.push(url);
+    if (url.endsWith('/robots.txt'))
+      return new Response('User-agent: *\nAllow: /');
+    if (url.endsWith('.js')) return new Response('/* fixture script */');
+    return new Response(
+      url.endsWith('/camps')
+        ? '<h1>Camp dates and prices</h1>'
+        : '<div id="root"></div><script src="/assets/app.js"></script>'
+    );
+  }, runtime);
+  try {
+    const response = await env.call('collect', 'POST', {
+      url: 'cedar.example',
+      maxPages: 3,
+      consent: true,
+      renderJavascript: true
+    });
+    expect(response.status).toBe(202);
+    const { id, providerId } = response.data;
+    for (
+      let n = 0;
+      n < 300 && env.db.getWorkspaceRunState(id) === 'running';
+      n++
+    )
+      await new Promise((r) => setTimeout(r, 20));
+    expect(env.db.getWorkspaceRunState(id)).toBe('completed');
+    expect(renderCalls).toBe(2);
+    const state = (await env.call('state?providerId=' + providerId)).data;
+    expect(state.sources).toHaveLength(3);
+    expect(state.portals[0].status).toBe('collected');
+    expect(state.runs[0].needsBrowser).toBe(0);
+    expect(state.browser.configured).toBe(true);
+    const policy = JSON.parse(String(env.db.getRun(id)!.json));
+    expect(policy.browser.runtimeIdentity).toBe(runtime.policy.runtimeIdentity);
+    expect(policy.leaseMs).toBeGreaterThan(
+      policy.http.timeoutMs + policy.browser.timeoutMs
+    );
+    const page = env.db.latestPage(providerId, 'https://cedar.example/');
+    expect(page?.raw_hash).not.toBe(page?.rendered_hash);
+    expect(page?.hash).toBe(page?.rendered_hash);
+    expect(requests.some((url) => url.includes('/other/'))).toBe(false);
+    expect(env.calls()).toBe(0);
+    // Runtime changes cannot silently alter a paused run's immutable browser policy.
+    const paused = createStaticRun(env.db, {
+      providerId,
+      url: 'https://cedar.example/',
+      maxPages: 1,
+      maxDepth: 0,
+      browser: { ...runtime.policy }
+    });
+    env.db.registerCollection(paused, 1, 0);
+    runtime.policy.runtimeIdentity = 'c'.repeat(64);
+    const start = await env.call('run/control', 'POST', {
+      providerId,
+      id: paused,
+      action: 'start',
+      consent: true
+    });
+    expect(start.status).toBe(400);
+    expect(start.data.error).toBe('renderer_changed');
+    expect(env.db.getWorkspaceRunState(paused)).toBe('paused');
+  } finally {
+    await env.close();
+  }
+}, 15000);
+it('retains raw HTML and its rendering-needed classification when the isolated browser cannot launch', async () => {
+  const runtime: CollectionBrowserRuntime = {
+    policy: { ...fixtureBrowserPolicy },
+    createRenderer: () => ({
+      render: async () => {
+        throw new Error('fixture runtime unavailable');
+      }
+    })
+  };
+  const env = await workspaceFixture(
+    async (url) =>
+      url.endsWith('/robots.txt')
+        ? new Response('User-agent: *\nAllow: /')
+        : new Response('<div id="root"></div><script src="/app.js"></script>'),
+    runtime
+  );
+  try {
+    const response = await env.call('collect', 'POST', {
+      url: 'cedar.example',
+      consent: true,
+      renderJavascript: true
+    });
+    const { id, providerId } = response.data;
+    for (
+      let n = 0;
+      n < 100 && env.db.getWorkspaceRunState(id) === 'running';
+      n++
+    )
+      await new Promise((r) => setTimeout(r, 10));
+    const state = (await env.call('state?providerId=' + providerId)).data;
+    expect(state.sources).toHaveLength(1);
+    expect(state.sources[0].classification).toBe('dynamic_candidate');
+    expect(state.runs[0].needsBrowser).toBe(1);
+    const page = env.db.latestPage(providerId, 'https://cedar.example/');
+    expect(page?.rendered_hash).toBeNull();
+    expect(page?.hash).toBe(page?.raw_hash);
+    expect(env.calls()).toBe(0);
+  } finally {
+    await env.close();
+  }
+});

@@ -347,6 +347,24 @@ function sources(root) {
   );
   url.placeholder = 'https://provider.com';
   url.autocomplete = 'url';
+  const renderer = check(
+    c,
+    'Render JavaScript pages in the isolated browser',
+    'renderJavascript',
+    !!state.browser?.configured && (sourceDraft.renderJavascript ?? true)
+  );
+  renderer.addEventListener('change', () => {
+    sourceDraft.renderJavascript = renderer.checked;
+  });
+  renderer.disabled = !state.browser?.configured;
+  if (!state.browser?.configured)
+    c.append(
+      el(
+        'p',
+        'JavaScript rendering is not provisioned. HTML collection remains available.',
+        'field-note'
+      )
+    );
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
@@ -379,7 +397,12 @@ function sources(root) {
   );
   for (const input of [url, max, depth])
     input.addEventListener('input', () => {
-      sourceDraft = { url: url.value, pages: max.value, depth: depth.value };
+      sourceDraft = {
+        ...sourceDraft,
+        url: url.value,
+        pages: max.value,
+        depth: depth.value
+      };
     });
   submit(c, 'Start crawl', async (v, form) => {
     const button = form.querySelector('button[type=submit]');
@@ -390,7 +413,8 @@ function sources(root) {
         url: v.url,
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
-        consent: true
+        consent: true,
+        renderJavascript: form.elements.renderJavascript.checked
       });
       providerId = result.providerId;
       await refresh();
@@ -424,7 +448,9 @@ function sources(root) {
           (needsBrowser === 1
             ? ' saved page needs JavaScript rendering.'
             : ' saved pages need JavaScript rendering.') +
-          ' HTML collection does not include listings loaded only by scripts. Browser rendering is currently unavailable.',
+          (state.browser?.configured
+            ? ' Some pages still require rendering. Check Docker is running, or retry with rendering enabled.'
+            : ' HTML collection does not include listings loaded only by scripts. Provision the isolated renderer to collect those pages.'),
         'catalog-notice'
       )
     );

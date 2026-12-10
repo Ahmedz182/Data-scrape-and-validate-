@@ -127,3 +127,40 @@ export function discoverPortals(html: string, base: string) {
   });
   return [...found.values()].slice(0, 3);
 }
+
+// Shared scripts/styles can live above the tenant path, but other tenants' pages and APIs remain blocked.
+export function portalAllowsResource(
+  scope: PortalScope,
+  input: string,
+  type?: string
+) {
+  try {
+    const url = new URL(input);
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.origin !== scope.origin ||
+      /%(?:2f|5c|2e|25|00)/i.test(url.pathname)
+    )
+      return false;
+    if (!(
+      (type === 'script' && /\.m?js$/i.test(url.pathname)) ||
+      (type === 'stylesheet' && /\.css$/i.test(url.pathname))
+    ))
+      return false;
+    if (
+      !/^(?:\/(?:assets|static|js|css|_next|_nuxt|_hercules)\/|\/[^/]+\.(?:m?js|css)$)/i.test(
+        url.pathname
+      )
+    )
+      return false;
+    return [...url.searchParams].every(
+      ([key, value]) =>
+        /^(v|version|hash|t|cache|build)$/i.test(key) ||
+        scope.query[key] === value
+    );
+  } catch {
+    return false;
+  }
+}

@@ -238,6 +238,13 @@ it.skipIf(!enabled)(
         })
         .waitFor();
       expect(await page.locator('.manual-source-form').count()).toBe(0);
+      expect(
+        await page
+          .getByRole('checkbox', {
+            name: 'Render JavaScript pages in the isolated browser'
+          })
+          .isEnabled()
+      ).toBe(false);
       await page
         .getByLabel('Provider website URL', { exact: true })
         .fill('cedar.example');

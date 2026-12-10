@@ -1,3 +1,5 @@
+import { matchesBrowserPolicy } from './browser-runtime.js';
+import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { randomUUID } from 'node:crypto';
@@ -39,6 +41,7 @@ export function createWorkspaceService(options: {
   dependencies?:
     Omit<VerificationDependencies, 'environment' | 'signal'> | undefined;
   crawlTransport?: GuardedTransport | undefined;
+  browserRuntime?: CollectionBrowserRuntime | undefined;
   domainBaseline?: unknown;
   referenceHierarchy?: unknown;
 }) {
@@ -103,6 +106,11 @@ export function createWorkspaceService(options: {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          browser: {
+            configured: !!options.browserRuntime,
+            mode: 'isolated_container',
+            code: options.browserRuntime ? 'configured' : 'not_provisioned'
+          },
           providers: db.listProviders(),
           records,
           recipes: db.listRecipes(),
@@ -281,10 +289,13 @@ export function createWorkspaceService(options: {
             url: z.string().trim().min(1).max(2048),
             maxPages: z.number().int().min(1).max(100).default(20),
             maxDepth: z.number().int().min(0).max(5).default(2),
+            renderJavascript: z.boolean().default(false),
             consent: z.literal(true)
           })
           .parse(body);
         snapshots();
+        if (input.renderJavascript && !options.browserRuntime)
+          throw new Error('renderer_not_configured');
         if (crawls.size >= 2) throw new Error('crawl_busy');
         const url = new URL(
           input.url.includes('://') ? input.url : 'https://' + input.url
@@ -339,7 +350,10 @@ export function createWorkspaceService(options: {
           url: url.href,
           maxPages: input.maxPages,
           maxDepth: input.maxDepth,
-          websiteAliases: true
+          websiteAliases: true,
+          browser: input.renderJavascript
+            ? options.browserRuntime?.policy
+            : undefined
         });
         db.registerCollection(rootRunId, input.maxPages, input.maxDepth);
         await service.handle(
@@ -463,6 +477,11 @@ export function createWorkspaceService(options: {
         );
         if (!configuration) throw new Error('Run policy missing');
         const policy = JSON.parse(configuration.json);
+        if (
+          policy.browser &&
+          !matchesBrowserPolicy(policy.browser, options.browserRuntime)
+        )
+          throw new Error('renderer_changed');
         const controller = new AbortController();
         const operation: Task = {
           controller,
@@ -480,7 +499,10 @@ export function createWorkspaceService(options: {
                 rootRunId: input.id,
                 providerId: input.providerId,
                 signal: controller.signal,
-                transport: options.crawlTransport
+                transport: options.crawlTransport,
+                browserRuntime: policy.browser
+                  ? options.browserRuntime
+                  : undefined
               });
               return;
             }

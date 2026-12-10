@@ -40,3 +40,37 @@ it('preserves tenant query parameters and never widens a portal to another accou
     portalAllows(scope, 'https://app.jackrabbitclass.com/other.asp?id=1234')
   ).toBe(false);
 });
+
+it('permits only public shared script/style paths beyond the linked portal tenant', async () => {
+  const { portalAllowsResource } = await import('./portals.js');
+  const scope = portalScope('https://app.iclasspro.com/portal/cedar/classes');
+  expect(
+    portalAllowsResource(
+      scope,
+      'https://app.iclasspro.com/assets/app.js',
+      'script'
+    )
+  ).toBe(true);
+  expect(
+    portalAllowsResource(
+      scope,
+      'https://app.iclasspro.com/static/app.css?v=2',
+      'stylesheet'
+    )
+  ).toBe(true);
+  for (const url of [
+    'https://app.iclasspro.com/portal/other/classes',
+    'https://app.iclasspro.com/portal/other/classes.js',
+    'https://app.iclasspro.com/api/other/data.js',
+    'https://app.iclasspro.com/assets/app.js?tenant=other',
+    'https://other.example/assets/app.js'
+  ])
+    expect(portalAllowsResource(scope, url, 'script')).toBe(false);
+  expect(
+    portalAllowsResource(
+      scope,
+      'https://app.iclasspro.com/assets/app.js',
+      'fetch'
+    )
+  ).toBe(false);
+});

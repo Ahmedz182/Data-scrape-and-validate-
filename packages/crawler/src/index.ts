@@ -41,3 +41,6 @@ export type { BrowserRenderer } from './browser.js';
 export { createPlaywrightRenderer } from './playwright.js';
 
 export { createManagedWorker } from './managed-worker.js';
+
+export { createContainerRenderer, containerRuntimeSchema, runtimeIdentity } from './container-renderer.js';
+export type { ContainerRuntime } from './container-renderer.js';

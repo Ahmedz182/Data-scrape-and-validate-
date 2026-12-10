@@ -116,3 +116,10 @@ Migration 15 stores derived source-page classifications separately from immutabl
 On 2026-12-10, a live local provider check exposed a www-to-canonical robots redirect. After this fix, its homepage was saved successfully. The saved response was a sparse JavaScript shell with zero crawlable links; no booking portals, structured offerings or sessions were discovered from that response. The original failed run was preserved. The site-specific report stays under ignored `data/settings/verification-2026-12-10.json`; no local provider records or credentials are published with these source changes. Browser rendering still requires the existing isolated Linux execution support.
 
 Validation: Node 24.21.0 typecheck passed; the full suite with Settings browser tests enabled passed **159 tests**, with **3 separate opt-in tests skipped**. Checks cover robots redirect scope, rule enforcement after redirects, loops/hop limits/downgrades, migration preservation, provider scoping, and the JavaScript notice. The six UI browser tests retain Chromium sandboxing. No model inference or authenticated portal scraping was performed.
+
+
+## JavaScript renderer implementation (2026-12-11)
+
+A networkless Linux-container renderer, provisioning command and app control are now implemented. Live Docker validation was explicitly deferred; no container image was pulled or runtime enabled during this milestone. Until `npm run renderer:setup` succeeds, HTML collection remains available and the JavaScript option is disabled. See [Isolated renderer setup and acceptance](ISOLATED_RENDERER.md) for the deferred checks, execution boundary, policy binding and limitations. Mock-runtime tests can demonstrate rendered-page/portal discovery and evidence handling, but cannot establish real isolation readiness or claim that the saved provider's listings were collected.
+
+Renderer implementation validation: **169 automated tests passed, 5 live checks skipped**, including deferred Docker acceptance. Typecheck and application/provisioner builds passed. No runtime configuration was installed; the JavaScript control remains disabled until successful provisioning.
