@@ -207,7 +207,7 @@ it.skipIf(!enabled)(
         ? new Response('User-agent: *\nAllow: /')
         : new Response(
             url === 'https://cedar.example/'
-              ? '<h1>Cedar Camp</h1><a href="https://app.iclasspro.com/portal/cedar/classes">Register</a>'
+              ? '<div id="root"></div><script src="/app.js"></script><a href="https://app.iclasspro.com/portal/cedar/classes">Register</a>'
               : '<h1>Public class schedule</h1>',
             { headers: { 'content-type': 'text/html' } }
           )
@@ -253,6 +253,9 @@ it.skipIf(!enabled)(
       await page
         .getByRole('cell', { name: 'Public HTML saved', exact: true })
         .waitFor({ timeout: 15000 });
+      await page
+        .getByText(/^1 saved page needs JavaScript rendering\./)
+        .waitFor();
       expect(env.db.listProviders()).toHaveLength(1);
       expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
       expect(await page.locator('.manual-source-form').isVisible()).toBe(false);

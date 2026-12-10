@@ -413,6 +413,21 @@ function sources(root) {
     return;
   }
   const crawl = panel('Crawl progress', root);
+  const needsBrowser = state.sources.filter(
+    (s) => s.classification === 'dynamic_candidate'
+  ).length;
+  if (needsBrowser)
+    crawl.append(
+      el(
+        'p',
+        needsBrowser +
+          (needsBrowser === 1
+            ? ' saved page needs JavaScript rendering.'
+            : ' saved pages need JavaScript rendering.') +
+          ' HTML collection does not include listings loaded only by scripts. Browser rendering is currently unavailable.',
+        'catalog-notice'
+      )
+    );
   if (state.runs.some((r) => r.state === 'failed'))
     crawl.append(
       el(
@@ -447,7 +462,11 @@ function sources(root) {
   table(
     ['State', 'Pages saved / total', 'Failed', 'Actions'],
     state.runs.map((r) => [
-      r.state,
+      r.needsBrowser
+        ? r.state === 'completed'
+          ? 'HTML saved · JavaScript rendering needed'
+          : r.state + ' · JavaScript rendering needed'
+        : r.state,
       r.done + ' / ' + r.total,
       r.failed,
       actions(
@@ -522,7 +541,7 @@ function sources(root) {
   }
   const pages = panel('Saved pages', root);
   table(
-    ['URL', 'Source', 'Observed', 'Actions'],
+    ['URL', 'Source', 'Content', 'Observed', 'Actions'],
     state.sources.map((s) => [
       s.finalUrl,
       s.sourceKind === 'manual_upload'
@@ -532,6 +551,13 @@ function sources(root) {
             )
           ? 'Booking portal HTML'
           : 'Website HTML',
+      s.classification === 'dynamic_candidate'
+        ? 'JavaScript rendering needed'
+        : s.classification === 'blocked'
+          ? 'Access challenge'
+          : s.classification === 'static'
+            ? 'HTML available'
+            : 'Not assessed',
       new Date(s.observedAt).toLocaleString(),
       button('Preview', async () => {
         detail = await api(

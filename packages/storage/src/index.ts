@@ -15,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 14) throw new Error('Unsupported database version');
+    if (version > 15) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -194,6 +194,10 @@ export function openStorage(path: string) {
       db.exec(`CREATE TABLE workspace_collections(root_run_id TEXT PRIMARY KEY REFERENCES crawl_runs(id),max_pages INTEGER NOT NULL,max_depth INTEGER NOT NULL) STRICT;
       CREATE TABLE workspace_portals(run_id TEXT PRIMARY KEY REFERENCES crawl_runs(id),root_run_id TEXT NOT NULL REFERENCES workspace_collections(root_run_id),source_page_id TEXT NOT NULL REFERENCES page_observations(job_id),url TEXT NOT NULL,vendor TEXT NOT NULL,scope_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',UNIQUE(root_run_id,scope_json)) STRICT;
       PRAGMA user_version=14;`);
+    }
+    if (version < 15) {
+      db.exec(`CREATE TABLE workspace_page_classifications(page_id TEXT PRIMARY KEY REFERENCES page_observations(job_id),kind TEXT NOT NULL CHECK(kind IN ('static','dynamic_candidate','blocked'))) STRICT;
+      PRAGMA user_version=15;`);
     }
     db.exec('COMMIT');
   } catch (error) {

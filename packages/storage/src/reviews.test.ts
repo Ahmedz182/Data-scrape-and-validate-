@@ -181,7 +181,7 @@ it('upgrades a populated v7 database and retains draft history for review', asyn
     let revisionId;
     try { seed(db); revisionId = (await saveDraft(db)).revisionId; } finally { db.close(); }
     const previous = new DatabaseSync(path);
-    try { previous.exec('DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; DROP TABLE extraction_reviews; PRAGMA user_version=7;'); } finally { previous.close(); }
+    try { previous.exec('DROP TABLE workspace_page_classifications; DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; DROP TABLE extraction_reviews; PRAGMA user_version=7;'); } finally { previous.close(); }
     const upgraded = openStorage(path);
     try {
       expect(upgraded.listExtractionRevisions('p', 'camp')).toHaveLength(1);

@@ -178,11 +178,26 @@ export function workspaceStorage(db: DatabaseSync) {
     listPages(providerId: string) {
       return db
         .prepare(
-          `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,
-      CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id
+          `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,c.kind AS classification,
+      CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
       WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT 500`
         )
         .all(providerId);
+    },
+    recordPageClassification(
+      providerId: string,
+      pageId: string,
+      kind: 'static' | 'dynamic_candidate' | 'blocked'
+    ) {
+      if (!['static', 'dynamic_candidate', 'blocked'].includes(kind))
+        throw new Error('Invalid page classification');
+      const result = db
+        .prepare(
+          `INSERT INTO workspace_page_classifications(page_id,kind) SELECT job_id,? FROM page_observations WHERE job_id=? AND provider_id=? ON CONFLICT(page_id) DO UPDATE SET kind=excluded.kind`
+        )
+        .run(kind, pageId, providerId);
+      if (result.changes !== 1)
+        throw new Error('Missing or cross-provider source page');
     },
     markManualSource(pageId: string) {
       db.prepare(
@@ -224,7 +239,8 @@ export function workspaceStorage(db: DatabaseSync) {
           `SELECT r.id,r.configuration_hash AS configurationHash,w.state,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id) AS total,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='done') AS done,
-      (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='failed') AS failed
+      (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='failed') AS failed,
+      (SELECT count(*) FROM crawl_jobs j JOIN workspace_page_classifications c ON c.page_id=j.id WHERE j.run_id=r.id AND c.kind='dynamic_candidate') AS needsBrowser
       FROM crawl_runs r JOIN workspace_runs w ON w.run_id=r.id WHERE r.provider_id=? ORDER BY r.rowid DESC LIMIT 100`
         )
         .all(providerId);

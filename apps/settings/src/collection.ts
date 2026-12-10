@@ -91,13 +91,20 @@ export async function collectWebsite(options: {
   const count = () =>
     groupIds().reduce((n, id) => n + db.listCrawlJobs(id).length, 0);
   const raw = options.transport ?? guardedTransport;
+  const websiteOrigins: string[] = JSON.parse(
+    String(db.getRun(rootRunId)!.json)
+  ).http.allowedOrigins;
   const managed = createManagedTransport(
     (url, init) =>
       raw(url, {
         ...init,
         signal: AbortSignal.any([signal, ...(init.signal ? [init.signal] : [])])
       }),
-    1000
+    1000,
+    {
+      allowedRedirectOrigins: (origin) =>
+        websiteOrigins.includes(origin) ? websiteOrigins : [origin]
+    }
   );
   const running = () =>
     !signal.aborted && db.getWorkspaceRunState(rootRunId) === 'running';
@@ -182,7 +189,9 @@ export async function collectWebsite(options: {
       if (result.state === 'idle') break;
       if (result.state === 'done' && running()) {
         const html = (await snapshots.read(result.hash)).toString('utf8');
-        if (portal && classifyPage(html).kind === 'dynamic_candidate')
+        const classification = classifyPage(html).kind;
+        db.recordPageClassification(providerId, result.id, classification);
+        if (portal && classification === 'dynamic_candidate')
           db.setPortalStatus(current, 'needs_browser');
         if (!portal)
           for (const candidate of discoverPortals(

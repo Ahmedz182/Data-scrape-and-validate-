@@ -118,6 +118,7 @@ it('runs the authenticated source → extraction → review → catalog/export w
     expect(env.calls()).toBe(1);
     const state = (await env.call('state?providerId=' + providerId)).data;
     expect(state.sources[0].sourceKind).toBe('manual_upload');
+    expect(state.sources[0].classification).toBe('static');
     expect(state.drafts[0].document).toBeUndefined();
     expect(state.drafts[0].status).toBe('validated');
     const draft = (
@@ -321,6 +322,13 @@ it('collects from a URL alone and follows linked portal tenants within a shared 
     expect(state.portals).toHaveLength(1);
     expect(state.portals[0].vendor).toBe('iClassPro');
     expect(state.portals[0].status).toBe('needs_browser');
+    expect(
+      state.sources.some(
+        (s: { classification: string }) =>
+          s.classification === 'dynamic_candidate'
+      )
+    ).toBe(true);
+    expect(state.runs[0].needsBrowser).toBe(1);
     expect(state.portals[0].sourcePageId).toBeTruthy();
     expect(visited).toContain('https://app.iclasspro.com/robots.txt');
     expect(visited).toContain('https://app.iclasspro.com/portal/cedar/camps');
@@ -386,10 +394,59 @@ it('cancels portal work with its parent crawl and prevents late publication', as
   }
 });
 
-it('handles provider www redirects while refusing redirects beyond the declared website scope',async()=>{
- const visited:string[]=[];
- const env=await workspaceFixture(async url=>{visited.push(url);if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');if(url==='https://cedar.example/')return new Response(null,{status:301,headers:{location:'https://www.cedar.example/'}});if(url==='https://www.cedar.example/')return new Response('<h1>Cedar</h1>');return new Response(null,{status:302,headers:{location:'https://127.0.0.1/private'}});});
- try{const first=(await env.call('collect','POST',{url:'cedar.example',maxPages:1,consent:true})).data;for(let n=0;n<100&&env.db.getWorkspaceRunState(first.id)==='running';n++)await new Promise(r=>setTimeout(r,20));expect(env.db.getWorkspaceRunState(first.id)).toBe('completed');expect(env.db.listPages(first.providerId)[0]?.finalUrl).toBe('https://www.cedar.example/');
- const second=(await env.call('collect','POST',{url:'https://www.cedar.example/redirect',maxPages:1,consent:true})).data;expect(second.providerId).toBe(first.providerId);for(let n=0;n<200&&env.db.getWorkspaceRunState(second.id)==='running';n++)await new Promise(r=>setTimeout(r,20));expect(env.db.getWorkspaceRunState(second.id)).toBe('failed');expect(visited.some(url=>url.includes('127.0.0.1'))).toBe(false);
- }finally{await env.close();}
-},10000);
+it('handles provider www redirects while refusing redirects beyond the declared website scope', async () => {
+  const visited: string[] = [];
+  const env = await workspaceFixture(async (url) => {
+    visited.push(url);
+    if (url.endsWith('/robots.txt'))
+      return new Response('User-agent: *\nAllow: /');
+    if (url === 'https://cedar.example/')
+      return new Response(null, {
+        status: 301,
+        headers: { location: 'https://www.cedar.example/' }
+      });
+    if (url === 'https://www.cedar.example/')
+      return new Response('<h1>Cedar</h1>');
+    return new Response(null, {
+      status: 302,
+      headers: { location: 'https://127.0.0.1/private' }
+    });
+  });
+  try {
+    const first = (
+      await env.call('collect', 'POST', {
+        url: 'cedar.example',
+        maxPages: 1,
+        consent: true
+      })
+    ).data;
+    for (
+      let n = 0;
+      n < 100 && env.db.getWorkspaceRunState(first.id) === 'running';
+      n++
+    )
+      await new Promise((r) => setTimeout(r, 20));
+    expect(env.db.getWorkspaceRunState(first.id)).toBe('completed');
+    expect(env.db.listPages(first.providerId)[0]?.finalUrl).toBe(
+      'https://www.cedar.example/'
+    );
+    const second = (
+      await env.call('collect', 'POST', {
+        url: 'https://www.cedar.example/redirect',
+        maxPages: 1,
+        consent: true
+      })
+    ).data;
+    expect(second.providerId).toBe(first.providerId);
+    for (
+      let n = 0;
+      n < 200 && env.db.getWorkspaceRunState(second.id) === 'running';
+      n++
+    )
+      await new Promise((r) => setTimeout(r, 20));
+    expect(env.db.getWorkspaceRunState(second.id)).toBe('failed');
+    expect(visited.some((url) => url.includes('127.0.0.1'))).toBe(false);
+  } finally {
+    await env.close();
+  }
+}, 10000);

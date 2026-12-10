@@ -131,6 +131,9 @@ export function createWorkspaceService(options: {
                     done:
                       Number(row.done) +
                       children.reduce((n, c) => n + Number(c.done), 0),
+                    needsBrowser:
+                      Number(row.needsBrowser) +
+                      children.reduce((n, c) => n + Number(c.needsBrowser), 0),
                     failed:
                       Number(row.failed) +
                       children.reduce((n, c) => n + Number(c.failed), 0),
@@ -143,14 +146,11 @@ export function createWorkspaceService(options: {
             : [],
           sources: providerId ? db.listPages(providerId) : [],
           extractionJobs: providerId
-            ? db
-                .listExtractionJobs(providerId)
-                .map((row) => ({
-                  ...row,
-                  active: extractions.has(String(row.id)),
-                  operationStatus:
-                    extractions.get(String(row.id))?.status ?? null
-                }))
+            ? db.listExtractionJobs(providerId).map((row) => ({
+                ...row,
+                active: extractions.has(String(row.id)),
+                operationStatus: extractions.get(String(row.id))?.status ?? null
+              }))
             : [],
           drafts: providerId ? db.listDrafts(providerId) : []
         });
@@ -242,6 +242,11 @@ export function createWorkspaceService(options: {
           )
             throw new Error('Source lease expired');
           db.markManualSource(pageId);
+          db.recordPageClassification(
+            input.providerId,
+            pageId,
+            classifyPage(input.html).kind
+          );
         } catch (error) {
           db.finishJob(pageId, String(job.lease_token), Date.now(), false);
           throw error;
@@ -254,6 +259,11 @@ export function createWorkspaceService(options: {
         const page = db.getPageObservation(providerId, pageId);
         if (!page) throw new Error('Unknown source');
         const bytes = await snapshots().read(page.snapshotHash, 5000000);
+        db.recordPageClassification(
+          providerId,
+          pageId,
+          classifyPage(bytes.toString('utf8')).kind
+        );
         const parsed = parseHtml(bytes.toString('utf8'), page.sourceUrl, [
           new URL(page.sourceUrl).origin
         ]);
@@ -484,7 +494,8 @@ export function createWorkspaceService(options: {
                     ...(init.signal ? [init.signal] : [])
                   ])
                 }),
-              policy.intervalMs
+              policy.intervalMs,
+              { allowedRedirectOrigins: policy.http.allowedOrigins }
             );
             const scoped = {
               ...db,

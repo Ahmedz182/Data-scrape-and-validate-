@@ -142,7 +142,7 @@ it('upgrades a populated v6 database without losing crawler history', async () =
     const previous = new DatabaseSync(path);
     try {
       // Remove later additions, restoring the pre-extraction schema.
-      previous.exec('DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP TABLE extraction_jobs; DROP TABLE extraction_reviews; DROP TABLE extraction_revision_sources; DROP TABLE extraction_revisions; DROP TABLE extraction_entities; DROP INDEX page_observation_source; PRAGMA user_version=6;');
+      previous.exec('DROP TABLE workspace_page_classifications; DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP TABLE extraction_jobs; DROP TABLE extraction_reviews; DROP TABLE extraction_revision_sources; DROP TABLE extraction_revisions; DROP TABLE extraction_entities; DROP INDEX page_observation_source; PRAGMA user_version=6;');
     } finally { previous.close(); }
     const upgraded = openStorage(path);
     try {
@@ -151,6 +151,6 @@ it('upgrades a populated v6 database without losing crawler history', async () =
       expect(upgraded.saveExtractionRevision(result.snapshot).inserted).toBe(true);
     } finally { upgraded.close(); }
     const inspect = new DatabaseSync(path);
-    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(14); } finally { inspect.close(); }
+    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(15); } finally { inspect.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
