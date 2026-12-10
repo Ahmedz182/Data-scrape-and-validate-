@@ -123,3 +123,12 @@ Validation: Node 24.21.0 typecheck passed; the full suite with Settings browser 
 A networkless Linux-container renderer, provisioning command and app control are now implemented. Live Docker validation was explicitly deferred; no container image was pulled or runtime enabled during this milestone. Until `npm run renderer:setup` succeeds, HTML collection remains available and the JavaScript option is disabled. See [Isolated renderer setup and acceptance](ISOLATED_RENDERER.md) for the deferred checks, execution boundary, policy binding and limitations. Mock-runtime tests can demonstrate rendered-page/portal discovery and evidence handling, but cannot establish real isolation readiness or claim that the saved provider's listings were collected.
 
 Renderer implementation validation: **169 automated tests passed, 5 live checks skipped**, including deferred Docker acceptance. Typecheck and application/provisioner builds passed. No runtime configuration was installed; the JavaScript control remains disabled until successful provisioning.
+
+
+## Inspect inherited values
+
+Open a catalog record and choose **Effective values**. Compare **Stored here** with **Effective value**, then follow the supplying record link to inspect its stored details or history. The lookup order and supplying version are shown. A null or missing field inherits; explicit zero, false or empty values remain overrides. JSON objects and lists are selected as whole values, without merging nested fields. Sessions look through their offering and their own venue, even when that venue differs from the offering's primary location.
+
+This screen is read-only. It uses the supported provisional policy documented in [the domain baseline](CURRENT_DOMAIN_MODEL.md#effective-catalog-values). Existing record details and exported hierarchy retain raw stored values. No live website, model, Docker renderer or remote publishing operation is needed to inspect inheritance.
+
+Verification on 2026-12-11: Node 24.21.0 typecheck and build passed; the full suite with Settings Chromium browser tests enabled passed **182 tests**, with **5 opt-in tests skipped**. Coverage includes provider-scoped inheritance, a session venue differing from the offering venue, explicit empty/null/false/zero values, unchanged records/history/exports, current parent versions, desktop navigation and mobile overflow. Docker acceptance and live AI/provider verification remain deferred.

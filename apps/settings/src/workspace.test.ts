@@ -894,3 +894,131 @@ it('freezes nested mappings through approval, preview, export and idempotent app
     await env.close();
   }
 });
+
+it('serves authenticated provider-scoped effective values without changing catalog records or exports', async () => {
+  const env = await workspaceFixture();
+  try {
+    const provider = env.db.saveCatalogRecord({
+      kind: 'provider',
+      fields: {
+        name: 'Provider',
+        website_url: 'https://example.com',
+        contact: { email: 'contact@example.com' }
+      },
+      expectedVersion: null
+    });
+    const primary = env.db.saveCatalogRecord({
+      kind: 'location',
+      providerId: provider.id,
+      fields: { name: 'Primary', contact_override: { phone: 'primary' } },
+      expectedVersion: null
+    });
+    const venue = env.db.saveCatalogRecord({
+      kind: 'location',
+      providerId: provider.id,
+      fields: {
+        name: 'Session venue',
+        accessibility: { adaAccessible: false }
+      },
+      expectedVersion: null
+    });
+    const offering = env.db.saveCatalogRecord({
+      kind: 'offering',
+      providerId: provider.id,
+      locationId: primary.id,
+      fields: {
+        name: 'Offering',
+        activity: 'classes',
+        duration_minutes: 0,
+        pricing: { baseCost: 25 }
+      },
+      expectedVersion: null
+    });
+    const session = env.db.saveCatalogRecord({
+      kind: 'session',
+      providerId: provider.id,
+      locationId: venue.id,
+      offeringId: offering.id,
+      fields: { name: 'Session', pricing: null, tag_names: [] },
+      expectedVersion: null
+    });
+    const url =
+      'catalog/effective?providerId=' + provider.id + '&id=' + session.id;
+    expect(
+      (await fetch(env.address.origin + '/api/workspace/' + url)).status
+    ).toBe(401);
+    const before = env.db.listCatalogRecords();
+    const exported = (
+      await env.call('export?providerId=' + provider.id + '&kind=catalog')
+    ).data.json;
+    const result = await env.call(url);
+    expect(result.status).toBe(200);
+    expect(
+      result.data.fields.find((f: { path: string }) => f.path === 'pricing')
+    ).toMatchObject({
+      stored: { present: true, value: null },
+      effective: { present: true, value: { baseCost: 25 } },
+      source: { recordId: offering.id, version: 1 }
+    });
+    expect(
+      result.data.fields.find((f: { path: string }) => f.path === 'contact')
+        .source.recordId
+    ).toBe(provider.id);
+    expect(
+      result.data.fields.find(
+        (f: { path: string }) => f.path === 'accessibility'
+      ).source.recordId
+    ).toBe(venue.id);
+    expect(
+      result.data.fields.find((f: { path: string }) => f.path === 'tag_names')
+    ).toMatchObject({
+      effective: { present: true, value: [] },
+      inherited: false
+    });
+    expect(env.db.listCatalogRecords()).toEqual(before);
+    expect(
+      (await env.call('export?providerId=' + provider.id + '&kind=catalog'))
+        .data.json
+    ).toBe(exported);
+    expect(env.db.catalogHistory(session.id)).toHaveLength(1);
+    const other = env.db.saveCatalogRecord({
+      kind: 'provider',
+      fields: { name: 'Other', website_url: 'https://other.example' },
+      expectedVersion: null
+    });
+    expect(
+      (
+        await env.call(
+          'catalog/effective?providerId=' + other.id + '&id=' + session.id
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await env.call(
+          'catalog/effective?providerId=' + provider.id + '&id=invalid'
+        )
+      ).status
+    ).toBe(400);
+    env.db.saveCatalogRecord({
+      id: offering.id,
+      kind: 'offering',
+      providerId: provider.id,
+      locationId: primary.id,
+      fields: { ...offering.fields, pricing: { baseCost: 40 } },
+      expectedVersion: 1
+    });
+    const updated = await env.call(url);
+    expect(
+      updated.data.fields.find((f: { path: string }) => f.path === 'pricing')
+    ).toMatchObject({
+      effective: { value: { baseCost: 40 } },
+      source: { version: 2 }
+    });
+    expect(
+      env.db.listCatalogRecords().find((r) => r.id === session.id)?.version
+    ).toBe(1);
+  } finally {
+    await env.close();
+  }
+});

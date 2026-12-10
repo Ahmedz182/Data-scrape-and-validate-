@@ -29,3 +29,4 @@ export interface RunSnapshot {
 }
 
 export * from './catalog-mapping.js';
+export * from './catalog-effective.js';

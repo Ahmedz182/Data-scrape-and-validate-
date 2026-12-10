@@ -1,4 +1,5 @@
 import {
+  resolveCatalogValues,
   projectCatalogFields,
   catalogMappingTargets,
   type CatalogKind
@@ -107,6 +108,13 @@ export function createWorkspaceService(options: {
     > {
       if (!path.startsWith('/api/workspace/')) return undefined;
       const respond = (data: unknown, status = 200) => ({ status, data });
+      if (method === 'GET' && path === '/api/workspace/catalog/effective') {
+        const providerId = z.uuid().parse(search.get('providerId'));
+        const recordId = z.uuid().parse(search.get('id'));
+        return respond(
+          resolveCatalogValues(db.listCatalogRecords(providerId), recordId)
+        );
+      }
       if (method === 'GET' && path === '/api/workspace/state') {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);

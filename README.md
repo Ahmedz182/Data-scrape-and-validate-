@@ -62,7 +62,7 @@ erDiagram
     LOCATION }o--o{ SESSION : satellite_venues
 ```
 
-This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes can map evidence-checked scalar fields into selected nested leaves of an existing record. Full domain conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
+This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes can map evidence-checked scalar fields into selected nested leaves of an existing record. A read-only Effective values tab shows supported inherited values and their supplying records without modifying stored fields or exports. Full domain conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
 
 ## Technology stack
 
