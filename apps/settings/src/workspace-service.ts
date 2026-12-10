@@ -17,6 +17,7 @@ import {
 } from '../../../packages/providers/src/index.js';
 import type { VerificationDependencies } from '../../../packages/providers/src/verification.js';
 import {
+  prepareExtractionPlan,
   scheduleExtraction,
   processNextExtraction
 } from '../../../packages/orchestration/src/index.js';
@@ -594,6 +595,170 @@ export function createWorkspaceService(options: {
           }
         })();
         return respond({ state: 'running' }, 202);
+      }
+      if (
+        method === 'POST' &&
+        path === '/api/workspace/extractions/batch/preview'
+      ) {
+        const rowSchema = z.strictObject({
+          recordKey: z.uuid(),
+          recipeId: id,
+          profileId: id,
+          pageIds: z.array(id).min(1).max(20),
+          recipeHash: hash,
+          profileHash: hash,
+          recordVersion: z.number().int().min(1)
+        });
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            rows: z.array(rowSchema).min(1).max(25)
+          })
+          .parse(body);
+        if (
+          new Set(input.rows.map((row) => row.recordKey)).size !==
+          input.rows.length
+        )
+          throw new Error('Choose each catalog record once per batch');
+        const records = db.listCatalogRecords(input.providerId),
+          recipes = db.listRecipes(),
+          profiles = db.listProviderProfiles();
+        const entries = input.rows.map((row) => {
+          const record = records.find((r) => r.id === row.recordKey);
+          const recipe = recipes.find((r) => r.id === row.recipeId);
+          const profile = profiles.find((p) => p.profile.id === row.profileId);
+          if (!record)
+            throw new Error('Unknown or cross-provider catalog record');
+          if (record.effectiveDiscarded || record.version !== row.recordVersion)
+            throw new Error(
+              'Catalog record changed or is archived; refresh and rebuild this batch row'
+            );
+          if (!recipe || recipe.configurationHash !== row.recipeHash)
+            throw new Error(
+              'Recipe changed; refresh and rebuild this batch row'
+            );
+          if (
+            !profile?.profile.enabled ||
+            profile.configurationHash !== row.profileHash
+          )
+            throw new Error(
+              'AI connection changed; refresh and rebuild this batch row'
+            );
+          if (
+            recipe.catalogMapping &&
+            recipe.catalogMapping.targetKind !== record.kind
+          )
+            throw new Error(
+              'Choose a matching catalog record for this mapped recipe'
+            );
+          const plan = prepareExtractionPlan(db, {
+            providerId: input.providerId,
+            pageVersionIds: row.pageIds,
+            schema: recipe.schema,
+            rules: recipe.rules,
+            context: recipe.context,
+            ...(recipe.catalogMapping
+              ? { catalogMapping: recipe.catalogMapping }
+              : {}),
+            timeoutMs: profile.profile.timeoutMs,
+            generation: db.nextExtractionGeneration(input.providerId, record.id)
+          });
+          return {
+            id: randomUUID(),
+            providerId: input.providerId,
+            recordKey: record.id,
+            adapterId: profile.adapterId,
+            maxAttempts: Math.min(3, profile.profile.maxCalls),
+            configuration: createConfigurationSnapshot(
+              JSON.parse(JSON.stringify(plan))
+            ),
+            recordVersion: record.version,
+            profileId: profile.profile.id,
+            profileHash: profile.configurationHash,
+            summary: {
+              recordName: String(record.fields.name),
+              recordKind: record.kind,
+              recipeName: recipe.name,
+              recipeHash: recipe.configurationHash,
+              profileId: profile.profile.id,
+              model: profile.profile.model,
+              sourceUrls: plan.sources.map((s) => s.sourceUrl),
+              mappedFields: plan.catalogMapping?.fields ?? []
+            }
+          };
+        });
+        const snapshot = createConfigurationSnapshot(
+          JSON.parse(
+            JSON.stringify({
+              formatVersion: 1,
+              kind: 'workspace_extraction_batch',
+              providerId: input.providerId,
+              entries
+            })
+          )
+        );
+        db.saveConfiguration(snapshot);
+        return respond(
+          {
+            previewHash: snapshot.hash,
+            rows: entries.map((e) => e.summary),
+            count: entries.length
+          },
+          201
+        );
+      }
+      if (method === 'POST' && path === '/api/workspace/extractions/batch') {
+        const input = z
+          .strictObject({ providerId: z.uuid(), previewHash: hash })
+          .parse(body);
+        const snapshot = db.getConfiguration(input.previewHash);
+        if (
+          !snapshot ||
+          createConfigurationSnapshot(JSON.parse(snapshot.json)).hash !==
+            input.previewHash
+        )
+          throw new Error('Missing or invalid batch preview');
+        const batch = JSON.parse(snapshot.json);
+        if (
+          batch.kind !== 'workspace_extraction_batch' ||
+          batch.formatVersion !== 1 ||
+          batch.providerId !== input.providerId ||
+          !Array.isArray(batch.entries) ||
+          !batch.entries.length ||
+          batch.entries.length > 25
+        )
+          throw new Error('Invalid or cross-provider batch preview');
+        const records = db.listCatalogRecords(input.providerId),
+          profiles = db.listProviderProfiles();
+        for (const entry of batch.entries) {
+          if (entry.providerId !== input.providerId)
+            throw new Error('Cross-provider batch entry');
+          // A retry returns the same job IDs even after those jobs have run or been cancelled.
+          if (db.getExtractionJob(input.providerId, entry.id)) continue;
+          const record = records.find((r) => r.id === entry.recordKey),
+            profile = profiles.find((p) => p.profile.id === entry.profileId);
+          if (
+            !record ||
+            record.effectiveDiscarded ||
+            record.version !== entry.recordVersion
+          )
+            throw new Error(
+              'Catalog record changed; refresh and preview the batch again'
+            );
+          if (
+            !profile?.profile.enabled ||
+            profile.configurationHash !== entry.profileHash ||
+            profile.adapterId !== entry.adapterId
+          )
+            throw new Error(
+              'AI connection changed; refresh and preview the batch again'
+            );
+        }
+        const jobs = db.enqueueExtractionBatch(batch.entries);
+        return respond(
+          { previewHash: input.previewHash, jobs, count: jobs.length },
+          201
+        );
       }
       if (method === 'POST' && path === '/api/workspace/extractions') {
         const input = z

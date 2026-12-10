@@ -12,6 +12,7 @@ const routes = {
   connections: 'AI connections'
 };
 let sourceDraft = {};
+const extractionBatches = new Map();
 let state,
   profiles = [],
   providerId = '',
@@ -885,6 +886,218 @@ function jobs(root) {
     await refresh();
     notify('Extraction queued. No AI call has run yet.');
   });
+  const batch = extractionBatches.get(providerId) ?? {
+    rows: [],
+    preview: null,
+    busy: false
+  };
+  extractionBatches.set(providerId, batch);
+  const batchPanel = panel('Batch planner', root);
+  batchPanel.classList.add('batch-planner');
+  function selectedRow() {
+    const connection = profiles.find(
+      (p) => p.profile.id === f.elements.profileId.value && p.profile.enabled
+    );
+    const recipe = state.recipes.find(
+      (r) => r.id === f.elements.recipeId.value
+    );
+    const record = state.records.find(
+      (r) => r.id === f.elements.recordKey.value
+    );
+    const sources = state.sources.filter(
+      (s) => f.elements['source-' + s.id]?.checked
+    );
+    if (
+      !connection ||
+      !recipe ||
+      !record ||
+      !sources.length ||
+      sources.length > 20
+    )
+      throw new Error(
+        'Choose a connection, recipe, record, and 1–20 source pages.'
+      );
+    if (record.effectiveDiscarded)
+      throw new Error(
+        'Restore archived records before adding them to a batch.'
+      );
+    if (
+      recipe.catalogMapping &&
+      recipe.catalogMapping.targetKind !== record.kind
+    )
+      throw new Error('Choose a record matching the recipe mapping.');
+    return {
+      recordKey: record.id,
+      recipeId: recipe.id,
+      profileId: connection.profile.id,
+      pageIds: sources.map((s) => s.id),
+      recipeHash: recipe.configurationHash,
+      profileHash: connection.configurationHash,
+      recordVersion: record.version,
+      label: {
+        recordName: record.fields.name,
+        recipeName: recipe.name,
+        profileName: connection.profile.id,
+        urls: sources.map((s) => s.finalUrl)
+      }
+    };
+  }
+  f.append(
+    button('Add selection to batch', () => {
+      if (batch.busy)
+        throw new Error('Wait for the current batch request to finish.');
+      if (batch.rows.length >= 25)
+        throw new Error('A batch can contain up to 25 records.');
+      const row = selectedRow();
+      if (batch.rows.some((r) => r.recordKey === row.recordKey))
+        throw new Error(
+          'This record is already in the batch. Remove its row to change its selection.'
+        );
+      batch.rows.push(row);
+      batch.preview = null;
+      renderBatch();
+      notify('Added to batch. No jobs or AI calls have started.');
+    })
+  );
+  function renderBatch() {
+    batchPanel.replaceChildren(el('h2', 'Batch planner'));
+    batchPanel.append(
+      el(
+        'p',
+        'Add one selection per existing record using the form above. Each row keeps its own recipe, connection and source pages. Use pages specific to each record. Draft rows stay in this browser tab until queued or cleared.'
+      )
+    );
+    batchPanel.append(
+      el('p', 'Swipe sideways to see all table columns.', 'batch-scroll-hint')
+    );
+    if (!batch.rows.length) {
+      batchPanel.append(el('p', 'No records added yet.'));
+      return;
+    }
+    table(
+      ['Catalog record', 'Recipe', 'AI connection', 'Source pages', 'Actions'],
+      batch.rows.map((row, i) => [
+        row.label.recordName,
+        row.label.recipeName,
+        row.label.profileName,
+        row.label.urls.join(', '),
+        button(
+          'Remove ' + row.label.recordName,
+          () => {
+            if (batch.busy) return;
+            batch.rows.splice(i, 1);
+            batch.preview = null;
+            renderBatch();
+          },
+          'text-button'
+        )
+      ]),
+      batchPanel
+    );
+    batchPanel.append(
+      button(
+        'Clear batch',
+        () => {
+          if (batch.busy) return;
+          batch.rows = [];
+          batch.preview = null;
+          renderBatch();
+        },
+        'text-button'
+      )
+    );
+    batchPanel.append(
+      button('Preview batch', async () => {
+        if (batch.busy) return;
+        batch.busy = true;
+        batch.preview = null;
+        renderBatch();
+        try {
+          batch.preview = await api('extractions/batch/preview', 'POST', {
+            providerId,
+            rows: batch.rows.map(({ label, ...row }) => row)
+          });
+        } finally {
+          batch.busy = false;
+          renderBatch();
+        }
+      })
+    );
+    if (batch.preview) {
+      batchPanel.append(
+        el(
+          'h3',
+          'Ready to queue ' +
+            batch.preview.count +
+            (batch.preview.count === 1 ? ' job' : ' jobs')
+        )
+      );
+      batchPanel.append(
+        el(
+          'p',
+          'This preview freezes the listed recipes and page snapshots. Queueing saves jobs only. Start each job separately to use your AI account. Catalog changes and approvals remain separate.'
+        )
+      );
+      table(
+        [
+          'Record',
+          'Recipe',
+          'Connection / model',
+          'Source pages',
+          'Catalog destinations'
+        ],
+        batch.preview.rows.map((row) => [
+          row.recordKind + ' · ' + row.recordName,
+          row.recipeName,
+          row.profileId + ' / ' + row.model,
+          row.sourceUrls.join(', '),
+          row.mappedFields.length
+            ? row.mappedFields
+                .map((f) => f.sourceField + ' → ' + f.targetPath)
+                .join(', ')
+            : 'Flat fields (legacy recipe)'
+        ]),
+        batchPanel
+      );
+      batchPanel.append(
+        button(
+          'Queue previewed batch',
+          async () => {
+            if (batch.busy) return;
+            batch.busy = true;
+            renderBatch();
+            try {
+              const result = await api('extractions/batch', 'POST', {
+                providerId,
+                previewHash: batch.preview.previewHash
+              });
+              batch.rows = [];
+              batch.preview = null;
+              await refresh();
+              notify(result.count + ' jobs queued. No AI calls have run.');
+            } finally {
+              batch.busy = false;
+              renderBatch();
+            }
+          },
+          'primary'
+        )
+      );
+    }
+    for (const [i, wrap] of [
+      ...batchPanel.querySelectorAll('.table-wrap')
+    ].entries()) {
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute(
+        'aria-label',
+        i === 0 ? 'Batch selections' : 'Frozen batch preview'
+      );
+    }
+    for (const control of batchPanel.querySelectorAll('button'))
+      control.disabled = batch.busy;
+  }
+  renderBatch();
   const list = panel('Jobs', root);
   table(
     ['Record', 'State', 'Attempts', 'Last result', 'Actions'],

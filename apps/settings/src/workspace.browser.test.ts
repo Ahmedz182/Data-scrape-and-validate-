@@ -117,7 +117,45 @@ it.skipIf(!enabled)(
         .locator('[name="recordKey"]')
         .selectOption({ label: 'location · Venue' });
       await f.locator('fieldset input[type="checkbox"]').check();
-      await f.getByRole('button', { name: 'Queue extraction' }).click();
+      await f
+        .getByRole('button', { name: 'Add selection to batch', exact: true })
+        .click();
+      expect(env.calls()).toBe(0);
+      expect(env.db.listExtractionJobs(env.db.listProviders()[0]!.id)).toEqual(
+        []
+      );
+      await page
+        .getByRole('button', { name: 'Remove Venue', exact: true })
+        .click();
+      await f
+        .getByRole('button', { name: 'Add selection to batch', exact: true })
+        .click();
+      await page
+        .getByRole('button', { name: 'Preview batch', exact: true })
+        .click();
+      await page
+        .getByRole('heading', { name: 'Ready to queue 1 job', exact: true })
+        .waitFor();
+      expect(env.calls()).toBe(0);
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      ).toBe(true);
+      expect(
+        await page
+          .getByRole('region', { name: 'Frozen batch preview', exact: true })
+          .evaluate((node) => node.scrollWidth > node.clientWidth)
+      ).toBe(true);
+      await page.screenshot({
+        path: 'data/settings/qa-batch-preview-mobile.png',
+        fullPage: true
+      });
+      await page.setViewportSize({ width: 1440, height: 1050 });
+      await page
+        .getByRole('button', { name: 'Queue previewed batch', exact: true })
+        .click();
       await page.getByRole('cell', { name: 'queued', exact: true }).waitFor();
       expect(env.calls()).toBe(0);
       await page.getByRole('button', { name: 'Start', exact: true }).click();
