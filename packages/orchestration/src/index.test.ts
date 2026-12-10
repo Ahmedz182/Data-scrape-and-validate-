@@ -261,3 +261,24 @@ it('migrates a populated v8 database and protects job identity from mutation', a
     await rm(env.directory, { recursive: true, force: true });
   }
 });
+
+it('rejects mapping substitution at publication and exports the frozen nested price patch', async () => {
+ const env = await setup();
+ try {
+  const catalogMapping = {version:1 as const,targetKind:'offering' as const,fields:[{sourceField:'price',targetPath:'pricing.baseCost'}]};
+  scheduleExtraction(env.db,{...request,catalogMapping});
+  const job=env.db.claimExtractionJob('fixture',10,1000)!;
+  const sources=[{sourceUrl:url,pageVersionId:'page',text:'Camp costs 40 dollars.'}];
+  for(const substituted of [undefined,{...catalogMapping,fields:[{sourceField:'price',targetPath:'pricing.registrationDeposit'}]}]) {
+   const result=await extractRecord({providerId:'p',recordKey:'camp',schema,rules:[],sources,...(substituted?{catalogMapping:substituted}:{})},fixture);
+   expect(()=>env.db.publishExtractionJob(job.id,job.leaseToken!,11,result.snapshot)).toThrow('job plan');
+  }
+  const result=await extractRecord({providerId:'p',recordKey:'camp',schema,rules:[],sources,catalogMapping},fixture);
+  expect(env.db.publishExtractionJob(job.id,job.leaseToken!,11,result.snapshot)).toBe(true);
+  env.db.reviewExtractionRevision({id:'review',providerId:'p',revisionId:result.revisionId,decision:'approve',reviewer:'Fixture',reason:'Checked',expectedApprovedRevision:null});
+  const exported=JSON.parse(env.db.exportApprovedRecords('p').json).records[0];
+  expect(exported.catalogPatch).toEqual({pricing:{baseCost:40}});
+  expect(exported.data).toEqual({price:40});
+  expect(exported.facts[0].evidence[0].snippet).toBe('40 dollars');
+ } finally {await env.cleanup();}
+});

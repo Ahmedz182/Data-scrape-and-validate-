@@ -82,6 +82,7 @@ export function extractionJobStorage(db: DatabaseSync) {
         const plan = loadPlan(job.configurationHash);
         const draft = parseExtractionSnapshot(snapshot);
         if (draft.providerId !== job.providerId || draft.recordKey !== job.recordKey ||
+            !equal(draft.document.catalogMapping ?? null, plan.catalogMapping ?? null) ||
             !equal(draft.document.schema, plan.schema) || !equal(draft.document.rules, plan.rules) ||
             !equal(draft.document.context ?? null, plan.context ? selectContext(plan.context) : null) ||
             draft.document.facts.some((fact: Record<string, unknown>) => fact.extractionMethod !== job.adapterId) ||

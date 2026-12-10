@@ -20,8 +20,17 @@ Povio sessions are sent inside offerings. On update, omitting `sessions` preserv
 
 ## Current implementation gaps
 
-The repository currently provides generic flat scalar extraction drafts, internal hashed tracking IDs, sparse provider/location/offering storage and approved JSON snapshots. These are not the full Gaggle tables or a Povio import mapper. Nested/array mapping, Session storage and parent-scoped matching, domain UUID IDs, Gaggle inheritance/override resolution, complete taxonomy validation, history/soft-delete/hold fields and a guarded Povio connector still need implementation. Existing APIs must not be described as Povio-ready exports.
+The local catalog implements UUID Provider → Location → Offering → Session records, provider-scoped relationships, versioned history, archive and hold controls. Extraction still uses evidence-checked flat scalar facts. Recipes can map selected scalar values to supported nested catalog leaves, with immutable job/draft mappings, current-versus-proposed previews and explicit application of the latest approved revision to an existing matching record. Approval alone does not edit the catalog or release holds. Approved exports include the original facts and optional `catalogMapping` and partial `catalogPatch` values; they are not Povio payloads.
+
+Array extraction, automatic multi-record creation, full Gaggle inheritance/override resolution and taxonomy validation, and a guarded Povio connector remain pending. Source identity/provenance, editorial fields, `msa`, relationships and system metadata cannot be mapping destinations. Current validation remains a provisional subset of the supplied domain model.
 
 The supplied documents reference `crawl_database_json_schema.md`, the full OpenAPI YAML and the actual live Povio specification, none of which was attached. Exact per-field mandatory investigation rules and live enum/schema conformance therefore remain provisional. Use the supplied field constraints and this baseline until those sources are available; do not fabricate missing rules or API addresses.
 
 The active Settings UI/provider-verification work continues alongside this adopted model baseline. It does not migrate or delete existing draft data.
+
+
+## Recipe mappings
+
+In **Extraction recipes**, choose a catalog record type and a destination for each field you want to apply. For example, use a number `base_price` for `pricing.baseCost` (dollars), integers `minimum_age_months`/`maximum_age_months` for `age_range.minMonths`/`maxMonths`, or text `overview` for `description.overview` on offerings. Unmapped fields within a mapped recipe remain in the evidence and approved export only. Select at least one destination for a mapped recipe. Existing recipes without mappings retain their flat application behavior.
+
+Queue the recipe for an existing record of the matching type. On **Review & exports**, inspect source quotes and the mapping preview, record your decision, then separately apply the approved fields. A changed catalog version requires refreshing the preview. Reapplying unchanged values does not create another catalog version. Mapping does not infer unit conversions: instructions and source facts must supply dollars and months explicitly. Arrays and unknown destinations are rejected; sibling values are preserved. Invalid enums, negative prices, reversed age/date bounds and incompatible existing structures block projection or approval. Null, false, empty strings and absent values stay distinct.

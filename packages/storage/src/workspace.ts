@@ -1,3 +1,4 @@
+import { catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import {
@@ -9,6 +10,7 @@ import { selectContext } from '../../context-engine/src/index.js';
 import { parseExtractionSnapshot } from './extractions.js';
 import { z } from 'zod';
 export const recipeSchema = z.strictObject({
+  catalogMapping: catalogMappingSchema.optional(),
   name: z.string().trim().min(1).max(200),
   schema: z.record(z.string(), z.unknown()),
   rules: z
@@ -129,10 +131,12 @@ export function workspaceStorage(db: DatabaseSync) {
         fields.some(
           (field) =>
             !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) ||
+            ['__proto__', 'prototype', 'constructor'].includes(field.path) ||
             field.types.some((type) => ['object', 'array'].includes(type))
         )
       )
         throw new Error('Only flat scalar extraction fields are supported');
+      if (recipe.catalogMapping) parseCatalogMapping(recipe.catalogMapping, fields);
       selectRules(
         recipe.rules,
         fields.map((field) => field.path)

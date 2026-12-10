@@ -931,7 +931,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         basics,
         'Description',
         'description',
-        e.fields.description ?? '',
+        kind === 'offering' &&
+          e.fields.description &&
+          typeof e.fields.description === 'object'
+          ? (e.fields.description.overview ?? '')
+          : (e.fields.description ?? ''),
         'textarea'
       );
     if (kind === 'session') {
@@ -1071,6 +1075,18 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           v.description === '' && e.fields.description === null
             ? null
             : v.description;
+      if (kind === 'offering' && Object.hasOwn(fields, 'description')) {
+        const old = e.fields.description;
+        const previous =
+          old && typeof old === 'object' ? (old.overview ?? '') : (old ?? '');
+        fields.description =
+          v.description === previous
+            ? old
+            : {
+                ...(old && typeof old === 'object' ? old : {}),
+                overview: v.description
+              };
+      }
       if (kind === 'session') {
         fields.is_perpetual =
           v.perpetual === '' ? null : v.perpetual === 'true';

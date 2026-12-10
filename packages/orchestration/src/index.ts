@@ -1,3 +1,4 @@
+import { type CatalogMapping } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import { parseHtml } from '../../crawler/src/html.js';
@@ -17,6 +18,7 @@ export function scheduleExtraction(queue: Queue, input: {
   id: string; providerId: string; recordKey?: string; adapterId: string;
   schema: unknown; rules: readonly ExtractionRule[]; pageVersionIds: readonly string[];
   timeoutMs?: number; maxHtmlBytes?: number; maxAttempts?: number; generation?: number; now?: number;
+  catalogMapping?: CatalogMapping;
   context?: ContextPolicy;
   identity?: EntityIdentity;
 }) {
@@ -30,6 +32,7 @@ export function scheduleExtraction(queue: Queue, input: {
   const plan = parseExtractionPlan(JSON.stringify({
     formatVersion: 1, generation: input.generation ?? 1, schema: input.schema, rules: input.rules, sources,
     timeoutMs: input.timeoutMs ?? 30_000, maxHtmlBytes: input.maxHtmlBytes ?? 1_000_000,
+    ...(input.catalogMapping ? { catalogMapping: input.catalogMapping } : {}),
     ...(input.context ? { context: input.context } : {})
   }));
   const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify(plan)));
@@ -79,6 +82,7 @@ export async function processNextExtraction(queue: Queue, snapshots: { read(hash
     const signal = AbortSignal.any([AbortSignal.timeout(Math.min(remainingLeaseMs, plan.timeoutMs)), ...(options.signal ? [options.signal] : [])]);
     code = 'extraction_failed';
     const result = await extractRecord({ providerId: job.providerId, recordKey: job.recordKey, schema: plan.schema,
+      ...(plan.catalogMapping ? { catalogMapping: plan.catalogMapping } : {}),
       rules: plan.rules, sources, timeoutMs: plan.timeoutMs, signal, ...(plan.context ? { context: plan.context } : {}) }, adapter);
     code = 'publication_failed';
     const published = queue.publishExtractionJob(job.id, token, now(), result.snapshot);

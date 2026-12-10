@@ -617,3 +617,280 @@ it('retains raw HTML and its rendering-needed classification when the isolated b
     await env.close();
   }
 });
+
+it('freezes nested mappings through approval, preview, export and idempotent application', async () => {
+  const env = await workspaceFixture();
+  try {
+    expect(
+      (await fetch(env.address.origin + '/api/workspace/state')).status
+    ).toBe(401);
+    const p = (
+      await env.call('catalog', 'POST', {
+        kind: 'provider',
+        fields: { name: 'Cedar programs', website_url: 'https://example.com' },
+        expectedVersion: null
+      })
+    ).data;
+    const venue = env.db.saveCatalogRecord({
+      kind: 'location',
+      providerId: p.id,
+      fields: { name: 'Venue' },
+      expectedVersion: null
+    });
+    const l = (
+      await env.call('catalog', 'POST', {
+        kind: 'offering',
+        providerId: p.id,
+        locationId: venue.id,
+        fields: {
+          name: 'Original offering',
+          activity: 'camps',
+          description: { overview: 'Old', retained: 'Keep' },
+          pricing: { baseCost: 100, fees: [] },
+          editorial: { ourTake: 'Operator' }
+        },
+        expectedVersion: null
+      })
+    ).data;
+    const providerId = p.id;
+    expect(
+      (
+        await env.call('sources', 'POST', {
+          providerId,
+          url: 'https://elsewhere.example/page',
+          html: '<h1>Cedar Camp</h1>'
+        })
+      ).status
+    ).toBe(400);
+    const source = await env.call('sources', 'POST', {
+      providerId,
+      url: 'https://example.com/camp',
+      html: '<h1>Cedar Camp</h1><script>untrusted()</script>'
+    });
+    expect(source.status).toBe(201);
+    const preview = await env.call(
+      'source?providerId=' + providerId + '&id=' + source.data.id
+    );
+    expect(preview.data.text).toContain('Cedar Camp');
+    expect(preview.data.text).not.toContain('untrusted()');
+    const recipe = (
+      await env.call('recipes', 'PUT', {
+        expectedHash: null,
+        recipe: {
+          name: 'Name',
+          catalogMapping: {
+            version: 1,
+            targetKind: 'offering',
+            fields: [
+              { sourceField: 'name', targetPath: 'description.overview' }
+            ]
+          },
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+            additionalProperties: false
+          },
+          rules: [
+            {
+              id: 'name',
+              fieldPath: 'name',
+              instruction: 'Use a source quote.',
+              mandatory: true,
+              allowInference: false
+            }
+          ],
+          context: { entries: [], maxCharacters: 0 }
+        }
+      })
+    ).data;
+    env.db.saveProviderProfile(
+      {
+        id: 'fixture',
+        kind: 'api',
+        provider: 'openai',
+        model: 'fixture-model',
+        enabled: true,
+        credentialEnv: 'TEST_KEY'
+      },
+      null
+    );
+    const job = await env.call('extractions', 'POST', {
+      providerId,
+      profileId: 'fixture',
+      recipeId: recipe.id,
+      pageIds: [source.data.id],
+      recordKey: l.id
+    });
+    expect(job.status).toBe(201);
+    expect(
+      (
+        await env.call('extractions', 'POST', {
+          providerId,
+          profileId: 'fixture',
+          recipeId: recipe.id,
+          pageIds: [source.data.id],
+          recordKey: venue.id
+        })
+      ).status
+    ).toBe(400);
+    // Editing the recipe after queueing cannot change the queued projection.
+    expect(
+      (
+        await env.call('recipes', 'PUT', {
+          id: recipe.id,
+          expectedHash: recipe.configurationHash,
+          recipe: {
+            name: recipe.name,
+            schema: recipe.schema,
+            rules: recipe.rules,
+            context: recipe.context,
+            catalogMapping: {
+              version: 1,
+              targetKind: 'offering',
+              fields: [{ sourceField: 'name', targetPath: 'theme_name' }]
+            }
+          }
+        })
+      ).status
+    ).toBe(200);
+    expect(env.calls()).toBe(0);
+    const control = {
+      providerId,
+      id: job.data.id,
+      profileId: 'fixture',
+      action: 'start'
+    };
+    expect((await env.call('extraction/control', 'POST', control)).status).toBe(
+      400
+    );
+    expect(env.calls()).toBe(0);
+    expect(
+      (
+        await env.call('extraction/control', 'POST', {
+          ...control,
+          consent: true
+        })
+      ).status
+    ).toBe(202);
+    let revisionId = '';
+    for (let n = 0; n < 100; n++) {
+      const stored = env.db.getExtractionJob(providerId, job.data.id);
+      if (stored?.resultRevisionId) {
+        revisionId = stored.resultRevisionId;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(revisionId).toMatch(/^[a-f0-9]{64}$/);
+    expect(env.calls()).toBe(1);
+    const state = (await env.call('state?providerId=' + providerId)).data;
+    expect(state.sources[0].sourceKind).toBe('manual_upload');
+    expect(state.sources[0].classification).toBe('static');
+    expect(state.drafts[0].document).toBeUndefined();
+    expect(state.drafts[0].status).toBe('validated');
+    const draft = (
+      await env.call('draft?providerId=' + providerId + '&id=' + revisionId)
+    ).data;
+    expect(draft.document.data).toEqual({ name: 'Cedar Camp' });
+    expect(draft.document.catalogMapping.fields[0].targetPath).toBe(
+      'description.overview'
+    );
+    expect(draft.catalogPreview.changes[0]).toMatchObject({
+      targetPath: 'description.overview',
+      before: { present: true, value: 'Old' },
+      after: { present: true, value: 'Cedar Camp' }
+    });
+    expect(
+      JSON.parse(
+        (await env.call('export?providerId=' + providerId + '&kind=approved'))
+          .data.json
+      ).records
+    ).toHaveLength(0);
+    expect(
+      (
+        await env.call('catalog/apply', 'POST', {
+          providerId,
+          recordId: l.id,
+          revisionId,
+          expectedVersion: 1
+        })
+      ).status
+    ).toBe(400);
+    const decision = {
+      providerId,
+      revisionId,
+      decision: 'approve',
+      reviewer: 'Fixture reviewer',
+      reason: 'Verified quote',
+      expectedApprovedRevision: null,
+      allowInferred: false
+    };
+    expect((await env.call('reviews', 'POST', decision)).status).toBe(200);
+    expect((await env.call('reviews', 'POST', decision)).status).toBe(409);
+    const applied = await env.call('catalog/apply', 'POST', {
+      providerId,
+      recordId: l.id,
+      revisionId,
+      expectedVersion: 1
+    });
+    expect(applied.status).toBe(200);
+    expect(applied.data.fields.name).toBe('Original offering');
+    expect(applied.data.fields.description.overview).toBe('Cedar Camp');
+    expect(applied.data.fields.description.retained).toBe('Keep');
+    expect(applied.data.fields.pricing).toEqual({ baseCost: 100, fees: [] });
+    expect(applied.data.fields.editorial).toEqual({ ourTake: 'Operator' });
+    expect(
+      (
+        await env.call('catalog/apply', 'POST', {
+          providerId,
+          recordId: l.id,
+          revisionId,
+          expectedVersion: 1
+        })
+      ).status
+    ).toBe(409);
+    const noop = await env.call('catalog/apply', 'POST', {
+      providerId,
+      recordId: l.id,
+      revisionId,
+      expectedVersion: applied.data.version
+    });
+    expect(noop.data.unchanged).toBe(true);
+    expect(noop.data.version).toBe(applied.data.version);
+    expect(applied.data.onHold).toBe(true);
+    expect(applied.data.locationId).toBe(venue.id);
+    expect(
+      (
+        await env.call('catalog/apply', 'POST', {
+          providerId,
+          recordId: venue.id,
+          revisionId,
+          expectedVersion: 1
+        })
+      ).status
+    ).toBe(400);
+    const approvedExport = JSON.parse(
+      (await env.call('export?providerId=' + providerId + '&kind=approved'))
+        .data.json
+    );
+    expect(approvedExport.records[0].catalogPatch).toEqual({
+      description: { overview: 'Cedar Camp' }
+    });
+    expect(
+      JSON.parse(
+        (await env.call('export?providerId=' + providerId + '&kind=approved'))
+          .data.json
+      ).records
+    ).toHaveLength(1);
+    const exported = JSON.parse(
+      (await env.call('export?providerId=' + providerId + '&kind=catalog')).data
+        .json
+    );
+    expect(
+      exported.provider.locations[0].offerings[0].description.overview
+    ).toBe('Cedar Camp');
+  } finally {
+    await env.close();
+  }
+});

@@ -1,3 +1,4 @@
+import { parseCatalogMapping, type CatalogMapping } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { CandidateFact } from '../../contracts/src/index.js';
@@ -20,6 +21,7 @@ const sourceSchema = z.strictObject({
 export type ExtractionSource = z.infer<typeof sourceSchema>;
 
 export interface ExtractionInput {
+  catalogMapping?: CatalogMapping;
   providerId: string;
   recordKey: string;
   schema: unknown;
@@ -75,6 +77,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
     ['__proto__', 'prototype', 'constructor'].includes(field.path) ||
     !field.types.length || field.types.some(type => !['string', 'number', 'integer', 'boolean', 'null'].includes(type))
   )) throw new Error('Only 1–100 flat scalar fields are supported');
+  const catalogMapping = input.catalogMapping ? parseCatalogMapping(input.catalogMapping, fields) : undefined;
   const validate = compileSchema(schema);
   const properties = schema.properties as Record<string, unknown>;
   // Compile before calling a provider, so unsupported field schemas fail locally.
@@ -161,6 +164,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
       sourceUrl: source.sourceUrl, pageVersionId: source.pageVersionId,
       textSha256: createHash('sha256').update(source.text).digest('hex')
     })).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId)),
+    ...(catalogMapping ? { catalogMapping } : {}),
     facts, data, validation, issues, ...(context ? { context } : {}),
     status: validation.valid && !issues.length && facts.every(fact => fact.status === 'observed') ? 'validated' as const : 'needs_review' as const,
     approval: 'draft' as const

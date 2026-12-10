@@ -101,6 +101,8 @@ it.skipIf(!enabled)(
         .click();
       f = page.locator('.work-form');
       await f.locator('[name="name"]').fill('Venue name');
+      await f.locator('[name="targetKind"]').selectOption('location');
+      await f.locator('[name="targetPath"]').selectOption('name');
       await f.getByRole('button', { name: 'Save recipe' }).click();
       await page
         .getByRole('cell', { name: 'Venue name', exact: true })
@@ -128,6 +130,14 @@ it.skipIf(!enabled)(
       await page
         .getByRole('heading', { name: 'Review source evidence' })
         .waitFor();
+      await page
+        .getByRole('heading', { name: 'Catalog mapping preview' })
+        .waitFor();
+      expect(
+        await page
+          .getByRole('columnheader', { name: 'Proposed value', exact: true })
+          .count()
+      ).toBe(1);
       f = page.locator('.work-form');
       await f.locator('[name="reviewer"]').fill('Ahmed');
       await f.locator('[name="reason"]').fill('Confirmed source quote');

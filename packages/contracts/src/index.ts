@@ -27,3 +27,5 @@ export interface RunSnapshot {
   resolvedConfigurationJson: string;
   hash: string;
 }
+
+export * from './catalog-mapping.js';

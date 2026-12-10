@@ -1,3 +1,8 @@
+import {
+  projectCatalogFields,
+  catalogMappingTargets,
+  type CatalogKind
+} from '../../../packages/contracts/src/index.js';
 import { matchesBrowserPolicy } from './browser-runtime.js';
 import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
@@ -113,6 +118,7 @@ export function createWorkspaceService(options: {
           },
           providers: db.listProviders(),
           records,
+          catalogMappingTargets,
           recipes: db.listRecipes(),
           runs: providerId
             ? db
@@ -601,6 +607,19 @@ export function createWorkspaceService(options: {
           .listRecipes()
           .find((entry) => entry.id === input.recipeId);
         if (!recipe) throw new Error('Choose a saved recipe');
+        if (
+          recipe.catalogMapping &&
+          !db
+            .listCatalogRecords(input.providerId)
+            .some(
+              (record) =>
+                record.id === input.recordKey &&
+                record.kind === recipe.catalogMapping!.targetKind
+            )
+        )
+          throw new Error(
+            'Choose a matching catalog record for this mapped recipe'
+          );
         const generation = db.nextExtractionGeneration(
           input.providerId,
           input.recordKey
@@ -611,6 +630,9 @@ export function createWorkspaceService(options: {
           providerId: input.providerId,
           recordKey: input.recordKey,
           adapterId: selected.adapterId,
+          ...(recipe.catalogMapping
+            ? { catalogMapping: recipe.catalogMapping }
+            : {}),
           schema: recipe.schema,
           rules: recipe.rules,
           context: recipe.context,
@@ -707,7 +729,33 @@ export function createWorkspaceService(options: {
         const approved = JSON.parse(
           db.exportApprovedRecords(providerId).json
         ).records;
+        let catalogPreview: unknown = null;
+        if (document.catalogMapping) {
+          try {
+            const record = db
+              .listCatalogRecords(providerId)
+              .find((row) => row.id === document.recordKey);
+            if (!record) throw new Error('Matching catalog record is missing');
+            const projection = projectCatalogFields(
+              record.fields,
+              document.data,
+              document.catalogMapping,
+              record.kind as CatalogKind
+            );
+            catalogPreview = {
+              recordId: record.id,
+              expectedVersion: record.version,
+              changes: projection.changes
+            };
+          } catch (error) {
+            catalogPreview = {
+              error:
+                error instanceof Error ? error.message : 'Preview unavailable'
+            };
+          }
+        }
         return respond({
+          catalogPreview,
           hash: revisionId,
           document,
           reviews: db.listExtractionReviews(providerId, document.recordKey),
@@ -756,20 +804,34 @@ export function createWorkspaceService(options: {
         );
         if (
           !approved ||
-          Object.keys(approved.data).some((key) =>
-            [
-              'editorial',
-              'source_identity',
-              'program_identity',
-              'source_url',
-              'scraped_at',
-              'raw_extraction'
-            ].includes(key)
-          )
+          (!approved.catalogMapping &&
+            Object.keys(approved.data).some((key) =>
+              [
+                'msa',
+                'editorial',
+                'source_identity',
+                'program_identity',
+                'source_url',
+                'scraped_at',
+                'raw_extraction'
+              ].includes(key)
+            ))
         )
           throw new Error(
             'Only approved matching record fields can be applied'
           );
+        if (record.version !== input.expectedVersion)
+          throw new Error('Catalog record changed; refresh before applying');
+        const fields = approved.catalogMapping
+          ? projectCatalogFields(
+              record.fields,
+              approved.data,
+              approved.catalogMapping,
+              record.kind as CatalogKind
+            ).fields
+          : { ...record.fields, ...approved.data };
+        if (JSON.stringify(fields) === JSON.stringify(record.fields))
+          return respond({ ...record, unchanged: true });
         return respond(
           db.saveCatalogRecord({
             id: record.id,
@@ -778,7 +840,7 @@ export function createWorkspaceService(options: {
             locationId: record.locationId,
             offeringId: record.offeringId,
             satelliteIds: record.satelliteIds,
-            fields: { ...record.fields, ...approved.data },
+            fields,
             onHold: record.onHold,
             discarded: record.discarded,
             expectedVersion: input.expectedVersion,

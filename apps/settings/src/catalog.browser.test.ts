@@ -33,7 +33,10 @@ it.skipIf(!enabled)(
         fields: {
           name: 'Creative movement',
           activity: 'classes',
-          description: null,
+          description: {
+            overview: 'Weekly creative movement.',
+            retained: 'Keep'
+          },
           class_size_max: 0
         },
         onHold: false,
@@ -203,6 +206,25 @@ it.skipIf(!enabled)(
       await page
         .getByRole('heading', { name: 'Record unavailable', exact: true })
         .waitFor();
+      // Unrelated offering edits preserve the structured description and sibling fields.
+      await page.goto(env.address.origin + '/#catalog/edit/' + offering.id);
+      const offeringForm = page.locator('.catalog-editor');
+      expect(
+        await offeringForm.locator('[name="description"]').inputValue()
+      ).toBe('Weekly creative movement.');
+      await offeringForm
+        .locator('[name="reason"]')
+        .fill('Verify description preservation');
+      await offeringForm
+        .getByRole('button', { name: 'Save offering', exact: true })
+        .click();
+      await page
+        .getByRole('heading', { name: 'Creative movement', exact: true })
+        .waitFor();
+      expect(
+        env.db.listCatalogRecords().find((r) => r.id === offering.id)?.fields
+          .description
+      ).toEqual({ overview: 'Weekly creative movement.', retained: 'Keep' });
       await page.goto(env.address.origin + '/#catalog/offering/' + offering.id);
       await page
         .getByRole('link', { name: 'Add session', exact: true })

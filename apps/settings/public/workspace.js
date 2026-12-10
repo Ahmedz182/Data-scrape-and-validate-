@@ -639,7 +639,42 @@ function recipes(root) {
     editor = panel('Recipe editor', root);
   editor.append(f);
   field(f, 'Recipe name', 'name', e.name ?? '', 'text', true);
+  const targetKind = select(
+    f,
+    'Catalog mapping',
+    'targetKind',
+    [
+      ['', 'Flat fields (legacy recipe)'],
+      ...Object.keys(state.catalogMappingTargets).map((k) => [k, k])
+    ],
+    e.catalogMapping?.targetKind ?? ''
+  );
+  f.append(
+    el(
+      'p',
+      'Choose a destination for each value to apply. Prices use dollars; ages use months. Other fields stay in the review and export.'
+    )
+  );
   const fields = el('div', undefined, 'recipe-fields');
+  function destinations(row, value = '') {
+    row.querySelector('[name="targetPath"]')?.closest('label').remove();
+    select(
+      row,
+      'Catalog destination',
+      'targetPath',
+      [
+        ['', 'Analysis only'],
+        ...(state.catalogMappingTargets[targetKind.value] ?? []).map((t) => [
+          t.path,
+          t.label + ' · ' + t.path
+        ])
+      ],
+      value
+    );
+  }
+  targetKind.addEventListener('change', () => {
+    for (const row of fields.children) destinations(row);
+  });
   f.append(fields);
   function addField(
     name = '',
@@ -647,7 +682,8 @@ function recipes(root) {
     required = true,
     instruction = '',
     mandatory = true,
-    inference = false
+    inference = false,
+    targetPath = ''
   ) {
     const row = el('div', undefined, 'recipe-field');
     field(row, 'Field name', 'field', name, 'text', true);
@@ -674,6 +710,7 @@ function recipes(root) {
       'inference',
       inference
     );
+    destinations(row, targetPath);
     row.append(button('Remove field', () => row.remove(), 'text-button'));
     fields.append(row);
   }
@@ -690,7 +727,9 @@ function recipes(root) {
       rule?.instruction ??
         'Copy the value only when supported by a direct source quote.',
       rule?.mandatory ?? true,
-      rule?.allowInference ?? false
+      rule?.allowInference ?? false,
+      e.catalogMapping?.fields.find((pair) => pair.sourceField === name)
+        ?.targetPath ?? ''
     );
   }
   f.append(button('Add field', () => addField()));
@@ -712,7 +751,8 @@ function recipes(root) {
   submit(f, 'Save recipe', async (v) => {
     const properties = {},
       required = [],
-      rules = [];
+      rules = [],
+      mappings = [];
     for (const row of fields.children) {
       const value = (n) => row.querySelector('[name="' + n + '"]').value,
         name = value('field');
@@ -723,6 +763,8 @@ function recipes(root) {
         throw new Error(
           'Use unique field names with letters, numbers and underscores.'
         );
+      if (value('targetPath'))
+        mappings.push({ sourceField: name, targetPath: value('targetPath') });
       properties[name] = { type: [value('type'), 'null'] };
       if (row.querySelector('[name="required"]').checked) required.push(name);
       rules.push({
@@ -733,11 +775,24 @@ function recipes(root) {
         allowInference: row.querySelector('[name="inference"]').checked
       });
     }
+    if (v.targetKind && !mappings.length)
+      throw new Error(
+        'Choose at least one catalog destination for this mapping.'
+      );
     await api('recipes', 'PUT', {
       ...(recipeId ? { id: recipeId } : {}),
       expectedHash: e.configurationHash ?? null,
       recipe: {
         name: v.name,
+        ...(mappings.length
+          ? {
+              catalogMapping: {
+                version: 1,
+                targetKind: v.targetKind,
+                fields: mappings
+              }
+            }
+          : {}),
         schema: {
           type: 'object',
           properties,
@@ -781,14 +836,32 @@ function jobs(root) {
       .filter((p) => p.profile.enabled)
       .map((p) => [p.profile.id, p.profile.id + ' · ' + p.profile.model])
   ]);
-  select(f, 'Recipe', 'recipeId', [
+  const recipeChoice = select(f, 'Recipe', 'recipeId', [
     ['', 'Choose a recipe'],
     ...state.recipes.map((r) => [r.id, r.name])
   ]);
-  select(f, 'Catalog record', 'recordKey', [
+  const recordChoice = select(f, 'Catalog record', 'recordKey', [
     ['', 'Choose a catalog record'],
     ...state.records.map((r) => [r.id, r.kind + ' · ' + r.fields.name])
   ]);
+  recipeChoice.addEventListener('change', () => {
+    const kind = state.recipes.find((r) => r.id === recipeChoice.value)
+      ?.catalogMapping?.targetKind;
+    const previous = recordChoice.value;
+    recordChoice.replaceChildren();
+    for (const [value, label] of [
+      ['', 'Choose a catalog record'],
+      ...state.records
+        .filter((r) => !kind || r.kind === kind)
+        .map((r) => [r.id, r.kind + ' · ' + r.fields.name])
+    ]) {
+      const option = el('option', label);
+      option.value = value;
+      recordChoice.append(option);
+    }
+    recordChoice.value = previous;
+    if (recordChoice.selectedIndex < 0) recordChoice.selectedIndex = 0;
+  });
   const pages = el('fieldset');
   pages.append(el('legend', 'Source pages (up to 20)'));
   for (const source of state.sources)
@@ -897,13 +970,55 @@ function review(root) {
           (detail.currentApprovedRevision ?? 'none')
       )
     );
+    if (d.catalogMapping) {
+      r.append(el('h3', 'Catalog mapping preview'));
+      if (detail.catalogPreview?.error)
+        r.append(el('p', detail.catalogPreview.error));
+      else {
+        r.append(
+          el(
+            'p',
+            'Target: ' +
+              d.catalogMapping.targetKind +
+              ' · catalog version ' +
+              detail.catalogPreview?.expectedVersion +
+              '. Only changed mapped values are listed.'
+          )
+        );
+        const display = (v) =>
+          v.present ? JSON.stringify(v.value) : '(absent)';
+        table(
+          [
+            'Source field',
+            'Catalog destination',
+            'Current value',
+            'Proposed value'
+          ],
+          (detail.catalogPreview?.changes ?? []).map((c) => [
+            c.sourceField,
+            c.targetPath,
+            display(c.before),
+            display(c.after)
+          ]),
+          r
+        );
+      }
+    }
     table(
-      ['Field', 'Current catalog value', 'Draft value'],
-      Object.entries(d.data).map(([key, value]) => [
-        key,
-        JSON.stringify(record?.fields[key] ?? null),
-        JSON.stringify(value)
-      ]),
+      d.catalogMapping
+        ? ['Source field', 'Extracted value']
+        : ['Field', 'Current catalog value', 'Draft value'],
+      Object.entries(d.data).map(([key, value]) =>
+        d.catalogMapping
+          ? [key, JSON.stringify(value)]
+          : [
+              key,
+              record && Object.hasOwn(record.fields, key)
+                ? JSON.stringify(record.fields[key])
+                : '(absent)',
+              JSON.stringify(value)
+            ]
+      ),
       r
     );
     const evidence = el('details');
@@ -944,7 +1059,11 @@ function review(root) {
       await refresh();
       notify('Review decision recorded.');
     });
-    if (record && detail.currentApprovedRevision === detail.hash)
+    if (
+      record &&
+      !detail.catalogPreview?.error &&
+      detail.currentApprovedRevision === detail.hash
+    )
       r.append(
         button('Apply approved fields to catalog', async () => {
           if (
@@ -957,8 +1076,10 @@ function review(root) {
             providerId,
             recordId: record.id,
             revisionId: detail.hash,
-            expectedVersion: record.version
+            expectedVersion:
+              detail.catalogPreview?.expectedVersion ?? record.version
           });
+          detail = await api('draft' + query() + '&id=' + detail.hash);
           await refresh();
           notify('Approved fields applied.');
         })
@@ -997,7 +1118,7 @@ function model(root) {
   p.append(
     el(
       'p',
-      'Catalog validation is provisional. AI extraction supports flat scalar fields only. Nested field mapping, full Gaggle conformance and Povio publishing are pending. The reference hierarchy contains illustrative data.'
+      'Catalog validation is provisional. AI extraction supports flat scalar fields only. Recipes can map scalar values into supported catalog fields. Arrays, full Gaggle conformance and Povio publishing are pending. The reference hierarchy contains illustrative data.'
     )
   );
   p.append(
