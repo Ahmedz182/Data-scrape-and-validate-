@@ -18,3 +18,5 @@
 .discovery-candidates table{min-width:650px}.discovery-create-form+details{margin-top:20px}#workbench[data-route="discovery"] .work-panel>p{overflow-wrap:anywhere}
 
 .discovery-scroll-hint{display:none}.discovery-candidates .table-wrap:focus-visible{outline:2px solid #54715a;outline-offset:3px}@media(max-width:700px){.discovery-scroll-hint{display:block}}
+
+.catalog-priority{background:#f3f5ef;padding:24px!important;margin:12px 0 28px;border-top:2px solid #63775c}.catalog-priority h2{font-size:19px}.catalog-priority .catalog-facts dd{font-size:16px;font-variant-numeric:tabular-nums}.catalog-priority-value{display:grid;gap:6px;min-width:0}.catalog-value-origin{font-size:12px;color:#686960;font-weight:400}.catalog-source-details>.catalog-facts{margin-top:24px}.catalog-priority .catalog-missing{font-size:14px;font-weight:400}.catalog-priority>p{font-size:12px;margin-bottom:0}@media(max-width:700px){.catalog-priority{padding:20px 16px!important}.catalog-priority .catalog-facts{grid-template-columns:1fr}.catalog-priority-value a{overflow-wrap:anywhere}}
