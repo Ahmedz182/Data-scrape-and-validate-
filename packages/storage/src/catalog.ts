@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 const text = z.string().trim().min(1).max(255);
@@ -110,7 +110,7 @@ export function catalogStorage(db: DatabaseSync) {
         db.prepare('INSERT INTO catalog_history(record_id,version,json,reason,changed_at) VALUES (?,?,?,?,?)').run(id, version, JSON.stringify(record), input.reason, now);
         return record;
     };
-    return {
+    const api = {
         saveCatalogRecord(input: unknown, now = Date.now()) {
             db.exec('BEGIN IMMEDIATE');
             try {
@@ -122,6 +122,28 @@ export function catalogStorage(db: DatabaseSync) {
                 db.exec('ROLLBACK');
                 throw error;
             }
+        },
+        createDiscoveredRecord(input: { providerId:string; candidateKey:string; kind:'location'|'offering'|'session'; identityUri:string|null; fields:Record<string,unknown>; locationId:string|null; offeringId:string|null; reason:string }, now=Date.now()) {
+            if(!/^[a-f0-9]{64}$/.test(input.candidateKey)) throw new Error('Invalid discovery candidate identity');
+            const scope=input.kind==='session'?uuid.parse(input.offeringId):uuid.parse(input.providerId);
+            const identity=input.identityUri ?? input.candidateKey;
+            const hash=createHash('sha256').update(JSON.stringify(['jsonld-v1',input.providerId,input.kind,scope,identity])).digest('hex');
+            const id=hash.slice(0,8)+'-'+hash.slice(8,12)+'-8'+hash.slice(13,16)+'-'+((parseInt(hash[16]!,16)&3)|8).toString(16)+hash.slice(17,20)+'-'+hash.slice(20,32);
+            const sourceIdentity=input.identityUri ? (input.identityUri.length<=255?input.identityUri:'jsonld:'+createHash('sha256').update(input.identityUri).digest('hex')) : null;
+            db.exec('BEGIN IMMEDIATE');
+            try {
+                const records=api.listCatalogRecords(input.providerId);
+                const owner=records.find(r=>r.id===input.providerId&&r.kind==='provider');
+                if(!owner || owner.effectiveDiscarded)throw new Error('Restore the provider before adding discovered records');
+                for(const [parentId,kind]of [[input.locationId,'location'],[input.offeringId,'offering']] as const){
+                    if(!parentId)continue;const parent=records.find(r=>r.id===parentId&&r.kind===kind);
+                    if(!parent||parent.effectiveDiscarded)throw new Error('Missing, archived or cross-provider discovery parent');
+                }
+                const existing=db.prepare('SELECT * FROM catalog_records WHERE id=? OR (provider_id=? AND kind=? AND identity_scope=? AND source_identity=?) LIMIT 1').get(id,input.providerId,input.kind,scope,sourceIdentity);
+                if(existing){const record=read(existing);if(record.providerId!==input.providerId||record.kind!==input.kind)throw new Error('Discovery identity conflict');db.exec('COMMIT');return {record,created:false};}
+                const record=write({id,kind:input.kind,providerId:input.providerId,locationId:input.locationId,offeringId:input.offeringId,fields:{...input.fields,...(sourceIdentity?{source_identity:sourceIdentity}:{})},onHold:true,discarded:false,expectedVersion:null,reason:input.reason},now);
+                db.exec('COMMIT');return {record,created:true};
+            }catch(error){db.exec('ROLLBACK');throw error;}
         },
         listCatalogRecords(providerId?: string) {
             const records = db.prepare('SELECT * FROM catalog_records WHERE (? IS NULL OR provider_id=?) ORDER BY kind,updated_at DESC,id').all(providerId ?? null, providerId ?? null).map(read);
@@ -186,4 +208,5 @@ export function catalogStorage(db: DatabaseSync) {
             }
         }
     };
+    return api;
 }

@@ -1,3 +1,4 @@
+import { createDiscoveryUI } from './discovery.js';
 import { createCatalogUI } from './catalog.js';
 import { request, notify, initializeConnections } from './app.js';
 const $ = (s) => document.querySelector(s);
@@ -5,6 +6,7 @@ const routes = {
   overview: 'Overview',
   catalog: 'Catalog',
   sources: 'Sources & crawls',
+  discovery: 'Discover records',
   recipes: 'Extraction recipes',
   jobs: 'Extraction jobs',
   review: 'Review & exports',
@@ -45,6 +47,12 @@ const catalogUI = createCatalogUI({
   onDirty: (dirty) => {
     catalogDirty = dirty;
   }
+});
+const discoveryUI = createDiscoveryUI({
+  api: (...args) => api(...args),
+  notify,
+  helpers: { el, button, field, select, check, submit, panel, table, pre },
+  onChanged: () => refresh()
 });
 const api = (path, method = 'GET', body) =>
   request('/api/workspace/' + path, method, body);
@@ -271,7 +279,8 @@ function render() {
   );
   toolbar.append(button('Refresh', refresh));
   root.append(toolbar);
-  ({ overview, sources, recipes, jobs, review, model })[route](root);
+  if (route === 'discovery') discoveryUI.render(root, state, providerId);
+  else ({ overview, sources, recipes, jobs, review, model })[route](root);
 }
 function needProvider(root) {
   if (providerId) return false;
@@ -310,10 +319,14 @@ function overview(root) {
       '1. Add a provider, then its locations, offerings and sessions.'
     ],
     ['sources', '2. Save HTML or start a bounded website crawl.'],
-    ['connections', '3. Configure an API account or a signed-in CLI.'],
-    ['recipes', '4. Define the scalar fields and evidence rules.'],
-    ['jobs', '5. Queue an extraction and confirm before sending pages.'],
-    ['review', '6. Review the draft, approve it and download the result.']
+    [
+      'discovery',
+      '3. Inspect structured records from saved pages and add confirmed records on hold.'
+    ],
+    ['connections', '4. Configure an API account or a signed-in CLI.'],
+    ['recipes', '5. Define the scalar fields and evidence rules.'],
+    ['jobs', '6. Queue an extraction and confirm before sending pages.'],
+    ['review', '7. Review the draft, approve it and download the result.']
   ]) {
     const a = el('a', text, 'workflow-link');
     a.href = '#' + hash;

@@ -22,7 +22,7 @@ Povio sessions are sent inside offerings. On update, omitting `sessions` preserv
 
 The local catalog implements UUID Provider → Location → Offering → Session records, provider-scoped relationships, versioned history, archive and hold controls. Extraction still uses evidence-checked flat scalar facts. Recipes can map selected scalar values to supported nested catalog leaves, with immutable job/draft mappings, current-versus-proposed previews and explicit application of the latest approved revision to an existing matching record. Approval alone does not edit the catalog or release holds. Approved exports include the original facts and optional `catalogMapping` and partial `catalogPatch` values; they are not Povio payloads.
 
-Array extraction, automatic multi-record creation, complete per-field Gaggle inheritance and taxonomy validation, and a guarded Povio connector remain pending. Source identity/provenance, editorial fields, `msa`, relationships and system metadata cannot be mapping destinations. Current validation remains a provisional subset of the supplied domain model.
+Array extraction, automatic unreviewed entity creation, complete per-field Gaggle inheritance and taxonomy validation, and a guarded Povio connector remain pending. Source identity/provenance, editorial fields, `msa`, relationships and system metadata cannot be mapping destinations. Current validation remains a provisional subset of the supplied domain model.
 
 The supplied documents reference `crawl_database_json_schema.md`, the full OpenAPI YAML and the actual live Povio specification, none of which was attached. Exact per-field mandatory investigation rules and live enum/schema conformance therefore remain provisional. Use the supplied field constraints and this baseline until those sources are available; do not fabricate missing rules or API addresses.
 
@@ -53,3 +53,8 @@ The local workspace can preview and atomically queue up to 25 existing records f
 ## Extraction target identity
 
 New workspace plans carry minimal frozen UUID/name/version references for the selected record, provider and applicable offering/session venue. These references help an adapter distinguish the intended record on shared pages; they are not source facts and never populate observed values without accepted source evidence. Job publication binds the target along with schema/rules/context/mappings. Review and approved exports retain the queued selection. See [the extraction target contract](EXTRACTION.md#frozen-catalog-targets). This does not implement automatic multi-record discovery or prove real-model matching accuracy.
+
+
+## Reviewed structured-data discovery
+
+The workspace can inspect saved HTML for supported named JSON-LD nodes and review candidates before adding catalog records. Locations, offerings and sessions are added individually with explicit parent selection and start on hold. The source snapshot, page version, JSON-LD block/pointer, observed identity and unmapped observations are retained. This deterministic path is separate from AI fact drafts and does not imply complete Gaggle validation or provider completeness. See [the discovery workflow](SETTINGS_APP.md#discover-records-from-saved-pages).

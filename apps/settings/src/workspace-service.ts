@@ -8,6 +8,7 @@ import {
 import { matchesBrowserPolicy } from './browser-runtime.js';
 import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
+import { discoverStructuredData } from '../../../packages/crawler/src/structured-discovery.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { compareReviewValues } from './review-comparison.js';
@@ -111,6 +112,157 @@ export function createWorkspaceService(options: {
     > {
       if (!path.startsWith('/api/workspace/')) return undefined;
       const respond = (data: unknown, status = 200) => ({ status, data });
+      if (method === 'POST' && path === '/api/workspace/discovery/scan') {
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            pageIds: z.array(id).min(1).max(5)
+          })
+          .parse(body);
+        if (new Set(input.pageIds).size !== input.pageIds.length)
+          throw new Error('Choose unique source pages');
+        provider(input.providerId);
+        const pages = db.listPages(input.providerId),
+          candidates: unknown[] = [],
+          warnings: string[] = [],
+          sources: unknown[] = [];
+        let remaining = 5000000;
+        for (const pageId of input.pageIds) {
+          const page = db.getPageObservation(input.providerId, pageId),
+            metadata = pages.find((p) => p.id === pageId);
+          if (!page || !metadata)
+            throw new Error('Unknown or cross-provider discovery source');
+          if (remaining < 1)
+            throw new Error('Discovery source byte budget exceeded');
+          const bytes = await snapshots().read(page.snapshotHash, remaining);
+          remaining -= bytes.byteLength;
+          const discovered = discoverStructuredData(
+            bytes.toString('utf8'),
+            page.sourceUrl
+          );
+          const source = {
+            ...page,
+            sourceKind: metadata.sourceKind,
+            observedAt: metadata.observedAt
+          };
+          sources.push(source);
+          warnings.push(
+            ...discovered.warnings.map((w) => page.sourceUrl + ': ' + w)
+          );
+          for (const candidate of discovered.candidates) {
+            if (candidates.length >= 50) break;
+            candidates.push({ ...candidate, source });
+          }
+          if (candidates.length >= 50) {
+            warnings.push(
+              'Scan limited to 50 candidates; additional pages/nodes may not be included.'
+            );
+            break;
+          }
+        }
+        const report = {
+          formatVersion: 1,
+          kind: 'structured_discovery',
+          providerId: input.providerId,
+          sources,
+          candidates,
+          warnings
+        };
+        const snapshot = createConfigurationSnapshot(
+          JSON.parse(JSON.stringify(report))
+        );
+        db.saveConfiguration(snapshot);
+        return respond({ ...report, scanHash: snapshot.hash }, 201);
+      }
+      if (method === 'POST' && path === '/api/workspace/discovery/create') {
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            scanHash: hash,
+            candidateKey: hash,
+            locationId: z.uuid().nullable().default(null),
+            offeringId: z.uuid().nullable().default(null),
+            activity: z
+              .enum(['sports', 'classes', 'parties', 'camps'])
+              .optional(),
+            reason: z.string().trim().min(1).max(255)
+          })
+          .parse(body);
+        const snapshot = db.getConfiguration(input.scanHash);
+        if (
+          !snapshot ||
+          createConfigurationSnapshot(JSON.parse(snapshot.json)).hash !==
+            input.scanHash
+        )
+          throw new Error('Unknown discovery scan');
+        const report = JSON.parse(snapshot.json);
+        if (
+          report.kind !== 'structured_discovery' ||
+          report.formatVersion !== 1 ||
+          report.providerId !== input.providerId
+        )
+          throw new Error('Cross-provider discovery scan');
+        const candidate = report.candidates.find(
+          (c: { key: string }) => c.key === input.candidateKey
+        );
+        if (!candidate) throw new Error('Unknown discovery candidate');
+        const page = db.getPageObservation(
+          input.providerId,
+          candidate.source.pageVersionId
+        );
+        if (
+          !page ||
+          page.snapshotHash !== candidate.source.snapshotHash ||
+          page.sourceUrl !== candidate.source.sourceUrl
+        )
+          throw new Error('Discovery source changed; refresh and scan again');
+        await snapshots().read(page.snapshotHash, 5000000);
+        if (
+          (candidate.kind === 'location' &&
+            (input.locationId || input.offeringId)) ||
+          (candidate.kind === 'offering' &&
+            (!input.locationId || input.offeringId)) ||
+          (candidate.kind === 'session' &&
+            (!input.locationId || !input.offeringId))
+        )
+          throw new Error('Choose the required parents for this record type');
+        if (candidate.kind === 'offering' && !input.activity)
+          throw new Error('Choose an activity for this offering');
+        if (candidate.kind !== 'offering' && input.activity)
+          throw new Error('Unexpected activity selection');
+        const fields = {
+          ...candidate.fields,
+          ...(candidate.kind === 'offering'
+            ? { activity: input.activity }
+            : {}),
+          source_url: page.sourceUrl,
+          raw_extraction: {
+            method: 'jsonld-review-v1',
+            scanHash: input.scanHash,
+            candidateKey: candidate.key,
+            pageVersionId: page.pageVersionId,
+            snapshotHash: page.snapshotHash,
+            sourceKind: candidate.source.sourceKind,
+            observedAt: candidate.source.observedAt,
+            block: candidate.block,
+            pointer: candidate.pointer,
+            types: candidate.types,
+            identityUri: candidate.identityUri,
+            observations: candidate.observations
+          }
+        };
+        const result = db.createDiscoveredRecord({
+          providerId: input.providerId,
+          candidateKey: candidate.key,
+          kind: candidate.kind,
+          identityUri: candidate.identityUri,
+          fields,
+          locationId: input.locationId,
+          offeringId: input.offeringId,
+          reason: input.reason
+        });
+        return respond(result, result.created ? 201 : 200);
+      }
       if (method === 'GET' && path === '/api/workspace/catalog/effective') {
         const providerId = z.uuid().parse(search.get('providerId'));
         const recordId = z.uuid().parse(search.get('id'));
