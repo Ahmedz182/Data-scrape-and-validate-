@@ -162,7 +162,7 @@ export function createSettingsServer(options: {
       send(404, { error: 'not_found' });
     } catch (error) {
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      const workspaceCode = error instanceof Error && ['crawl_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed'].includes(error.message) ? error.message : 'invalid_request';
+      const workspaceCode = error instanceof Error && ['draft_source_unavailable', 'draft_source_mismatch', 'draft_quote_missing', 'crawl_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed'].includes(error.message) ? error.message : 'invalid_request';
       send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode });
     }
   });

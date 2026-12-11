@@ -1179,10 +1179,69 @@ function review(root) {
       el('p', 'Draft: ' + detail.hash),
       el(
         'p',
-        'Previous approved revision: ' +
+        'Current approved revision: ' +
           (detail.currentApprovedRevision ?? 'none')
       )
     );
+    const comparison = detail.comparison;
+    if (comparison) {
+      r.append(el('h3', 'Compare with current approval'));
+      r.append(
+        el(
+          'p',
+          comparison.baselineRevisionId
+            ? 'Compared with approved revision ' + comparison.baselineRevisionId
+            : 'There is no approved baseline for this record yet.'
+        )
+      );
+      if (comparison.schemaChanged || comparison.mappingChanged)
+        r.append(
+          el(
+            'p',
+            'The schema or catalog mapping differs from the current approval. Check destinations and removed fields before deciding.',
+            'catalog-notice'
+          )
+        );
+      r.append(
+        el(
+          'p',
+          comparison.counts.added +
+            ' added · ' +
+            comparison.counts.changed +
+            ' changed · ' +
+            comparison.counts.removed +
+            ' removed · ' +
+            comparison.counts.unchanged +
+            ' unchanged'
+        )
+      );
+      r.append(
+        el(
+          'p',
+          'This comparison tracks extracted fields. The catalog mapping preview shows the changes proposed for the saved record.'
+        )
+      );
+      const display = (value) =>
+        value.present ? JSON.stringify(value.value) : '(absent)';
+      const changed = el('details');
+      changed.append(
+        el(
+          'summary',
+          'Value comparison (' + comparison.fields.length + ' fields)'
+        )
+      );
+      table(
+        ['Source field', 'Change', 'Approved value', 'Draft value'],
+        comparison.fields.map((row) => [
+          row.path,
+          row.status,
+          display(row.previous),
+          display(row.proposed)
+        ]),
+        changed
+      );
+      r.append(changed);
+    }
     if (d.catalogMapping) {
       r.append(el('h3', 'Catalog mapping preview'));
       if (detail.catalogPreview?.error)
@@ -1234,6 +1293,127 @@ function review(root) {
       ),
       r
     );
+    r.append(el('h3', 'Field evidence'));
+    const issueText = {
+      missing_fact: 'No fact returned for this field.',
+      missing_value: 'The returned fact had no value.',
+      unresolved_value: 'The field is unresolved.',
+      invalid_evidence: 'Source evidence did not pass validation.',
+      inference_forbidden: 'The rules do not allow this inference.',
+      invalid_value: 'The value does not match the field schema.',
+      mandatory_unchecked: 'A mandatory field was not checked.'
+    };
+    for (const fact of d.facts) {
+      const issues = d.issues.filter(
+        (issue) => issue.fieldPath === fact.fieldPath
+      );
+      const item = el('details', undefined, 'review-fact');
+      const summary = el(
+        'summary',
+        fact.fieldPath +
+          ' · ' +
+          fact.status.replaceAll('_', ' ') +
+          (issues.length ? ' · ' + issues.length + ' issues' : '')
+      );
+      item.append(summary);
+      item.append(
+        el(
+          'p',
+          'Value: ' +
+            (Object.hasOwn(fact, 'value')
+              ? JSON.stringify(fact.value)
+              : '(unresolved)')
+        )
+      );
+      const mapping = d.catalogMapping?.fields.find(
+        (pair) => pair.sourceField === fact.fieldPath
+      );
+      if (mapping)
+        item.append(el('p', 'Catalog destination: ' + mapping.targetPath));
+      for (const issue of issues)
+        item.append(
+          el('p', issueText[issue.code] ?? issue.code, 'catalog-notice')
+        );
+      for (const rule of d.rules.filter(
+        (rule) => rule.fieldPath === fact.fieldPath
+      ))
+        item.append(el('p', 'Rule: ' + rule.instruction));
+      if (!fact.evidence.length)
+        item.append(el('p', 'No accepted source quotation for this field.'));
+      for (const [index, entry] of fact.evidence.entries()) {
+        const quote = el('blockquote', entry.snippet, 'review-quote');
+        item.append(quote);
+        item.append(el('p', entry.sourceUrl, 'review-source-url'));
+        const reader = el('div', undefined, 'review-source-reader');
+        let loading = false;
+        const revisionId = detail.hash,
+          ownerId = providerId;
+        item.append(
+          button(
+            'Read captured source for ' +
+              fact.fieldPath +
+              ' (' +
+              (index + 1) +
+              ')',
+            async () => {
+              if (loading) return;
+              loading = true;
+              try {
+                const source = await api(
+                  'draft/source?providerId=' +
+                    encodeURIComponent(ownerId) +
+                    '&id=' +
+                    revisionId +
+                    '&pageId=' +
+                    encodeURIComponent(entry.pageVersionId) +
+                    '&field=' +
+                    encodeURIComponent(fact.fieldPath)
+                );
+                if (!reader.isConnected) return;
+                reader.replaceChildren(
+                  el('h4', 'Captured source context'),
+                  el(
+                    'p',
+                    'Saved text matches the draft fingerprint. Highlighting shows a literal quote match; it does not verify the meaning of the extracted value.'
+                  )
+                );
+                const match = source.quotes.find(
+                    (q) => q.snippet === entry.snippet
+                  ),
+                  start = Math.max(0, match.start - 250),
+                  end = Math.min(source.text.length, match.end + 250);
+                const context = el('p', undefined, 'review-source-context');
+                if (start) context.append('… ');
+                context.append(
+                  document.createTextNode(
+                    source.text.slice(start, match.start)
+                  ),
+                  el('mark', source.text.slice(match.start, match.end)),
+                  document.createTextNode(source.text.slice(match.end, end))
+                );
+                if (end < source.text.length) context.append(' …');
+                reader.append(context);
+                const full = el('details');
+                full.append(
+                  el('summary', 'Full captured text'),
+                  el('pre', source.text, 'json-preview')
+                );
+                reader.append(full);
+              } catch (error) {
+                if (reader.isConnected)
+                  reader.replaceChildren(
+                    el('p', error.message, 'catalog-notice')
+                  );
+              } finally {
+                loading = false;
+              }
+            }
+          )
+        );
+        item.append(reader);
+      }
+      r.append(item);
+    }
     const evidence = el('details');
     evidence.append(
       el('summary', 'Facts, source quotes, validation and review history'),
@@ -1249,10 +1429,31 @@ function review(root) {
     r.append(f);
     field(f, 'Reviewer name', 'reviewer', '', 'text', true);
     field(f, 'Reason', 'reason', '', 'textarea', true);
-    select(f, 'Decision', 'decision', [
-      ['approve', 'Approve'],
-      ['reject', 'Reject']
-    ]);
+    const approvalBlocked =
+      !d.validation.valid ||
+      d.issues.length > 0 ||
+      d.facts.some((fact) => !['observed', 'inferred'].includes(fact.status));
+    const decision = select(
+      f,
+      'Decision',
+      'decision',
+      [
+        ['approve', 'Approve'],
+        ['reject', 'Reject']
+      ],
+      approvalBlocked ? 'reject' : 'approve'
+    );
+    if (approvalBlocked) {
+      decision.querySelector('option[value="approve"]').disabled = true;
+      f.append(
+        el(
+          'p',
+          'Approval is blocked by unresolved fields or QA issues. Review the evidence, then rerun extraction with corrected sources or rules. You can still record a rejection.',
+          'catalog-notice'
+        )
+      );
+    }
+
     check(
       f,
       'I acknowledge and accept inferred values in this revision.',

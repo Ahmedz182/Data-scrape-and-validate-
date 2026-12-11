@@ -1,3 +1,4 @@
+import { extractRecord } from '../../../packages/extraction/src/index.js';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { expect, it } from 'vitest';
@@ -87,7 +88,11 @@ it.skipIf(!enabled)(
         .click();
       f = page.locator('.manual-source-form');
       await f.locator('[name="url"]').fill('https://example.com/camp');
-      await f.locator('[name="html"]').fill('<h1>Cedar Camp</h1>');
+      await f
+        .locator('[name="html"]')
+        .fill(
+          '<h1>Cedar Camp</h1><p>&lt;img src=x onerror=alert(1)&gt;</p><script>window.__sourceExecuted=true</script>'
+        );
       await f.getByRole('button', { name: 'Save source' }).click();
       await page.getByRole('cell', { name: 'Manual HTML' }).waitFor();
       await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -176,6 +181,51 @@ it.skipIf(!enabled)(
           .getByRole('columnheader', { name: 'Proposed value', exact: true })
           .count()
       ).toBe(1);
+      await page
+        .getByRole('heading', {
+          name: 'Compare with current approval',
+          exact: true
+        })
+        .waitFor();
+      await page
+        .locator('.review-fact summary')
+        .filter({ hasText: 'name · observed' })
+        .click();
+      expect(await page.locator('.review-quote').textContent()).toBe(
+        'Cedar Camp'
+      );
+      await page
+        .getByRole('button', {
+          name: 'Read captured source for name (1)',
+          exact: true
+        })
+        .click();
+      await page
+        .getByRole('heading', { name: 'Captured source context', exact: true })
+        .waitFor();
+      expect(
+        await page.locator('.review-source-context mark').textContent()
+      ).toBe('Cedar Camp');
+      expect(await page.locator('.review-source-reader img').count()).toBe(0);
+      expect(
+        await page.locator('.review-source-context').textContent()
+      ).toContain('<img src=x onerror=alert(1)>');
+      expect(
+        await page.evaluate(() => Object.hasOwn(window, '__sourceExecuted'))
+      ).toBe(false);
+      expect(env.calls()).toBe(1);
+      expect(env.crawls()).toBe(0);
+      await page.screenshot({
+        path: 'data/settings/qa-review-evidence.png',
+        fullPage: true
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      ).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 1050 });
       f = page.locator('.work-form');
       await f.locator('[name="reviewer"]').fill('Ahmed');
       await f.locator('[name="reason"]').fill('Confirmed source quote');
@@ -330,6 +380,139 @@ it.skipIf(!enabled)(
         path: 'data/settings/qa-url-crawl-mobile.png',
         fullPage: true
       });
+    } finally {
+      await browser.close();
+      await env.close();
+    }
+  },
+  30000
+);
+
+it.skipIf(!enabled)(
+  'explains QA blockers and permits rejection while preventing approval of unresolved facts',
+  async () => {
+    const env = await workspaceFixture();
+    const browser = await chromium.launch({
+      headless: true,
+      chromiumSandbox: true
+    });
+    try {
+      const provider = env.db.saveCatalogRecord({
+        kind: 'provider',
+        fields: { name: 'QA provider', website_url: 'https://example.com' },
+        expectedVersion: null
+      });
+      const location = env.db.saveCatalogRecord({
+        kind: 'location',
+        providerId: provider.id,
+        fields: { name: 'Unresolved venue' },
+        expectedVersion: null
+      });
+      const source = (
+        await env.call('sources', 'POST', {
+          providerId: provider.id,
+          url: 'https://example.com/camp',
+          html: '<p>Unpublished venue</p>'
+        })
+      ).data;
+      const draft = await extractRecord(
+        {
+          providerId: provider.id,
+          recordKey: location.id,
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+            additionalProperties: false
+          },
+          rules: [],
+          sources: [
+            {
+              pageVersionId: source.id,
+              sourceUrl: 'https://example.com/camp',
+              text: 'Unpublished venue'
+            }
+          ]
+        },
+        { id: 'fixture', extract: async () => [] }
+      );
+      env.db.saveExtractionRevision(draft.snapshot);
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 }
+      });
+      await context.addCookies([
+        {
+          name: 'scraper_session',
+          value: env.cookie.split('=')[1]!,
+          url: env.address.origin
+        }
+      ]);
+      const page = await context.newPage();
+      await page.goto(env.address.origin + '/#review');
+      await page.getByRole('button', { name: 'Review', exact: true }).click();
+      await page
+        .getByRole('heading', { name: 'Field evidence', exact: true })
+        .waitFor();
+      await page.locator('.review-fact summary').click();
+      expect(
+        await page
+          .getByText('No fact returned for this field.', { exact: true })
+          .count()
+      ).toBe(1);
+      expect(
+        await page
+          .getByText('No accepted source quotation for this field.', {
+            exact: true
+          })
+          .count()
+      ).toBe(1);
+      const form = page.locator('.work-form');
+      expect(await form.locator('[name="decision"]').inputValue()).toBe(
+        'reject'
+      );
+      expect(
+        await form
+          .locator('option[value="approve"]')
+          .evaluate((option) => (option as HTMLOptionElement).disabled)
+      ).toBe(true);
+      expect(
+        (
+          await env.call('reviews', 'POST', {
+            providerId: provider.id,
+            revisionId: draft.revisionId,
+            decision: 'approve',
+            reviewer: 'Ahmed',
+            reason: 'Cannot pass',
+            expectedApprovedRevision: null,
+            allowInferred: false
+          })
+        ).status
+      ).toBe(400);
+      await form.locator('[name="reviewer"]').fill('Ahmed');
+      await form
+        .locator('[name="reason"]')
+        .fill('Source does not identify the venue');
+      await form
+        .getByRole('button', { name: 'Record decision', exact: true })
+        .click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('#feedback')?.textContent ===
+          'Review decision recorded.'
+      );
+      expect(
+        env.db.listExtractionReviews(provider.id, location.id)[0]?.decision
+      ).toBe('reject');
+      expect(
+        JSON.parse(env.db.exportApprovedRecords(provider.id).json).records
+      ).toEqual([]);
+      expect(env.calls()).toBe(0);
+      expect(env.crawls()).toBe(0);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      ).toBe(true);
     } finally {
       await browser.close();
       await env.close();

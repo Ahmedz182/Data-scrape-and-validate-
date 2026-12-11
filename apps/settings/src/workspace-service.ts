@@ -8,7 +8,8 @@ import { matchesBrowserPolicy } from './browser-runtime.js';
 import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { compareReviewValues } from './review-comparison.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -893,6 +894,68 @@ export function createWorkspaceService(options: {
         })();
         return respond({ state: 'running' }, 202);
       }
+      if (method === 'GET' && path === '/api/workspace/draft/source') {
+        const providerId = id.parse(search.get('providerId')),
+          revisionId = hash.parse(search.get('id')),
+          pageId = id.parse(search.get('pageId')),
+          fieldPath = id.parse(search.get('field'));
+        const snapshot = db.getExtractionRevision(providerId, revisionId);
+        if (!snapshot) throw new Error('Unknown draft');
+        const { document, sources } = parseExtractionSnapshot(snapshot);
+        const source = sources.find((s) => s.pageVersionId === pageId);
+        const fact = document.facts.find(
+          (f: { fieldPath: string }) => f.fieldPath === fieldPath
+        );
+        const evidence = fact?.evidence.filter(
+          (e: { pageVersionId: string; sourceUrl: string }) =>
+            e.pageVersionId === pageId && e.sourceUrl === source?.sourceUrl
+        );
+        if (!source || !evidence?.length)
+          throw new Error('Source is not evidence for this draft field');
+        const page = db.getPageObservation(providerId, pageId);
+        if (!page || page.sourceUrl !== source.sourceUrl)
+          throw new Error('draft_source_unavailable');
+        let bytes: Buffer;
+        try {
+          bytes = await snapshots().read(page.snapshotHash, 5000000);
+        } catch {
+          throw new Error('draft_source_unavailable');
+        }
+        const parsed = parseHtml(bytes.toString('utf8'), source.sourceUrl, [
+          new URL(source.sourceUrl).origin
+        ]);
+        const sourceDocument = document.sources.find(
+          (s: { pageVersionId: string }) => s.pageVersionId === pageId
+        );
+        const textSha256 = createHash('sha256')
+          .update(parsed.text)
+          .digest('hex');
+        if (
+          parsed.text.length > 100000 ||
+          textSha256 !== sourceDocument.textSha256
+        )
+          throw new Error('draft_source_mismatch');
+        const quotes = evidence.map((entry: { snippet: string }) => {
+          const start = parsed.text.indexOf(entry.snippet);
+          if (!entry.snippet || start < 0)
+            throw new Error('draft_quote_missing');
+          return {
+            snippet: entry.snippet,
+            start,
+            end: start + entry.snippet.length
+          };
+        });
+        return respond({
+          revisionId,
+          fieldPath,
+          pageVersionId: pageId,
+          sourceUrl: source.sourceUrl,
+          textSha256,
+          integrityVerified: true,
+          text: parsed.text,
+          quotes
+        });
+      }
       if (method === 'GET' && path === '/api/workspace/draft') {
         const providerId = id.parse(search.get('providerId'));
         const revisionId = hash.parse(search.get('id'));
@@ -902,6 +965,15 @@ export function createWorkspaceService(options: {
         const approved = JSON.parse(
           db.exportApprovedRecords(providerId).json
         ).records;
+        const baseline =
+          approved.find(
+            (row: { recordKey: string }) => row.recordKey === document.recordKey
+          ) ?? null;
+        const comparison = compareReviewValues(
+          document,
+          baseline,
+          baseline?.revisionId ?? null
+        );
         let catalogPreview: unknown = null;
         if (document.catalogMapping) {
           try {
@@ -928,6 +1000,7 @@ export function createWorkspaceService(options: {
           }
         }
         return respond({
+          comparison,
           catalogPreview,
           hash: revisionId,
           document,
