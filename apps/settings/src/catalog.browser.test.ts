@@ -158,6 +158,16 @@ it.skipIf(!enabled)(
       expect(await page.locator('.catalog-context').textContent()).toContain(
         'Downtown studio'
       );
+      await page.getByRole('heading', {name:'At a glance',exact:true}).waitFor();
+      expect(await page.locator('.catalog-priority').textContent()).toContain('25');
+      expect(await page.locator('.catalog-priority').textContent()).toContain('Not captured');
+      const headings=await page.locator('#workbench h2').allTextContents();
+      expect(headings.slice(0,4)).toEqual(['At a glance','Dates & schedule','Price & registration','Eligibility & requirements']);
+      const labels=await page.locator('#workbench dt').allTextContents();
+      expect(labels).toContain('Staff-to-child ratio');
+      expect(labels).toContain('Enrollment deadline');
+      expect(await page.locator('.catalog-source-details').getAttribute('open')).toBeNull();
+
       expect(await page.locator('.catalog-facts').allTextContents()).toEqual(
         expect.arrayContaining([expect.stringContaining('Not provided (null)')])
       );
