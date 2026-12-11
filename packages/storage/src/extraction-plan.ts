@@ -1,8 +1,10 @@
 import { catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
 import { z } from 'zod';
+import { extractionTargetSchema, parseExtractionTarget } from '../../contracts/src/index.js';
 
 const text = z.string().trim().min(1).max(8192);
 const schema = z.strictObject({
+  target: extractionTargetSchema.optional(),
   catalogMapping: catalogMappingSchema.optional(),
   formatVersion: z.literal(1),
   generation: z.number().int().min(1).max(1_000_000),
@@ -25,5 +27,6 @@ export function parseExtractionPlan(json: string): ExtractionPlan {
   const plan = schema.parse(JSON.parse(json));
   if (new Set(plan.sources.map(source => source.pageVersionId)).size !== plan.sources.length) throw new Error('Duplicate extraction plan source');
   if (plan.catalogMapping) parseCatalogMapping(plan.catalogMapping);
+  if (plan.target) parseExtractionTarget(plan.target);
   return plan;
 }

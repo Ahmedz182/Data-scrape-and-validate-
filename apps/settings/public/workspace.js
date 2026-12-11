@@ -1183,6 +1183,38 @@ function review(root) {
           (detail.currentApprovedRevision ?? 'none')
       )
     );
+    if (d.target) {
+      r.append(
+        el(
+          'p',
+          'Queued target: ' +
+            d.target.record.kind +
+            ' · ' +
+            d.target.record.name +
+            ' · catalog version ' +
+            d.target.record.catalogVersion
+        )
+      );
+      r.append(
+        el(
+          'p',
+          'Provider: ' +
+            d.target.provider.name +
+            (d.target.offering
+              ? ' · Offering: ' + d.target.offering.name
+              : '') +
+            (d.target.location ? ' · Venue: ' + d.target.location.name : '')
+        )
+      );
+      if (record && record.version !== d.target.record.catalogVersion)
+        r.append(
+          el(
+            'p',
+            'This catalog record changed after queueing. Check the queued target and current mapping preview before applying values.',
+            'catalog-notice'
+          )
+        );
+    }
     const comparison = detail.comparison;
     if (comparison) {
       r.append(el('h3', 'Compare with current approval'));

@@ -1,4 +1,4 @@
-import { parseCatalogMapping, type CatalogMapping } from '../../contracts/src/index.js';
+import { parseExtractionTarget, type ExtractionTarget, parseCatalogMapping, type CatalogMapping } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { CandidateFact } from '../../contracts/src/index.js';
@@ -21,6 +21,7 @@ const sourceSchema = z.strictObject({
 export type ExtractionSource = z.infer<typeof sourceSchema>;
 
 export interface ExtractionInput {
+  target?: ExtractionTarget;
   catalogMapping?: CatalogMapping;
   providerId: string;
   recordKey: string;
@@ -33,6 +34,7 @@ export interface ExtractionInput {
 }
 
 export interface ExtractionRequest {
+  target?: ExtractionTarget;
   recordKey: string;
   schema: unknown;
   sources: readonly ExtractionSource[];
@@ -65,6 +67,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
   const providerId = text.parse(input.providerId);
   const recordKey = text.parse(input.recordKey);
   const adapterId = text.parse(adapter.id);
+  const target = input.target ? parseExtractionTarget(input.target, providerId, recordKey) : undefined;
   const timeoutMs = input.timeoutMs ?? 30_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid extraction timeout');
   input.signal?.throwIfAborted();
@@ -78,6 +81,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
     !field.types.length || field.types.some(type => !['string', 'number', 'integer', 'boolean', 'null'].includes(type))
   )) throw new Error('Only 1–100 flat scalar fields are supported');
   const catalogMapping = input.catalogMapping ? parseCatalogMapping(input.catalogMapping, fields) : undefined;
+  if (target && catalogMapping && target.record.kind !== catalogMapping.targetKind) throw new Error('Extraction target and mapping record types differ');
   const validate = compileSchema(schema);
   const properties = schema.properties as Record<string, unknown>;
   // Compile before calling a provider, so unsupported field schemas fail locally.
@@ -104,7 +108,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
     signal.throwIfAborted();
     // The adapter receives a separate copy; it cannot alter the evidence used by QA.
     response = await Promise.race([
-      adapter.extract(structuredClone({ recordKey, schema, sources, rules, ...(context ? { context: context.included } : {}) }), { signal }), aborted
+      adapter.extract(structuredClone({ recordKey, schema, sources, rules, ...(target ? { target } : {}), ...(context ? { context: context.included } : {}) }), { signal }), aborted
     ]);
     signal.throwIfAborted();
   } finally {
@@ -159,7 +163,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
   const validation = validate(data);
   const entityId = createHash('sha256').update(JSON.stringify([providerId, recordKey])).digest('hex');
   const draft = {
-    formatVersion: 1 as const, providerId, recordKey, entityId, schema, rules,
+    formatVersion: 1 as const, providerId, recordKey, entityId, schema, rules, ...(target ? { target } : {}),
     sources: sources.map(source => ({
       sourceUrl: source.sourceUrl, pageVersionId: source.pageVersionId,
       textSha256: createHash('sha256').update(source.text).digest('hex')

@@ -226,6 +226,13 @@ it.skipIf(!enabled)(
         )
       ).toBe(true);
       await page.setViewportSize({ width: 1440, height: 1050 });
+      expect(
+        await page
+          .getByText('Queued target: location · Venue · catalog version 1', {
+            exact: true
+          })
+          .count()
+      ).toBe(1);
       f = page.locator('.work-form');
       await f.locator('[name="reviewer"]').fill('Ahmed');
       await f.locator('[name="reason"]').fill('Confirmed source quote');

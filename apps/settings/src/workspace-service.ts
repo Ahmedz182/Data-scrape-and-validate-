@@ -1,4 +1,5 @@
 import {
+  buildExtractionTarget,
   resolveCatalogValues,
   projectCatalogFields,
   catalogMappingTargets,
@@ -653,6 +654,7 @@ export function createWorkspaceService(options: {
               'Choose a matching catalog record for this mapped recipe'
             );
           const plan = prepareExtractionPlan(db, {
+            target: buildExtractionTarget(records, record.id),
             providerId: input.providerId,
             pageVersionIds: row.pageIds,
             schema: recipe.schema,
@@ -800,6 +802,10 @@ export function createWorkspaceService(options: {
         );
         const jobId = randomUUID();
         const result = scheduleExtraction(db, {
+          target: buildExtractionTarget(
+            db.listCatalogRecords(input.providerId),
+            input.recordKey
+          ),
           id: jobId,
           providerId: input.providerId,
           recordKey: input.recordKey,

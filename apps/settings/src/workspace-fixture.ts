@@ -15,6 +15,7 @@ export async function workspaceFixture(
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'scraper-workspace-')),
     db = openStorage(join(directory, 'settings.sqlite'));
+  const extractionTargets: unknown[] = [];
   let calls = 0,
     crawls = 0;
   const app = createSettingsServer({
@@ -27,6 +28,7 @@ export async function workspaceFixture(
       fetch: async (_url, init) => {
         calls++;
         const data = JSON.parse(JSON.parse(String(init?.body)).input).data;
+        extractionTargets.push(structuredClone(data.target ?? null));
         const facts = {
           facts: [
             {
@@ -95,6 +97,7 @@ export async function workspaceFixture(
     cookie,
     call,
     calls: () => calls,
+    targets: () => structuredClone(extractionTargets),
     crawls: () => crawls,
     close: async () => {
       await app.close();

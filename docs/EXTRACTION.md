@@ -59,3 +59,12 @@ Provider profiles can now be edited and checked in the [local Settings app](SETT
 ## Captured evidence review
 
 The local review UI now compares a draft's scalar projection with the currently approved revision and displays field-specific facts, quotations, rules and QA blockers. The authenticated `/api/workspace/draft/source` read requires provider ID, revision ID, page ID and field name. It verifies draft ownership and field/page evidence membership, then reads a bounded local snapshot, validates its HTML hash and checks the normalized-text SHA-256 against the immutable draft. Only exact literal quote matches yield offsets. No external fetch or model call occurs. This review aid does not add semantic entailment checking, make unresolved facts approvable or change the approval/export contract. See [the workspace review flow](SETTINGS_APP.md#review-evidence-and-compare-revisions).
+
+
+## Frozen catalog targets
+
+New jobs created from the workspace, including batch previews, carry an optional version-1 `target`: the record UUID, kind, name and catalog version, the provider reference, and applicable offering and venue references. A session uses its own venue even when its offering has a different primary venue. These are minimal catalog labels; no editorial values, source identities, raw metadata or current pricing are included. Reference labels are bounded to 255 characters and references use domain UUIDs. This target metadata is separate from the recipe's character-budgeted context.
+
+The target is validated against job provider/record identity, included in the immutable plan and draft hash, passed as data to the adapter, bound during publication and retained in approved exports. Adapter mutations cannot change the frozen draft. Review displays queued labels/version and flags a changed current record version. Catalog edits after queueing do not rewrite the target or its source selection. Older targetless jobs/drafts remain compatible and retain their original envelope shape.
+
+The provider instructions treat target labels as untrusted selectors, not observed evidence. They request unknown values when a page cannot distinguish the target. Exact page-version/quote checks still apply to every observed value. The shared-page test uses a deterministic adapter; it demonstrates context delivery, not real-model semantic accuracy. Automatic entity discovery, semantic entailment checking, date/venue conflict resolution and authenticated live-provider acceptance remain pending.

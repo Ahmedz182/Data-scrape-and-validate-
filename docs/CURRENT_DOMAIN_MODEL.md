@@ -48,3 +48,8 @@ Lookup order is offering → its primary location → provider, or session → o
 ## Batch extraction plans
 
 The local workspace can preview and atomically queue up to 25 existing records for one provider. Each row independently selects its source pages, recipe and connection. Previewed schemas/rules/context/mappings and page snapshots are frozen; application remains an explicit per-record review step. This is queue convenience rather than automatic multi-record extraction or creation. The batch does not relax ownership, hold, archive, evidence or AI-start controls. See [the workspace flow](SETTINGS_APP.md#queue-several-extractions).
+
+
+## Extraction target identity
+
+New workspace plans carry minimal frozen UUID/name/version references for the selected record, provider and applicable offering/session venue. These references help an adapter distinguish the intended record on shared pages; they are not source facts and never populate observed values without accepted source evidence. Job publication binds the target along with schema/rules/context/mappings. Review and approved exports retain the queued selection. See [the extraction target contract](EXTRACTION.md#frozen-catalog-targets). This does not implement automatic multi-record discovery or prove real-model matching accuracy.

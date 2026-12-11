@@ -121,6 +121,7 @@ export function reviewStorage(db: DatabaseSync) {
           const draft = parsed.document;
           return { entityId: parsed.entityId, recordKey: parsed.recordKey, revisionId: String(row.hash),
             ...(draft.catalogMapping ? { catalogMapping: draft.catalogMapping, catalogPatch: projectCatalogFields({}, draft.data, draft.catalogMapping, draft.catalogMapping.targetKind).fields } : {}),
+            ...(draft.target ? { target: draft.target } : {}),
             schema: draft.schema, data: draft.data, facts: draft.facts, sources: parsed.sources,
             review: { id: String(row.id), reviewer: String(row.reviewer), reason: String(row.reason),
               createdAt: Number(row.created_at), allowInferred: row.allow_inferred === 1 } };

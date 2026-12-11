@@ -5,6 +5,7 @@ import { canonicalJson } from '../../configuration/src/index.js';
 import { parseExtractionPlan } from './extraction-plan.js';
 import { parseExtractionSnapshot, saveExtractionRevisionInTransaction } from './extractions.js';
 import { selectContext } from '../../context-engine/src/index.js';
+import { parseExtractionTarget } from '../../contracts/src/index.js';
 import { catalogStorage } from './catalog.js';
 import { providerProfileStorage } from './provider-profiles.js';
 
@@ -51,6 +52,7 @@ export function extractionJobStorage(db: DatabaseSync) {
       if (![job.id, job.providerId, job.recordKey, job.adapterId].every(isText) || !time(job.now) ||
           !Number.isSafeInteger(job.maxAttempts) || job.maxAttempts < 1 || job.maxAttempts > 10) throw new Error('Invalid extraction job');
       const plan = loadPlan(job.configurationHash);
+      if (plan.target) parseExtractionTarget(plan.target, job.providerId, job.recordKey);
       for (const source of plan.sources) {
         if (!db.prepare('SELECT 1 FROM page_observations WHERE provider_id=? AND job_id=? AND final_url=? AND hash=?').get(job.providerId, source.pageVersionId, source.sourceUrl, source.snapshotHash)) {
           throw new Error('Missing or cross-provider extraction plan source');
@@ -118,6 +120,7 @@ export function extractionJobStorage(db: DatabaseSync) {
         const plan = loadPlan(job.configurationHash);
         const draft = parseExtractionSnapshot(snapshot);
         if (draft.providerId !== job.providerId || draft.recordKey !== job.recordKey ||
+            !equal(draft.document.target ?? null, plan.target ?? null) ||
             !equal(draft.document.catalogMapping ?? null, plan.catalogMapping ?? null) ||
             !equal(draft.document.schema, plan.schema) || !equal(draft.document.rules, plan.rules) ||
             !equal(draft.document.context ?? null, plan.context ? selectContext(plan.context) : null) ||
