@@ -72,7 +72,7 @@ it('freezes recipes and scopes crawl claims and cancellation without touching ot
         const saved = db.saveRecipe(recipe, randomUUID(), null);
         expect(() => db.saveRecipe(recipe, saved.id, null)).toThrow(/refresh/);
         expect(db.listRecipes()[0]?.name).toBe('Names');
-        expect(() => db.saveRecipe({ ...recipe, schema: { type: 'object', properties: { nested: { type: 'object' } } } }, randomUUID(), null)).toThrow(/flat/);
+        expect(() => db.saveRecipe({ ...recipe, schema: { type: 'object', properties: { nested: { type: 'object' } } } }, randomUUID(), null)).toThrow(/closed/);
         const run = () => { const id = randomUUID(); db.createRun({ id, providerId: p.id, configurationHash: saved.configurationHash }); db.registerWorkspaceRun(id); db.enqueueJob({ id: randomUUID(), providerId: p.id, runId: id, url: 'https://example.com', maxAttempts: 1, now: 0 }); return id; };
         const a = run(), b = run();
         const lease = db.claimJob(0, 100, a)!;

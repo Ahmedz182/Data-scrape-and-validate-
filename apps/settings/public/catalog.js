@@ -14,6 +14,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     pre,
     download
   } = helpers;
+  let renderVersion = 0;
   let records = [],
     route,
     root;
@@ -676,6 +677,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
             ['offerings', 'Offerings · ' + offerings.length],
             ['sessions', 'Sessions · ' + sessions.length],
             ['details', 'Details'],
+            ['effective', 'Effective values'],
             ['history', 'History']
           ]
         : record.kind === 'location'
@@ -684,16 +686,19 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
               ['offerings', 'Offerings · ' + offerings.length],
               ['sessions', 'Sessions · ' + sessions.length],
               ['details', 'Details'],
+              ['effective', 'Effective values'],
               ['history', 'History']
             ]
           : record.kind === 'offering'
             ? [
                 ['sessions', 'Sessions · ' + sessions.length],
                 ['details', 'Details'],
+                ['effective', 'Effective values'],
                 ['history', 'History']
               ]
             : [
                 ['details', 'Details'],
+                ['effective', 'Effective values'],
                 ['history', 'History']
               ];
     tabs(
@@ -702,6 +707,90 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     );
     if (!sections.some(([id]) => id === tab)) {
       empty(root, 'Section not found', 'Choose a section above.');
+      return;
+    }
+    if (tab === 'effective') {
+      const currentRender = renderVersion,
+        requestedHash = location.hash;
+      const effective = await api(
+        'catalog/effective?providerId=' +
+          encodeURIComponent(record.providerId) +
+          '&id=' +
+          encodeURIComponent(record.id)
+      );
+      // Navigation can change while the authenticated read is in flight.
+      if (
+        currentRender !== renderVersion ||
+        requestedHash !== location.hash ||
+        !root.isConnected
+      )
+        return;
+      const section = panel('Effective values', root);
+      section.append(
+        el(
+          'p',
+          'Inspect inherited values and the catalog record that supplies each one. Stored fields stay unchanged.'
+        )
+      );
+      section.append(
+        el(
+          'p',
+          'Null or missing fields fall back to the parent. Explicit empty values, false and zero stop inheritance. Objects and lists are inherited as a whole; their contents are not merged.'
+        )
+      );
+      const chain = el('p', undefined, 'muted');
+      chain.append('Lookup order: ');
+      effective.lineage.forEach((entry, i) => {
+        if (i) chain.append(' → ');
+        chain.append(
+          link(
+            kinds[entry.kind] + ' · ' + entry.name,
+            '#catalog/' + entry.kind + '/' + entry.recordId
+          )
+        );
+      });
+      section.append(chain);
+      table(
+        ['Field', 'Stored here', 'Effective value', 'Value comes from'],
+        effective.fields.map((entry) => {
+          const source = el('span');
+          if (entry.source) {
+            source.append(
+              entry.inherited ? 'Inherited from ' : 'This record · '
+            );
+            source.append(
+              link(
+                entry.source.name,
+                '#catalog/' + entry.source.kind + '/' + entry.source.recordId
+              )
+            );
+            source.append(
+              ' · version ' +
+                entry.source.version +
+                ' · ' +
+                entry.source.fieldPath
+            );
+          } else source.append('Not provided in this chain');
+          return [
+            formatLabel(entry.path),
+            entry.stored.present
+              ? valueNode(entry.stored.value, entry.path)
+              : 'Missing (inherit)',
+            entry.effective.present
+              ? valueNode(entry.effective.value, entry.path)
+              : 'Not provided',
+            source
+          ];
+        }),
+        section
+      );
+      section.append(
+        el(
+          'p',
+          'This view shows stored catalog values. Source quotes remain in extraction reviews. It does not release holds or change exports.',
+          'muted'
+        )
+      );
       return;
     }
     if (tab === 'history') {
@@ -931,7 +1020,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         basics,
         'Description',
         'description',
-        e.fields.description ?? '',
+        kind === 'offering' &&
+          e.fields.description &&
+          typeof e.fields.description === 'object'
+          ? (e.fields.description.overview ?? '')
+          : (e.fields.description ?? ''),
         'textarea'
       );
     if (kind === 'session') {
@@ -1071,6 +1164,18 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           v.description === '' && e.fields.description === null
             ? null
             : v.description;
+      if (kind === 'offering' && Object.hasOwn(fields, 'description')) {
+        const old = e.fields.description;
+        const previous =
+          old && typeof old === 'object' ? (old.overview ?? '') : (old ?? '');
+        fields.description =
+          v.description === previous
+            ? old
+            : {
+                ...(old && typeof old === 'object' ? old : {}),
+                overview: v.description
+              };
+      }
       if (kind === 'session') {
         fields.is_perpetual =
           v.perpetual === '' ? null : v.perpetual === 'true';
@@ -1156,6 +1261,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   }
   return {
     async render(target, state) {
+      renderVersion++;
       root = target;
       records = state.records;
       route = new URL(

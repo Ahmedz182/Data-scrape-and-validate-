@@ -1,6 +1,20 @@
+import {auditCatalog} from './catalog-quality.js';
+import {
+  structuredFieldTemplates,
+  buildExtractionTarget,
+  resolveCatalogValues,
+  projectCatalogFields,
+  catalogMappingTargets,
+  type CatalogKind
+} from '../../../packages/contracts/src/index.js';
+import { matchesBrowserPolicy } from './browser-runtime.js';
+import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
+import { discoverHtmlRecords, htmlDiscoverySchema } from '../../../packages/crawler/src/html-discovery.js';
+import { discoverStructuredData } from '../../../packages/crawler/src/structured-discovery.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { compareReviewValues } from './review-comparison.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -9,6 +23,7 @@ import {
 } from '../../../packages/providers/src/index.js';
 import type { VerificationDependencies } from '../../../packages/providers/src/verification.js';
 import {
+  prepareExtractionPlan,
   scheduleExtraction,
   processNextExtraction
 } from '../../../packages/orchestration/src/index.js';
@@ -39,6 +54,7 @@ export function createWorkspaceService(options: {
   dependencies?:
     Omit<VerificationDependencies, 'environment' | 'signal'> | undefined;
   crawlTransport?: GuardedTransport | undefined;
+  browserRuntime?: CollectionBrowserRuntime | undefined;
   domainBaseline?: unknown;
   referenceHierarchy?: unknown;
 }) {
@@ -99,12 +115,180 @@ export function createWorkspaceService(options: {
     > {
       if (!path.startsWith('/api/workspace/')) return undefined;
       const respond = (data: unknown, status = 200) => ({ status, data });
+      if (method === 'POST' && path === '/api/workspace/discovery/scan') {
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            pageIds: z.array(id).min(1).max(5),
+            html: htmlDiscoverySchema.optional()
+          })
+          .parse(body);
+        if (new Set(input.pageIds).size !== input.pageIds.length)
+          throw new Error('Choose unique source pages');
+        provider(input.providerId);
+        const pages = db.listPages(input.providerId),
+          candidates: unknown[] = [],
+          warnings: string[] = [],
+          sources: unknown[] = [];
+        let remaining = 5000000;
+        for (const pageId of input.pageIds) {
+          const page = db.getPageObservation(input.providerId, pageId),
+            metadata = pages.find((p) => p.id === pageId);
+          if (!page || !metadata)
+            throw new Error('Unknown or cross-provider discovery source');
+          if (remaining < 1)
+            throw new Error('Discovery source byte budget exceeded');
+          const bytes = await snapshots().read(page.snapshotHash, remaining);
+          remaining -= bytes.byteLength;
+          const discovered = input.html ? discoverHtmlRecords(bytes.toString('utf8'),page.sourceUrl,input.html) : discoverStructuredData(bytes.toString('utf8'),page.sourceUrl);
+          const source = {
+            ...page,
+            sourceKind: metadata.sourceKind,
+            observedAt: metadata.observedAt
+          };
+          sources.push(source);
+          warnings.push(
+            ...discovered.warnings.map((w) => page.sourceUrl + ': ' + w)
+          );
+          for (const candidate of discovered.candidates) {
+            if (candidates.length >= 50) break;
+            candidates.push({ ...candidate, source });
+          }
+          if (candidates.length >= 50) {
+            warnings.push(
+              'Scan limited to 50 candidates; additional pages/nodes may not be included.'
+            );
+            break;
+          }
+        }
+        const report = {
+          formatVersion: 1,
+          kind: 'structured_discovery',
+          providerId: input.providerId,
+          sources,
+          candidates,
+          warnings
+        };
+        const snapshot = createConfigurationSnapshot(
+          JSON.parse(JSON.stringify(report))
+        );
+        db.saveConfiguration(snapshot);
+        return respond({ ...report, scanHash: snapshot.hash }, 201);
+      }
+      if (method === 'POST' && path === '/api/workspace/discovery/create') {
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            scanHash: hash,
+            candidateKey: hash,
+            locationId: z.uuid().nullable().default(null),
+            offeringId: z.uuid().nullable().default(null),
+            activity: z
+              .enum(['sports', 'classes', 'parties', 'camps'])
+              .optional(),
+            reason: z.string().trim().min(1).max(255)
+          })
+          .parse(body);
+        const snapshot = db.getConfiguration(input.scanHash);
+        if (
+          !snapshot ||
+          createConfigurationSnapshot(JSON.parse(snapshot.json)).hash !==
+            input.scanHash
+        )
+          throw new Error('Unknown discovery scan');
+        const report = JSON.parse(snapshot.json);
+        if (
+          report.kind !== 'structured_discovery' ||
+          report.formatVersion !== 1 ||
+          report.providerId !== input.providerId
+        )
+          throw new Error('Cross-provider discovery scan');
+        const candidate = report.candidates.find(
+          (c: { key: string }) => c.key === input.candidateKey
+        );
+        if (!candidate) throw new Error('Unknown discovery candidate');
+        const page = db.getPageObservation(
+          input.providerId,
+          candidate.source.pageVersionId
+        );
+        if (
+          !page ||
+          page.snapshotHash !== candidate.source.snapshotHash ||
+          page.sourceUrl !== candidate.source.sourceUrl
+        )
+          throw new Error('Discovery source changed; refresh and scan again');
+        await snapshots().read(page.snapshotHash, 5000000);
+        if (
+          (candidate.kind === 'location' &&
+            (input.locationId || input.offeringId)) ||
+          (candidate.kind === 'offering' &&
+            (!input.locationId || input.offeringId)) ||
+          (candidate.kind === 'session' &&
+            (!input.locationId || !input.offeringId))
+        )
+          throw new Error('Choose the required parents for this record type');
+        if (candidate.kind === 'offering' && !input.activity)
+          throw new Error('Choose an activity for this offering');
+        if (candidate.kind !== 'offering' && input.activity)
+          throw new Error('Unexpected activity selection');
+        const fields = {
+          ...candidate.fields,
+          ...(candidate.kind === 'offering'
+            ? { activity: input.activity }
+            : {}),
+          source_url: page.sourceUrl,
+          raw_extraction: {
+            method: candidate.method==='html'?'html-review-v1':'jsonld-review-v1',
+            scanHash: input.scanHash,
+            candidateKey: candidate.key,
+            pageVersionId: page.pageVersionId,
+            snapshotHash: page.snapshotHash,
+            sourceKind: candidate.source.sourceKind,
+            observedAt: candidate.source.observedAt,
+            block: candidate.block,
+            pointer: candidate.pointer,
+            types: candidate.types,
+            identityUri: candidate.identityUri,
+            observations: candidate.observations
+          }
+        };
+        const result = db.createDiscoveredRecord({
+          providerId: input.providerId,
+          candidateKey: candidate.key,
+          kind: candidate.kind,
+          identityUri: candidate.identityUri,
+          fields,
+          locationId: input.locationId,
+          offeringId: input.offeringId,
+          reason: input.reason
+        });
+        return respond(result, result.created ? 201 : 200);
+      }
+      if (method === 'GET' && path === '/api/workspace/catalog/quality') {
+        const providerId = z.uuid().parse(search.get('providerId'));
+        provider(providerId);
+        return respond(auditCatalog(db.listCatalogRecords(providerId)));
+      }
+      if (method === 'GET' && path === '/api/workspace/catalog/effective') {
+        const providerId = z.uuid().parse(search.get('providerId'));
+        const recordId = z.uuid().parse(search.get('id'));
+        return respond(
+          resolveCatalogValues(db.listCatalogRecords(providerId), recordId)
+        );
+      }
       if (method === 'GET' && path === '/api/workspace/state') {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          browser: {
+            configured: !!options.browserRuntime,
+            mode: 'isolated_container',
+            code: options.browserRuntime ? 'configured' : 'not_provisioned'
+          },
           providers: db.listProviders(),
           records,
+          structuredFieldTemplates,
+          catalogMappingTargets,
           recipes: db.listRecipes(),
           runs: providerId
             ? db
@@ -131,6 +315,9 @@ export function createWorkspaceService(options: {
                     done:
                       Number(row.done) +
                       children.reduce((n, c) => n + Number(c.done), 0),
+                    needsBrowser:
+                      Number(row.needsBrowser) +
+                      children.reduce((n, c) => n + Number(c.needsBrowser), 0),
                     failed:
                       Number(row.failed) +
                       children.reduce((n, c) => n + Number(c.failed), 0),
@@ -143,14 +330,11 @@ export function createWorkspaceService(options: {
             : [],
           sources: providerId ? db.listPages(providerId) : [],
           extractionJobs: providerId
-            ? db
-                .listExtractionJobs(providerId)
-                .map((row) => ({
-                  ...row,
-                  active: extractions.has(String(row.id)),
-                  operationStatus:
-                    extractions.get(String(row.id))?.status ?? null
-                }))
+            ? db.listExtractionJobs(providerId).map((row) => ({
+                ...row,
+                active: extractions.has(String(row.id)),
+                operationStatus: extractions.get(String(row.id))?.status ?? null
+              }))
             : [],
           drafts: providerId ? db.listDrafts(providerId) : []
         });
@@ -186,7 +370,7 @@ export function createWorkspaceService(options: {
           baseline: options.domainBaseline ?? null,
           example: options.referenceHierarchy ?? null,
           limitations: [
-            'Flat scalar AI extraction is supported. Nested Gaggle mapping and Povio payload conformance are still pending.',
+            'Bounded list and structured schedule extraction is supported. Full taxonomy validation and Povio payload conformance remain pending.',
             'Catalog editing/import is local. Nothing is sent to Povio.'
           ]
         });
@@ -242,6 +426,11 @@ export function createWorkspaceService(options: {
           )
             throw new Error('Source lease expired');
           db.markManualSource(pageId);
+          db.recordPageClassification(
+            input.providerId,
+            pageId,
+            classifyPage(input.html).kind
+          );
         } catch (error) {
           db.finishJob(pageId, String(job.lease_token), Date.now(), false);
           throw error;
@@ -254,6 +443,11 @@ export function createWorkspaceService(options: {
         const page = db.getPageObservation(providerId, pageId);
         if (!page) throw new Error('Unknown source');
         const bytes = await snapshots().read(page.snapshotHash, 5000000);
+        db.recordPageClassification(
+          providerId,
+          pageId,
+          classifyPage(bytes.toString('utf8')).kind
+        );
         const parsed = parseHtml(bytes.toString('utf8'), page.sourceUrl, [
           new URL(page.sourceUrl).origin
         ]);
@@ -271,10 +465,13 @@ export function createWorkspaceService(options: {
             url: z.string().trim().min(1).max(2048),
             maxPages: z.number().int().min(1).max(100).default(20),
             maxDepth: z.number().int().min(0).max(5).default(2),
+            renderJavascript: z.boolean().default(false),
             consent: z.literal(true)
           })
           .parse(body);
         snapshots();
+        if (input.renderJavascript && !options.browserRuntime)
+          throw new Error('renderer_not_configured');
         if (crawls.size >= 2) throw new Error('crawl_busy');
         const url = new URL(
           input.url.includes('://') ? input.url : 'https://' + input.url
@@ -329,7 +526,10 @@ export function createWorkspaceService(options: {
           url: url.href,
           maxPages: input.maxPages,
           maxDepth: input.maxDepth,
-          websiteAliases: true
+          websiteAliases: true,
+          browser: input.renderJavascript
+            ? options.browserRuntime?.policy
+            : undefined
         });
         db.registerCollection(rootRunId, input.maxPages, input.maxDepth);
         await service.handle(
@@ -453,6 +653,11 @@ export function createWorkspaceService(options: {
         );
         if (!configuration) throw new Error('Run policy missing');
         const policy = JSON.parse(configuration.json);
+        if (
+          policy.browser &&
+          !matchesBrowserPolicy(policy.browser, options.browserRuntime)
+        )
+          throw new Error('renderer_changed');
         const controller = new AbortController();
         const operation: Task = {
           controller,
@@ -470,7 +675,10 @@ export function createWorkspaceService(options: {
                 rootRunId: input.id,
                 providerId: input.providerId,
                 signal: controller.signal,
-                transport: options.crawlTransport
+                transport: options.crawlTransport,
+                browserRuntime: policy.browser
+                  ? options.browserRuntime
+                  : undefined
               });
               return;
             }
@@ -484,7 +692,8 @@ export function createWorkspaceService(options: {
                     ...(init.signal ? [init.signal] : [])
                   ])
                 }),
-              policy.intervalMs
+              policy.intervalMs,
+              { allowedRedirectOrigins: policy.http.allowedOrigins }
             );
             const scoped = {
               ...db,
@@ -548,6 +757,171 @@ export function createWorkspaceService(options: {
         })();
         return respond({ state: 'running' }, 202);
       }
+      if (
+        method === 'POST' &&
+        path === '/api/workspace/extractions/batch/preview'
+      ) {
+        const rowSchema = z.strictObject({
+          recordKey: z.uuid(),
+          recipeId: id,
+          profileId: id,
+          pageIds: z.array(id).min(1).max(20),
+          recipeHash: hash,
+          profileHash: hash,
+          recordVersion: z.number().int().min(1)
+        });
+        const input = z
+          .strictObject({
+            providerId: z.uuid(),
+            rows: z.array(rowSchema).min(1).max(25)
+          })
+          .parse(body);
+        if (
+          new Set(input.rows.map((row) => row.recordKey)).size !==
+          input.rows.length
+        )
+          throw new Error('Choose each catalog record once per batch');
+        const records = db.listCatalogRecords(input.providerId),
+          recipes = db.listRecipes(),
+          profiles = db.listProviderProfiles();
+        const entries = input.rows.map((row) => {
+          const record = records.find((r) => r.id === row.recordKey);
+          const recipe = recipes.find((r) => r.id === row.recipeId);
+          const profile = profiles.find((p) => p.profile.id === row.profileId);
+          if (!record)
+            throw new Error('Unknown or cross-provider catalog record');
+          if (record.effectiveDiscarded || record.version !== row.recordVersion)
+            throw new Error(
+              'Catalog record changed or is archived; refresh and rebuild this batch row'
+            );
+          if (!recipe || recipe.configurationHash !== row.recipeHash)
+            throw new Error(
+              'Recipe changed; refresh and rebuild this batch row'
+            );
+          if (
+            !profile?.profile.enabled ||
+            profile.configurationHash !== row.profileHash
+          )
+            throw new Error(
+              'AI connection changed; refresh and rebuild this batch row'
+            );
+          if (
+            recipe.catalogMapping &&
+            recipe.catalogMapping.targetKind !== record.kind
+          )
+            throw new Error(
+              'Choose a matching catalog record for this mapped recipe'
+            );
+          const plan = prepareExtractionPlan(db, {
+            target: buildExtractionTarget(records, record.id),
+            providerId: input.providerId,
+            pageVersionIds: row.pageIds,
+            schema: recipe.schema,
+            rules: recipe.rules,
+            context: recipe.context,
+            ...(recipe.catalogMapping
+              ? { catalogMapping: recipe.catalogMapping }
+              : {}),
+            timeoutMs: profile.profile.timeoutMs,
+            generation: db.nextExtractionGeneration(input.providerId, record.id)
+          });
+          return {
+            id: randomUUID(),
+            providerId: input.providerId,
+            recordKey: record.id,
+            adapterId: profile.adapterId,
+            maxAttempts: Math.min(3, profile.profile.maxCalls),
+            configuration: createConfigurationSnapshot(
+              JSON.parse(JSON.stringify(plan))
+            ),
+            recordVersion: record.version,
+            profileId: profile.profile.id,
+            profileHash: profile.configurationHash,
+            summary: {
+              recordName: String(record.fields.name),
+              recordKind: record.kind,
+              recipeName: recipe.name,
+              recipeHash: recipe.configurationHash,
+              profileId: profile.profile.id,
+              model: profile.profile.model,
+              sourceUrls: plan.sources.map((s) => s.sourceUrl),
+              mappedFields: plan.catalogMapping?.fields ?? []
+            }
+          };
+        });
+        const snapshot = createConfigurationSnapshot(
+          JSON.parse(
+            JSON.stringify({
+              formatVersion: 1,
+              kind: 'workspace_extraction_batch',
+              providerId: input.providerId,
+              entries
+            })
+          )
+        );
+        db.saveConfiguration(snapshot);
+        return respond(
+          {
+            previewHash: snapshot.hash,
+            rows: entries.map((e) => e.summary),
+            count: entries.length
+          },
+          201
+        );
+      }
+      if (method === 'POST' && path === '/api/workspace/extractions/batch') {
+        const input = z
+          .strictObject({ providerId: z.uuid(), previewHash: hash })
+          .parse(body);
+        const snapshot = db.getConfiguration(input.previewHash);
+        if (
+          !snapshot ||
+          createConfigurationSnapshot(JSON.parse(snapshot.json)).hash !==
+            input.previewHash
+        )
+          throw new Error('Missing or invalid batch preview');
+        const batch = JSON.parse(snapshot.json);
+        if (
+          batch.kind !== 'workspace_extraction_batch' ||
+          batch.formatVersion !== 1 ||
+          batch.providerId !== input.providerId ||
+          !Array.isArray(batch.entries) ||
+          !batch.entries.length ||
+          batch.entries.length > 25
+        )
+          throw new Error('Invalid or cross-provider batch preview');
+        const records = db.listCatalogRecords(input.providerId),
+          profiles = db.listProviderProfiles();
+        for (const entry of batch.entries) {
+          if (entry.providerId !== input.providerId)
+            throw new Error('Cross-provider batch entry');
+          // A retry returns the same job IDs even after those jobs have run or been cancelled.
+          if (db.getExtractionJob(input.providerId, entry.id)) continue;
+          const record = records.find((r) => r.id === entry.recordKey),
+            profile = profiles.find((p) => p.profile.id === entry.profileId);
+          if (
+            !record ||
+            record.effectiveDiscarded ||
+            record.version !== entry.recordVersion
+          )
+            throw new Error(
+              'Catalog record changed; refresh and preview the batch again'
+            );
+          if (
+            !profile?.profile.enabled ||
+            profile.configurationHash !== entry.profileHash ||
+            profile.adapterId !== entry.adapterId
+          )
+            throw new Error(
+              'AI connection changed; refresh and preview the batch again'
+            );
+        }
+        const jobs = db.enqueueExtractionBatch(batch.entries);
+        return respond(
+          { previewHash: input.previewHash, jobs, count: jobs.length },
+          201
+        );
+      }
       if (method === 'POST' && path === '/api/workspace/extractions') {
         const input = z
           .strictObject({
@@ -568,16 +942,36 @@ export function createWorkspaceService(options: {
           .listRecipes()
           .find((entry) => entry.id === input.recipeId);
         if (!recipe) throw new Error('Choose a saved recipe');
+        if (
+          recipe.catalogMapping &&
+          !db
+            .listCatalogRecords(input.providerId)
+            .some(
+              (record) =>
+                record.id === input.recordKey &&
+                record.kind === recipe.catalogMapping!.targetKind
+            )
+        )
+          throw new Error(
+            'Choose a matching catalog record for this mapped recipe'
+          );
         const generation = db.nextExtractionGeneration(
           input.providerId,
           input.recordKey
         );
         const jobId = randomUUID();
         const result = scheduleExtraction(db, {
+          target: buildExtractionTarget(
+            db.listCatalogRecords(input.providerId),
+            input.recordKey
+          ),
           id: jobId,
           providerId: input.providerId,
           recordKey: input.recordKey,
           adapterId: selected.adapterId,
+          ...(recipe.catalogMapping
+            ? { catalogMapping: recipe.catalogMapping }
+            : {}),
           schema: recipe.schema,
           rules: recipe.rules,
           context: recipe.context,
@@ -665,6 +1059,68 @@ export function createWorkspaceService(options: {
         })();
         return respond({ state: 'running' }, 202);
       }
+      if (method === 'GET' && path === '/api/workspace/draft/source') {
+        const providerId = id.parse(search.get('providerId')),
+          revisionId = hash.parse(search.get('id')),
+          pageId = id.parse(search.get('pageId')),
+          fieldPath = id.parse(search.get('field'));
+        const snapshot = db.getExtractionRevision(providerId, revisionId);
+        if (!snapshot) throw new Error('Unknown draft');
+        const { document, sources } = parseExtractionSnapshot(snapshot);
+        const source = sources.find((s) => s.pageVersionId === pageId);
+        const fact = document.facts.find(
+          (f: { fieldPath: string }) => f.fieldPath === fieldPath
+        );
+        const evidence = fact?.evidence.filter(
+          (e: { pageVersionId: string; sourceUrl: string }) =>
+            e.pageVersionId === pageId && e.sourceUrl === source?.sourceUrl
+        );
+        if (!source || !evidence?.length)
+          throw new Error('Source is not evidence for this draft field');
+        const page = db.getPageObservation(providerId, pageId);
+        if (!page || page.sourceUrl !== source.sourceUrl)
+          throw new Error('draft_source_unavailable');
+        let bytes: Buffer;
+        try {
+          bytes = await snapshots().read(page.snapshotHash, 5000000);
+        } catch {
+          throw new Error('draft_source_unavailable');
+        }
+        const parsed = parseHtml(bytes.toString('utf8'), source.sourceUrl, [
+          new URL(source.sourceUrl).origin
+        ]);
+        const sourceDocument = document.sources.find(
+          (s: { pageVersionId: string }) => s.pageVersionId === pageId
+        );
+        const textSha256 = createHash('sha256')
+          .update(parsed.text)
+          .digest('hex');
+        if (
+          parsed.text.length > 100000 ||
+          textSha256 !== sourceDocument.textSha256
+        )
+          throw new Error('draft_source_mismatch');
+        const quotes = evidence.map((entry: { snippet: string }) => {
+          const start = parsed.text.indexOf(entry.snippet);
+          if (!entry.snippet || start < 0)
+            throw new Error('draft_quote_missing');
+          return {
+            snippet: entry.snippet,
+            start,
+            end: start + entry.snippet.length
+          };
+        });
+        return respond({
+          revisionId,
+          fieldPath,
+          pageVersionId: pageId,
+          sourceUrl: source.sourceUrl,
+          textSha256,
+          integrityVerified: true,
+          text: parsed.text,
+          quotes
+        });
+      }
       if (method === 'GET' && path === '/api/workspace/draft') {
         const providerId = id.parse(search.get('providerId'));
         const revisionId = hash.parse(search.get('id'));
@@ -674,7 +1130,43 @@ export function createWorkspaceService(options: {
         const approved = JSON.parse(
           db.exportApprovedRecords(providerId).json
         ).records;
+        const baseline =
+          approved.find(
+            (row: { recordKey: string }) => row.recordKey === document.recordKey
+          ) ?? null;
+        const comparison = compareReviewValues(
+          document,
+          baseline,
+          baseline?.revisionId ?? null
+        );
+        let catalogPreview: unknown = null;
+        if (document.catalogMapping) {
+          try {
+            const record = db
+              .listCatalogRecords(providerId)
+              .find((row) => row.id === document.recordKey);
+            if (!record) throw new Error('Matching catalog record is missing');
+            const projection = projectCatalogFields(
+              record.fields,
+              document.data,
+              document.catalogMapping,
+              record.kind as CatalogKind
+            );
+            catalogPreview = {
+              recordId: record.id,
+              expectedVersion: record.version,
+              changes: projection.changes
+            };
+          } catch (error) {
+            catalogPreview = {
+              error:
+                error instanceof Error ? error.message : 'Preview unavailable'
+            };
+          }
+        }
         return respond({
+          comparison,
+          catalogPreview,
           hash: revisionId,
           document,
           reviews: db.listExtractionReviews(providerId, document.recordKey),
@@ -723,20 +1215,34 @@ export function createWorkspaceService(options: {
         );
         if (
           !approved ||
-          Object.keys(approved.data).some((key) =>
-            [
-              'editorial',
-              'source_identity',
-              'program_identity',
-              'source_url',
-              'scraped_at',
-              'raw_extraction'
-            ].includes(key)
-          )
+          (!approved.catalogMapping &&
+            Object.keys(approved.data).some((key) =>
+              [
+                'msa',
+                'editorial',
+                'source_identity',
+                'program_identity',
+                'source_url',
+                'scraped_at',
+                'raw_extraction'
+              ].includes(key)
+            ))
         )
           throw new Error(
             'Only approved matching record fields can be applied'
           );
+        if (record.version !== input.expectedVersion)
+          throw new Error('Catalog record changed; refresh before applying');
+        const fields = approved.catalogMapping
+          ? projectCatalogFields(
+              record.fields,
+              approved.data,
+              approved.catalogMapping,
+              record.kind as CatalogKind
+            ).fields
+          : { ...record.fields, ...approved.data };
+        if (JSON.stringify(fields) === JSON.stringify(record.fields))
+          return respond({ ...record, unchanged: true });
         return respond(
           db.saveCatalogRecord({
             id: record.id,
@@ -745,7 +1251,7 @@ export function createWorkspaceService(options: {
             locationId: record.locationId,
             offeringId: record.offeringId,
             satelliteIds: record.satelliteIds,
-            fields: { ...record.fields, ...approved.data },
+            fields,
             onHold: record.onHold,
             discarded: record.discarded,
             expectedVersion: input.expectedVersion,

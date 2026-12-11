@@ -20,6 +20,7 @@ export function createSettingsServer(options: {
   storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
   snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
+  browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];
   domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
 }) {
@@ -48,7 +49,7 @@ export function createSettingsServer(options: {
       return { provider, executable: null };
     }));
   }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/discovery.js': ['discovery.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
   // Keep assets aligned with the server code even if a new build is written while this process runs.
   const assetBodies = new Map(Object.values(assets).map(([file]) => [file, readFileSync(join(options.staticDirectory, file))]));
   const server = createServer(async (req, res) => {
@@ -161,7 +162,7 @@ export function createSettingsServer(options: {
       send(404, { error: 'not_found' });
     } catch (error) {
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      const workspaceCode = error instanceof Error && ['crawl_busy', 'provider_archived', 'website_url_invalid'].includes(error.message) ? error.message : 'invalid_request';
+      const workspaceCode = error instanceof Error && ['draft_source_unavailable', 'draft_source_mismatch', 'draft_quote_missing', 'crawl_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed'].includes(error.message) ? error.message : 'invalid_request';
       send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode });
     }
   });

@@ -245,13 +245,13 @@ it('migrates a populated v8 database and protects job identity from mutation', a
   try {
     env.db.close(); originalClosed = true;
     const previous = new DatabaseSync(env.path);
-    try { previous.exec('DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
+    try { previous.exec('DROP TABLE workspace_page_classifications; DROP TABLE workspace_portals; DROP TABLE workspace_collections; DROP TABLE workspace_cancellations; DROP TABLE workspace_manual_sources; DROP TABLE workspace_runs; DROP TABLE workspace_recipes; DROP TABLE catalog_history; DROP TABLE catalog_records; DROP TABLE provider_verifications; DROP TABLE provider_profiles; DROP TABLE entity_identity_keys; DROP TABLE entity_identity_types; DROP INDEX extraction_entity_scope; DROP TABLE extraction_jobs; PRAGMA user_version=8;'); } finally { previous.close(); }
     reopened = openStorage(env.path);
     expect(reopened.getPageObservation('p', 'page')?.sourceUrl).toBe(url);
     scheduleExtraction(reopened, request);
     const inspect = new DatabaseSync(env.path);
     try {
-      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(14);
+      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(15);
       expect(() => inspect.exec("UPDATE extraction_jobs SET adapter_id='other'")).toThrow('Immutable extraction job identity');
     } finally { inspect.close(); }
     expect((await processNextExtraction(reopened, env.snapshots, fixture, options)).state).toBe('done');
@@ -260,4 +260,25 @@ it('migrates a populated v8 database and protects job identity from mutation', a
     if (!originalClosed) env.db.close();
     await rm(env.directory, { recursive: true, force: true });
   }
+});
+
+it('rejects mapping substitution at publication and exports the frozen nested price patch', async () => {
+ const env = await setup();
+ try {
+  const catalogMapping = {version:1 as const,targetKind:'offering' as const,fields:[{sourceField:'price',targetPath:'pricing.baseCost'}]};
+  scheduleExtraction(env.db,{...request,catalogMapping});
+  const job=env.db.claimExtractionJob('fixture',10,1000)!;
+  const sources=[{sourceUrl:url,pageVersionId:'page',text:'Camp costs 40 dollars.'}];
+  for(const substituted of [undefined,{...catalogMapping,fields:[{sourceField:'price',targetPath:'pricing.registrationDeposit'}]}]) {
+   const result=await extractRecord({providerId:'p',recordKey:'camp',schema,rules:[],sources,...(substituted?{catalogMapping:substituted}:{})},fixture);
+   expect(()=>env.db.publishExtractionJob(job.id,job.leaseToken!,11,result.snapshot)).toThrow('job plan');
+  }
+  const result=await extractRecord({providerId:'p',recordKey:'camp',schema,rules:[],sources,catalogMapping},fixture);
+  expect(env.db.publishExtractionJob(job.id,job.leaseToken!,11,result.snapshot)).toBe(true);
+  env.db.reviewExtractionRevision({id:'review',providerId:'p',revisionId:result.revisionId,decision:'approve',reviewer:'Fixture',reason:'Checked',expectedApprovedRevision:null});
+  const exported=JSON.parse(env.db.exportApprovedRecords('p').json).records[0];
+  expect(exported.catalogPatch).toEqual({pricing:{baseCost:40}});
+  expect(exported.data).toEqual({price:40});
+  expect(exported.facts[0].evidence[0].snippet).toBe('40 dollars');
+ } finally {await env.cleanup();}
 });

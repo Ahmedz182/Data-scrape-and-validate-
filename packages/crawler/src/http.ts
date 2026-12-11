@@ -8,7 +8,7 @@ export interface HttpPolicy {
   maxRedirects: number;
 }
 export interface CacheValidators { etag?: string; lastModified?: string }
-export type GuardedTransport = (url: string, init: RequestInit) => Promise<Response>;
+export type GuardedTransport = (url: string, init: RequestInit & { renderResourceType?: string }) => Promise<Response>;
 
 export async function fetchPage(input: string, policy: HttpPolicy, transport: GuardedTransport, validators: CacheValidators = {}) {
   if (![policy.timeoutMs, policy.maxBytes, policy.maxRedirects].every(Number.isSafeInteger) || policy.timeoutMs <= 0 || policy.maxBytes <= 0 || policy.maxRedirects < 0) throw new Error('Invalid HTTP limits');

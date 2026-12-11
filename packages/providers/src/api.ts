@@ -1,6 +1,6 @@
 import type { ExtractionAdapter } from '../../extraction/src/index.js';
 import type { ProviderProfile } from './profile.js';
-import { extractionInstructions, extractionPrompt, factOutputSchema, parseFactResponse } from './protocol.js';
+import { extractionInstructions, extractionPrompt, outputSchemaFor, parseFactResponse } from './protocol.js';
 
 export function apiAdapter(profile: Extract<ProviderProfile, { kind: 'api' }>, id: string,
   environment: Record<string, string | undefined>, transport: typeof fetch): ExtractionAdapter {
@@ -16,7 +16,7 @@ export function apiAdapter(profile: Extract<ProviderProfile, { kind: 'api' }>, i
       headers.authorization = 'Bearer ' + key;
       payload = { model: profile.model, store: false, tools: [], max_output_tokens: profile.maxOutputTokens,
         instructions: extractionInstructions, input: prompt,
-        text: { format: { type: 'json_schema', name: 'candidate_facts', strict: true, schema: factOutputSchema } } };
+        text: { format: { type: 'json_schema', name: 'candidate_facts', strict: true, schema: outputSchemaFor(request) } } };
     } else if (profile.provider === 'anthropic') {
       url = 'https://api.anthropic.com/v1/messages';
       headers['x-api-key'] = key; headers['anthropic-version'] = '2023-06-01';

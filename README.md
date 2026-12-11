@@ -25,8 +25,8 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
-| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
-| AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and flat draft mapping; live account verification pending | Initial foundation |
+| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and networkless container renderer implemented; local Docker rendering/isolation acceptance passed; live-provider coverage pending | In progress |
+| AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and reviewed scalar and structured catalog mappings and captured-source evidence review; live account verification pending | Initial foundation |
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Authenticated draft review, immutable history, reviewer decisions and approved JSON export | Initial foundation |
@@ -62,7 +62,7 @@ erDiagram
     LOCATION }o--o{ SESSION : satellite_venues
 ```
 
-This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The existing sparse provider/location/offering tables and generic associations do not yet implement the complete nested model, Session storage or the Povio mapping. Database constraints prevent cross-provider associations.
+This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes map evidence-checked scalar fields, bounded lists, fees, discounts and weekly/continuous schedules into supported fields of an existing record. A read-only Effective values tab shows supported inherited values and their supplying records without modifying stored fields or exports. The batch planner previews and atomically queues up to 25 existing records, with separate source selections and explicit per-job AI starts. Discover records inspects saved JSON-LD or operator-selected HTML listings and supports explicit on-hold creation of candidate locations, offerings and sessions. Quality checks report supplied domain constraints, inherited values and missing information for investigation without changing records. Full taxonomy conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
 
 ## Technology stack
 
@@ -160,6 +160,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [API and CLI provider configuration](docs/PROVIDERS.md)
 - [Entity resolution](docs/ENTITY_RESOLUTION.md)
 - [Local Settings UI and provider checks](docs/SETTINGS_APP.md)
+- [Isolated JavaScript renderer setup and local acceptance](docs/ISOLATED_RENDERER.md)
 - [Current Gaggle/Povio rules and data model](docs/CURRENT_DOMAIN_MODEL.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)

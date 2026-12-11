@@ -1,3 +1,8 @@
+import { matchesBrowserPolicy } from './browser-runtime.js';
+import type {
+  CollectionBrowserRuntime,
+  CollectionBrowserPolicy
+} from './browser-runtime.js';
 import { randomUUID } from 'node:crypto';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import { processNextJob } from '../../../packages/crawler/src/worker.js';
@@ -5,7 +10,8 @@ import { guardedTransport } from '../../../packages/crawler/src/network.js';
 import { createManagedTransport } from '../../../packages/crawler/src/robots.js';
 import {
   discoverPortals,
-  portalAllows
+  portalAllows,
+  portalAllowsResource
 } from '../../../packages/crawler/src/portals.js';
 import type { PortalScope } from '../../../packages/crawler/src/portals.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
@@ -24,6 +30,7 @@ export function createStaticRun(
     maxPages: number;
     maxDepth: number;
     websiteAliases?: boolean;
+    browser?: CollectionBrowserPolicy | undefined;
   }
 ) {
   const seed = new URL(input.url);
@@ -47,14 +54,14 @@ export function createStaticRun(
       maxRedirects: 3
     },
     intervalMs: 1000,
-    leaseMs: 25000,
+    leaseMs: input.browser ? 15000 + input.browser.timeoutMs + 15000 : 25000,
     retryDelayMs: 0,
     discovery: {
       maxPages: input.maxPages,
       maxDepth: input.maxDepth,
       maxAttempts: 2
     },
-    browser: null
+    browser: input.browser ? { ...input.browser } : null
   };
   const config = createConfigurationSnapshot(policy);
   db.saveConfiguration(config);
@@ -82,22 +89,36 @@ export async function collectWebsite(options: {
   providerId: string;
   signal: AbortSignal;
   transport?: GuardedTransport | undefined;
+  browserRuntime?: CollectionBrowserRuntime | undefined;
 }) {
   const { db, snapshots, rootRunId, providerId, signal } = options,
     collection = db.getCollection(rootRunId)!;
+  const rootPolicy = JSON.parse(String(db.getRun(rootRunId)!.json));
+  if (
+    rootPolicy.browser &&
+    !matchesBrowserPolicy(rootPolicy.browser, options.browserRuntime)
+  )
+    throw new Error('renderer_changed');
   const portals = () =>
     db.listPortals(providerId).filter((p) => p.rootRunId === rootRunId);
   const groupIds = () => [rootRunId, ...portals().map((p) => String(p.id))];
   const count = () =>
     groupIds().reduce((n, id) => n + db.listCrawlJobs(id).length, 0);
   const raw = options.transport ?? guardedTransport;
+  const websiteOrigins: string[] = JSON.parse(
+    String(db.getRun(rootRunId)!.json)
+  ).http.allowedOrigins;
   const managed = createManagedTransport(
     (url, init) =>
       raw(url, {
         ...init,
         signal: AbortSignal.any([signal, ...(init.signal ? [init.signal] : [])])
       }),
-    1000
+    1000,
+    {
+      allowedRedirectOrigins: (origin) =>
+        websiteOrigins.includes(origin) ? websiteOrigins : [origin]
+    }
   );
   const running = () =>
     !signal.aborted && db.getWorkspaceRunState(rootRunId) === 'running';
@@ -121,7 +142,8 @@ export async function collectWebsite(options: {
         if (
           scope &&
           new URL(url).pathname !== '/robots.txt' &&
-          !portalAllows(scope, url)
+          !portalAllows(scope, url) &&
+          !portalAllowsResource(scope, url, init.renderResourceType)
         )
           throw new Error('Outside linked portal tenant');
         return managed(url, init);
@@ -176,13 +198,24 @@ export async function collectWebsite(options: {
           intervalMs: policy.intervalMs,
           leaseMs: policy.leaseMs,
           retryDelayMs: 0,
-          discovery: policy.discovery
+          discovery: policy.discovery,
+          signal,
+          ...(policy.browser && options.browserRuntime
+            ? {
+                browser: {
+                  ...policy.browser,
+                  renderer: options.browserRuntime.createRenderer(transport)
+                }
+              }
+            : {})
         }
       );
       if (result.state === 'idle') break;
       if (result.state === 'done' && running()) {
         const html = (await snapshots.read(result.hash)).toString('utf8');
-        if (portal && classifyPage(html).kind === 'dynamic_candidate')
+        const classification = classifyPage(html).kind;
+        db.recordPageClassification(providerId, result.id, classification);
+        if (portal && classification === 'dynamic_candidate')
           db.setPortalStatus(current, 'needs_browser');
         if (!portal)
           for (const candidate of discoverPortals(
@@ -205,7 +238,8 @@ export async function collectWebsite(options: {
               providerId,
               url: candidate.url,
               maxPages: Number(collection.maxPages),
-              maxDepth: Number(collection.maxDepth)
+              maxDepth: Number(collection.maxDepth),
+              browser: rootPolicy.browser ?? undefined
             });
             db.addPortal({
               runId: child,

@@ -6,15 +6,21 @@ import {
   openSnapshots
 } from '../../../packages/storage/src/index.js';
 import type { GuardedTransport } from '../../../packages/crawler/src/http.js';
+import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createSettingsServer } from './server.js';
 // Deterministic test transport. Never contacts a website or a model provider.
-export async function workspaceFixture(transport?: GuardedTransport) {
+export async function workspaceFixture(
+  transport?: GuardedTransport,
+  browserRuntime?: CollectionBrowserRuntime
+) {
   const directory = await mkdtemp(join(tmpdir(), 'scraper-workspace-')),
     db = openStorage(join(directory, 'settings.sqlite'));
+  const extractionTargets: unknown[] = [];
   let calls = 0,
     crawls = 0;
   const app = createSettingsServer({
     storage: db,
+    ...(browserRuntime ? { browserRuntime } : {}),
     snapshots: openSnapshots(join(directory, 'snapshots')),
     staticDirectory: resolve('apps/settings/public'),
     environment: { PATH: '', TEST_KEY: 'fixture-key' },
@@ -22,6 +28,7 @@ export async function workspaceFixture(transport?: GuardedTransport) {
       fetch: async (_url, init) => {
         calls++;
         const data = JSON.parse(JSON.parse(String(init?.body)).input).data;
+        extractionTargets.push(structuredClone(data.target ?? null));
         const facts = {
           facts: [
             {
@@ -90,6 +97,7 @@ export async function workspaceFixture(transport?: GuardedTransport) {
     cookie,
     call,
     calls: () => calls,
+    targets: () => structuredClone(extractionTargets),
     crawls: () => crawls,
     close: async () => {
       await app.close();
