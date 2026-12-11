@@ -51,11 +51,12 @@
   ],
   "syscalls": [
     {
-      "comment": "Allow create user namespaces",
+      "comment": "Chromium user-namespace sandbox setup; chroot still requires kernel-checked capability in the calling namespace.",
       "names": [
         "clone",
         "setns",
-        "unshare"
+        "unshare",
+        "chroot"
       ],
       "action": "SCMP_ACT_ALLOW",
       "args": [],

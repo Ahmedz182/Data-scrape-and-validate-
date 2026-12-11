@@ -29,3 +29,17 @@ jobs:
       - run: npx vitest run packages/crawler/src/playwright.live.test.ts
         env:
           RUN_BROWSER_TESTS: '1'
+  isolated-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - run: npm run renderer:setup
+      - name: Verify protected Chromium and rendered collection
+        run: npm test -- packages/crawler/src/container-renderer.live.test.ts apps/settings/src/renderer.live.test.ts
+        env:
+          RUN_CONTAINER_BROWSER_TESTS: '1'

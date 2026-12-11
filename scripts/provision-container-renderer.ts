@@ -60,6 +60,7 @@ if (
   )
 )
   throw new Error('Official image digest unavailable');
+console.log('Image resolved. Verifying the Chromium executable…');
 const probe = `const fs=require('node:fs'),crypto=require('node:crypto');function fileDigest(path){const fd=fs.openSync(path,'r'),block=Buffer.allocUnsafe(1048576),hash=crypto.createHash('sha256');try{for(let n;(n=fs.readSync(fd,block,0,block.length,null))>0;)hash.update(block.subarray(0,n));return hash.digest('hex');}finally{fs.closeSync(fd);}}const folder=fs.readdirSync('/ms-playwright').filter(n=>/^chromium-[0-9]+$/.test(n));const candidates=folder.flatMap(n=>['chrome-linux','chrome-linux64'].map(d=>'/ms-playwright/'+n+'/'+d+'/chrome')).filter(p=>fs.existsSync(p));if(candidates.length!==1)throw new Error('Expected one Chromium binary');console.log(JSON.stringify({path:candidates[0],sha256:fileDigest(candidates[0])}));`;
 const result = await exec(
   docker,
@@ -105,6 +106,7 @@ const renderer = createContainerRenderer(
   docker,
   resolve('packages/crawler/container/seccomp.json')
 );
+console.log('Running the protected JavaScript self-check…');
 const rendered = await renderer.render('https://renderer-fixture.invalid/', {
   signal: AbortSignal.timeout(45000),
   maxBytes: 200000,

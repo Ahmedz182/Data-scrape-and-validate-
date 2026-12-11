@@ -25,7 +25,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
-| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and networkless container renderer implemented; real container acceptance deferred | In progress |
+| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and networkless container renderer implemented; local Docker rendering/isolation acceptance passed; live-provider coverage pending | In progress |
 | AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and reviewed scalar-to-catalog mappings and captured-source evidence review; live account verification pending | Initial foundation |
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
@@ -160,7 +160,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [API and CLI provider configuration](docs/PROVIDERS.md)
 - [Entity resolution](docs/ENTITY_RESOLUTION.md)
 - [Local Settings UI and provider checks](docs/SETTINGS_APP.md)
-- [Isolated JavaScript renderer setup and deferred acceptance](docs/ISOLATED_RENDERER.md)
+- [Isolated JavaScript renderer setup and local acceptance](docs/ISOLATED_RENDERER.md)
 - [Current Gaggle/Povio rules and data model](docs/CURRENT_DOMAIN_MODEL.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)

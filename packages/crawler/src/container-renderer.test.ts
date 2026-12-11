@@ -205,3 +205,67 @@ it('can retry container cleanup when an early removal raced with startup', async
   expect(removes).toBe(2);
   await expect(access(launcher.path)).rejects.toThrow();
 });
+
+it('exits a failed launcher promptly even while the parent protocol input pipe stays open', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'renderer-startup-test-'));
+  let child: ReturnType<typeof spawn> | undefined;
+  let launcher: Awaited<ReturnType<typeof createContainerLauncher>> | undefined;
+  try {
+    const fake = join(dir, 'docker');
+    await writeFile(
+      fake,
+      `#!${process.execPath}\nprocess.stderr.write('fixture startup failure');process.exit(23);\n`,
+      { mode: 0o700 }
+    );
+    launcher = await createContainerLauncher(
+      config,
+      fake,
+      profile,
+      new AbortController().signal,
+      {
+        exec: vi.fn(async () => ({
+          stdout: config.imageId + '\n',
+          stderr: ''
+        })) as unknown as NonNullable<ContainerDependencies['exec']>
+      }
+    );
+    child = spawn(launcher.path, [], {
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe']
+    });
+    const status = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('Launcher remained alive after child failure')),
+        2500
+      );
+      child!.once('exit', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+      child!.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+    expect(status).toBe(23);
+  } finally {
+    child?.kill('SIGKILL');
+    await launcher?.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('pins a deny-by-default profile with the namespace-local chroot required by Chromium and clone3 fallback', async () => {
+  const policy = JSON.parse(await readFile(profile, 'utf8'));
+  expect(policy.defaultAction).toBe('SCMP_ACT_ERRNO');
+  const namespace = policy.syscalls.find(
+    (rule: { names: string[] }) =>
+      rule.names.includes('clone') && rule.names.includes('unshare')
+  );
+  expect(namespace.names).toEqual(['clone', 'setns', 'unshare', 'chroot']);
+  expect(namespace.action).toBe('SCMP_ACT_ALLOW');
+  const clone3 = policy.syscalls.find((rule: { names: string[] }) =>
+    rule.names.includes('clone3')
+  );
+  expect(clone3.action).toBe('SCMP_ACT_ERRNO');
+  expect(clone3.errnoRet).toBe(38);
+});

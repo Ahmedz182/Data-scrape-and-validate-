@@ -9,7 +9,7 @@ import { createPlaywrightRenderer } from './playwright.js';
 import type { GuardedTransport } from './http.js';
 const exec = promisify(execFile);
 export const CONTAINER_SECCOMP_SHA256 =
-  'aa9c681c7e5eb6c58e89200d10c3c7bc4a608a3f498272ce39dc67937f8a31bd';
+  'd72b32818fd5d2bcdc69eba920dce0c5a94ff8d4a20364cf40b3453e2e7f55ce';
 export const containerRuntimeSchema = z.strictObject({
   formatVersion: z.literal(1),
   playwright: z.literal('1.58.2'),
@@ -130,15 +130,15 @@ export async function createContainerLauncher(
     browserEntrypoint(config),
     '--'
   ];
-  const source = `#!${process.execPath}\nconst{spawn}=require('node:child_process'),fs=require('node:fs');
+  const source = `#!${process.execPath}\nconst{spawn}=require('node:child_process'),net=require('node:net');
 const child=spawn(${JSON.stringify(docker)},${JSON.stringify(args)}.concat(process.argv.slice(2)),{stdio:['pipe','pipe','pipe'],env:${JSON.stringify(dockerEnvironment())}});
-const input=fs.createReadStream(null,{fd:3,autoClose:false}),output=fs.createWriteStream(null,{fd:4,autoClose:false});
+const input=new net.Socket({fd:3,readable:true,writable:false}),output=new net.Socket({fd:4,readable:false,writable:true});
 for(const stream of [input,output,child.stdin,child.stdout,child.stderr])stream.on('error',()=>{});
 let incoming=0,outgoing=0,errors=0;const maxProtocol=64*1024*1024;
 const stop=()=>{input.destroy();output.destroy();child.kill('SIGTERM');process.exitCode=1;};
 input.on('data',chunk=>{incoming+=chunk.length;if(incoming>maxProtocol)stop();});child.stdout.on('data',chunk=>{outgoing+=chunk.length;if(outgoing>maxProtocol)stop();});child.stderr.on('data',chunk=>{errors+=chunk.length;if(errors<=131072)process.stderr.write(chunk);});
 input.pipe(child.stdin);child.stdout.pipe(output);
-child.on('error',()=>process.exit(1));child.on('exit',code=>{input.destroy();output.end();process.exitCode=code??1;});
+child.on('error',()=>process.exit(1));child.on('close',code=>{input.destroy();const status=code??1;output.end(()=>process.exit(status));setTimeout(()=>process.exit(status),1000).unref();});
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>child.kill(signal));\n`;
   try {
     await writeFile(path, source, { mode: 0o700, flag: 'wx' });
@@ -151,6 +151,7 @@ for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>child.kill(signal
   let cleaned = false;
   let closing: Promise<void> | undefined;
   return {
+    name,
     path,
     async close() {
       if (removed && cleaned) return;

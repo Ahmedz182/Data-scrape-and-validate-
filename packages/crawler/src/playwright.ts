@@ -42,6 +42,7 @@ export function createPlaywrightRenderer(
         .launch({
           headless: true,
           chromiumSandbox: true,
+          timeout: 30000,
           ...(launcher ? { executablePath: launcher.path } : {}),
           args: [
             '--disable-background-networking',
