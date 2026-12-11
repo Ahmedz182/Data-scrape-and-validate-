@@ -17,3 +17,4 @@ export function compileSchema(input: unknown) {
 
 export { inferSchema } from './inference.js';
 export { buildFieldCatalog } from './catalog.js';
+export * from './root-fields.js';

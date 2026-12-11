@@ -80,3 +80,23 @@ it.skipIf(!enabled)('stores a session-only API key without displaying it and cle
     expect(env.errors).toEqual([]);
   } finally { await env.close(); }
 }, 30000);
+
+it.skipIf(!enabled)('runs local quality checks and downloads the report on desktop and mobile',async()=>{
+ const env=await setup();
+ try{
+  const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Quality Camp',website_url:'https://quality.example'},expectedVersion:null});
+  const l=env.db.saveCatalogRecord({kind:'location',providerId:p.id,fields:{name:'Quality venue'},expectedVersion:null});
+  env.db.saveCatalogRecord({kind:'offering',providerId:p.id,locationId:l.id,fields:{name:'Creative Camp',activity:'camps'},expectedVersion:null});
+  await env.page.goto(new URL('/#quality',env.page.url()).href);
+  await env.page.getByLabel('Business provider',{exact:true}).selectOption(p.id);
+  await env.page.getByRole('button',{name:'Run quality checks',exact:true}).click();
+  await env.page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();
+  expect(await env.page.locator('body').innerText()).toContain('Category needs investigation');
+  const downloaded=env.page.waitForEvent('download');
+  await env.page.getByRole('button',{name:'Download quality report'}).click();
+  expect((await downloaded).suggestedFilename()).toBe('catalog-quality.json');
+  await env.page.setViewportSize({width:390,height:844});
+  expect(await env.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(env.errors).toEqual([]);expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+},30000);

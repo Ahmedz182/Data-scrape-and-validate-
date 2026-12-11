@@ -27,3 +27,8 @@ export interface RunSnapshot {
   resolvedConfigurationJson: string;
   hash: string;
 }
+
+export * from './catalog-mapping.js';
+export * from './catalog-effective.js';
+export * from './extraction-target.js';
+export * from './structured-values.js';

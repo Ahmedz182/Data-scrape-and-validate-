@@ -14,6 +14,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     pre,
     download
   } = helpers;
+  let renderVersion = 0;
   let records = [],
     route,
     root;
@@ -120,7 +121,17 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     ({
       website_url: 'Website',
       age_range: 'Age range',
-      baseCost: 'Base cost',
+      baseCost: 'Base price (USD)',
+      timeslots: 'Daily schedule',
+      start_date: 'Start date',
+      end_date: 'End date',
+      grades: 'School grades',
+      staff_child_ratio: 'Staff-to-child ratio',
+      booking_url: 'Booking page',
+      camp_logistics: 'Camp arrangements',
+      raw_extraction: 'Captured evidence',
+      duration_minutes: 'Duration (minutes)',
+      choose_m_number: 'Attendance choices required',
       onHold: 'On hold',
       class_size_max: 'Maximum class size',
       source_identity: 'Source identity',
@@ -133,6 +144,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       .replace(/([a-z])([A-Z])/g, '$1 $2')
       .replace(/^./, (c) => c.toUpperCase());
   function valueNode(value, key = '') {
+    if (value === undefined) return el('span', 'Not captured', 'catalog-missing');
     if (value === null)
       return el('span', 'Not provided (null)', 'catalog-missing');
     if (value === '') return el('span', 'Empty text', 'catalog-missing');
@@ -176,6 +188,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         /* Display invalid URLs as text. */
       }
     }
+    if (typeof value === 'string' && ['unit','dayOfWeek','recurrence'].includes(key) && /^[A-Z_]+$/.test(value)) return el('span', value.toLowerCase().replaceAll('_',' '));
     // Descriptions may contain source HTML. Display text only; never embed source markup.
     const text =
       typeof value === 'string' &&
@@ -196,127 +209,93 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     }
     parent.append(dl);
   }
-  function details(record) {
-    const fields = Object.entries(record.fields),
-      groups = [
-        [
-          'Identity & description',
-          [
-            'name',
-            'website_url',
-            'description',
-            'theme_name',
-            'theme_description',
-            'activity',
-            'activities',
-            'category',
-            'subcategories',
-            'platform',
-            'platform_slug',
-            'parent_company_name',
-            'parent_company_url'
-          ]
-        ],
-        [
-          'Schedule & attendance',
-          [
-            'is_perpetual',
-            'start_date',
-            'end_date',
-            'timeslots',
-            'duration_minutes',
-            'age_range',
-            'grades',
-            'level_as_described',
-            'level_normalized',
-            'availability',
-            'instructor',
-            'class_size_max',
-            'staff_child_ratio',
-            'choose_m_number',
-            'enrollment_deadline',
-            'registration'
-          ]
-        ],
-        [
-          'Pricing & policies',
-          [
-            'pricing',
-            'location_pricing',
-            'booking_url',
-            'offering_url',
-            'program_url',
-            'location_urls',
-            'policies_url',
-            'prerequisites',
-            'prerequisites_requirements',
-            'required_equipment',
-            'camp_logistics',
-            'party_details'
-          ]
-        ],
-        [
-          'Location & contact',
-          [
-            'type',
-            'kind',
-            'msa',
-            'latitude',
-            'longitude',
-            'place_id',
-            'geocode_precision',
-            'contact',
-            'contact_override',
-            'accessibility',
-            'notes'
-          ]
-        ],
-        [
-          'Editorial & source information',
-          [
-            'editorial',
-            'tag_names',
-            'source_url',
-            'scraped_at',
-            'source_identity',
-            'program_identity',
-            'raw_extraction'
-          ]
-        ]
-      ];
+  function details(record, effective) {
+    const supported = {
+      provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url',
+      location: 'name type kind msa contact_override accessibility notes latitude longitude place_id geocode_precision source_identity',
+      offering: 'name activity category subcategories theme_name theme_description pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
+      session: 'name description is_perpetual start_date end_date timeslots availability instructor pricing grades age_range level_as_described level_normalized accessibility duration_minutes tag_names class_size_max staff_child_ratio choose_m_number enrollment_deadline registration program_identity source_identity'
+    };
+    const expected = new Set((supported[record.kind] + ' source_url scraped_at raw_extraction').split(' '));
+    const resolved = new Map(effective.fields.map(entry => [entry.path, entry]));
+    const effectiveNode = (key) => {
+      const entry = resolved.get(key), stored = record.fields[key];
+      const value = entry?.effective.present ? entry.effective.value : stored;
+      const wrapper = el('div', undefined, 'catalog-priority-value');
+      wrapper.append(valueNode(value == null ? undefined : value, key));
+      if (entry?.inherited && entry.source) {
+        const from = el('small', undefined, 'catalog-value-origin');
+        from.append('From ', link(entry.source.name, '#catalog/' + entry.source.kind + '/' + entry.source.recordId));
+        wrapper.append(from);
+      }
+      return wrapper;
+    };
+    const essentials = panel('At a glance', root);
+    essentials.classList.add('catalog-priority');
+    const priceEntry = resolved.get('pricing');
+    const pricing = priceEntry?.effective.present ? priceEntry.effective.value : record.fields.pricing;
+    const priceValue=el('div',undefined,'catalog-priority-value');
+    priceValue.append(pricing?.baseCost != null ? el('span',price({fields:{pricing}})) : valueNode(undefined));
+    if(priceEntry?.inherited && priceEntry.source){
+      const from=el('small',undefined,'catalog-value-origin');
+      from.append('From ',link(priceEntry.source.name,'#catalog/'+priceEntry.source.kind+'/'+priceEntry.source.recordId));
+      priceValue.append(from);
+    }
+
+    if (record.kind === 'session') facts(essentials, [
+      ['Start date', valueNode(record.fields.start_date)],
+      ['End date', valueNode(record.fields.end_date)],
+      ['Price', priceValue],
+      ['Daily schedule', effectiveNode('timeslots')],
+      ['Availability', effectiveNode('availability')],
+      ['Age range', effectiveNode('age_range')],
+      ['Grades', effectiveNode('grades')],
+      ['Booking', effectiveNode('booking_url')]
+    ]);
+    else if (record.kind === 'offering') facts(essentials, [
+      ['Activity', effectiveNode('activity')], ['Category', effectiveNode('category')],
+      ['Price', priceValue],
+      ['Age range', effectiveNode('age_range')], ['Grades', effectiveNode('grades')],
+      ['Booking', effectiveNode('booking_url')]
+    ]);
+    else facts(essentials, (record.kind === 'provider'
+      ? ['website_url','activities','contact'] : ['kind','type','contact_override','accessibility'])
+      .map(key => [formatLabel(key), effectiveNode(key === 'contact_override' ? 'contact' : key)]));
+    essentials.append(el('p', 'Missing values need investigation. Inherited values name the record they come from.', 'muted'));
+
+    const groups = [
+      ['Dates & schedule', ['start_date','end_date','timeslots','is_perpetual','duration_minutes','availability','instructor','choose_m_number']],
+      ['Price & registration', ['pricing','location_pricing','registration','enrollment_deadline','booking_url','offering_url','program_url','location_urls','policies_url']],
+      ['Eligibility & requirements', ['age_range','grades','level_as_described','level_normalized','class_size_max','staff_child_ratio','prerequisites','prerequisites_requirements','required_equipment','accessibility']],
+      ['Program details', ['name','description','activity','activities','category','subcategories','theme_name','theme_description','tag_names','camp_logistics','party_details','editorial']],
+      ['Venue & contact', ['kind','type','msa','contact','contact_override','notes','latitude','longitude','place_id','geocode_precision']],
+      ['Organization & website', ['website_url','parent_company_name','parent_company_url','logo_url','platform','platform_slug']],
+      ['Sources & evidence', ['source_url','scraped_at','source_identity','program_identity','raw_extraction']]
+    ];
     const displayed = new Set();
     for (const [title, keys] of groups) {
-      const entries = fields.filter(([key]) => keys.includes(key));
-      if (!entries.length) continue;
-      const section = panel(title, root);
-      facts(
-        section,
-        entries.map(([key, value]) => {
-          displayed.add(key);
-          return [formatLabel(key), valueNode(value, key)];
-        })
-      );
+      const selected = keys.filter(key => expected.has(key) || Object.hasOwn(record.fields,key));
+      if (!selected.length) continue;
+      let section;
+      if (title === 'Sources & evidence') {
+        section = el('details', undefined, 'catalog-advanced catalog-source-details');
+        section.append(el('summary',title));root.append(section);
+      } else section = panel(title,root);
+      facts(section, selected.map(key => {
+        displayed.add(key);
+        return [formatLabel(key), valueNode(record.fields[key],key)];
+      }));
     }
-    const remaining = fields.filter(([key]) => !displayed.has(key));
-    if (remaining.length)
-      facts(
-        panel('Other fields', root),
-        remaining.map(([key, value]) => [
-          formatLabel(key),
-          valueNode(value, key)
-        ])
-      );
+    const remaining = Object.keys(record.fields).filter(key => !displayed.has(key));
+    if (remaining.length) facts(panel('Additional fields',root),remaining.map(key => [formatLabel(key),valueNode(record.fields[key],key)]));
     const meta = el('details', undefined, 'catalog-advanced');
     meta.append(el('summary', 'Record metadata & raw JSON'));
     facts(meta, [
-      ['Record ID', record.id],
-      ['Version', record.version],
+      ['Record ID', record.id], ['Version', record.version],
       ['Updated', new Date(record.updatedAt).toLocaleString()],
-      ['Own hold setting', record.onHold],
-      ['Archived directly', record.discarded]
+      ['Own hold setting', record.onHold], ['Archived directly', record.discarded]
     ]);
-    meta.append(pre(record));
-    root.append(meta);
+    meta.append(pre(record));root.append(meta);
   }
   function dateRange(record) {
     const f = record.fields;
@@ -330,12 +309,14 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   function price(record) {
     const p = record.fields.pricing;
     if (p == null) return 'Not provided';
-    if (p.baseCost != null)
-      return (
-        String(p.baseCost) +
-        (p.currency ? ' ' + p.currency : '') +
-        (p.unit ? ' / ' + p.unit : '')
-      );
+    if (p.baseCost != null) {
+      let amount=String(p.baseCost);
+      if(typeof p.baseCost === 'number') {
+        try { amount=new Intl.NumberFormat('en-US',{style:'currency',currency:p.currency ?? 'USD',maximumFractionDigits:2}).format(p.baseCost); } catch { /* Keep the stored amount visible. */ }
+      }
+      const unit=typeof p.unit==='string' && p.unit!=='NONE' ? ' '+p.unit.toLowerCase().replaceAll('_',' ') : '';
+      return amount+unit;
+    }
     return 'See details';
   }
   function list(
@@ -676,6 +657,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
             ['offerings', 'Offerings · ' + offerings.length],
             ['sessions', 'Sessions · ' + sessions.length],
             ['details', 'Details'],
+            ['effective', 'Effective values'],
             ['history', 'History']
           ]
         : record.kind === 'location'
@@ -684,16 +666,19 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
               ['offerings', 'Offerings · ' + offerings.length],
               ['sessions', 'Sessions · ' + sessions.length],
               ['details', 'Details'],
+              ['effective', 'Effective values'],
               ['history', 'History']
             ]
           : record.kind === 'offering'
             ? [
                 ['sessions', 'Sessions · ' + sessions.length],
                 ['details', 'Details'],
+                ['effective', 'Effective values'],
                 ['history', 'History']
               ]
             : [
                 ['details', 'Details'],
+                ['effective', 'Effective values'],
                 ['history', 'History']
               ];
     tabs(
@@ -702,6 +687,90 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     );
     if (!sections.some(([id]) => id === tab)) {
       empty(root, 'Section not found', 'Choose a section above.');
+      return;
+    }
+    if (tab === 'effective') {
+      const currentRender = renderVersion,
+        requestedHash = location.hash;
+      const effective = await api(
+        'catalog/effective?providerId=' +
+          encodeURIComponent(record.providerId) +
+          '&id=' +
+          encodeURIComponent(record.id)
+      );
+      // Navigation can change while the authenticated read is in flight.
+      if (
+        currentRender !== renderVersion ||
+        requestedHash !== location.hash ||
+        !root.isConnected
+      )
+        return;
+      const section = panel('Effective values', root);
+      section.append(
+        el(
+          'p',
+          'Inspect inherited values and the catalog record that supplies each one. Stored fields stay unchanged.'
+        )
+      );
+      section.append(
+        el(
+          'p',
+          'Null or missing fields fall back to the parent. Explicit empty values, false and zero stop inheritance. Objects and lists are inherited as a whole; their contents are not merged.'
+        )
+      );
+      const chain = el('p', undefined, 'muted');
+      chain.append('Lookup order: ');
+      effective.lineage.forEach((entry, i) => {
+        if (i) chain.append(' → ');
+        chain.append(
+          link(
+            kinds[entry.kind] + ' · ' + entry.name,
+            '#catalog/' + entry.kind + '/' + entry.recordId
+          )
+        );
+      });
+      section.append(chain);
+      table(
+        ['Field', 'Stored here', 'Effective value', 'Value comes from'],
+        effective.fields.map((entry) => {
+          const source = el('span');
+          if (entry.source) {
+            source.append(
+              entry.inherited ? 'Inherited from ' : 'This record · '
+            );
+            source.append(
+              link(
+                entry.source.name,
+                '#catalog/' + entry.source.kind + '/' + entry.source.recordId
+              )
+            );
+            source.append(
+              ' · version ' +
+                entry.source.version +
+                ' · ' +
+                entry.source.fieldPath
+            );
+          } else source.append('Not provided in this chain');
+          return [
+            formatLabel(entry.path),
+            entry.stored.present
+              ? valueNode(entry.stored.value, entry.path)
+              : 'Missing (inherit)',
+            entry.effective.present
+              ? valueNode(entry.effective.value, entry.path)
+              : 'Not provided',
+            source
+          ];
+        }),
+        section
+      );
+      section.append(
+        el(
+          'p',
+          'This view shows stored catalog values. Source quotes remain in extraction reviews. It does not release holds or change exports.',
+          'muted'
+        )
+      );
       return;
     }
     if (tab === 'history') {
@@ -728,7 +797,10 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       root.append(context);
     }
     if (tab === 'details') {
-      details(record);
+      const currentRender = renderVersion, requestedHash = location.hash;
+      const effective = await api('catalog/effective?providerId=' + encodeURIComponent(record.providerId) + '&id=' + encodeURIComponent(record.id));
+      if(currentRender !== renderVersion || requestedHash !== location.hash || !root.isConnected) return;
+      details(record, effective);
       return;
     }
     if (tab === 'overview') {
@@ -931,7 +1003,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         basics,
         'Description',
         'description',
-        e.fields.description ?? '',
+        kind === 'offering' &&
+          e.fields.description &&
+          typeof e.fields.description === 'object'
+          ? (e.fields.description.overview ?? '')
+          : (e.fields.description ?? ''),
         'textarea'
       );
     if (kind === 'session') {
@@ -1071,6 +1147,18 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           v.description === '' && e.fields.description === null
             ? null
             : v.description;
+      if (kind === 'offering' && Object.hasOwn(fields, 'description')) {
+        const old = e.fields.description;
+        const previous =
+          old && typeof old === 'object' ? (old.overview ?? '') : (old ?? '');
+        fields.description =
+          v.description === previous
+            ? old
+            : {
+                ...(old && typeof old === 'object' ? old : {}),
+                overview: v.description
+              };
+      }
       if (kind === 'session') {
         fields.is_perpetual =
           v.perpetual === '' ? null : v.perpetual === 'true';
@@ -1156,6 +1244,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   }
   return {
     async render(target, state) {
+      renderVersion++;
       root = target;
       records = state.records;
       route = new URL(
