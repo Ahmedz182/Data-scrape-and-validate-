@@ -1,6 +1,7 @@
 import { load } from 'cheerio';
 import { createHash } from 'node:crypto';
 export interface DiscoveryCandidate {
+  method?: 'jsonld'|'html';
   key: string;
   kind: 'location' | 'offering' | 'session';
   name: string;

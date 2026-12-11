@@ -28,7 +28,7 @@ it.skipIf(!enabled)(
       await page
         .getByRole('heading', { name: 'Discover records', exact: true })
         .waitFor();
-      await page.locator('.discovery-scan-form fieldset input').check();
+      await page.locator('.discovery-scan-form input[type=checkbox]').check();
       await page
         .getByRole('button', { name: 'Find candidates', exact: true })
         .click();

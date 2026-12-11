@@ -1,4 +1,6 @@
+import {auditCatalog} from './catalog-quality.js';
 import {
+  structuredFieldTemplates,
   buildExtractionTarget,
   resolveCatalogValues,
   projectCatalogFields,
@@ -8,6 +10,7 @@ import {
 import { matchesBrowserPolicy } from './browser-runtime.js';
 import type { CollectionBrowserRuntime } from './browser-runtime.js';
 import { createStaticRun, collectWebsite } from './collection.js';
+import { discoverHtmlRecords, htmlDiscoverySchema } from '../../../packages/crawler/src/html-discovery.js';
 import { discoverStructuredData } from '../../../packages/crawler/src/structured-discovery.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -116,7 +119,8 @@ export function createWorkspaceService(options: {
         const input = z
           .strictObject({
             providerId: z.uuid(),
-            pageIds: z.array(id).min(1).max(5)
+            pageIds: z.array(id).min(1).max(5),
+            html: htmlDiscoverySchema.optional()
           })
           .parse(body);
         if (new Set(input.pageIds).size !== input.pageIds.length)
@@ -136,10 +140,7 @@ export function createWorkspaceService(options: {
             throw new Error('Discovery source byte budget exceeded');
           const bytes = await snapshots().read(page.snapshotHash, remaining);
           remaining -= bytes.byteLength;
-          const discovered = discoverStructuredData(
-            bytes.toString('utf8'),
-            page.sourceUrl
-          );
+          const discovered = input.html ? discoverHtmlRecords(bytes.toString('utf8'),page.sourceUrl,input.html) : discoverStructuredData(bytes.toString('utf8'),page.sourceUrl);
           const source = {
             ...page,
             sourceKind: metadata.sourceKind,
@@ -237,7 +238,7 @@ export function createWorkspaceService(options: {
             : {}),
           source_url: page.sourceUrl,
           raw_extraction: {
-            method: 'jsonld-review-v1',
+            method: candidate.method==='html'?'html-review-v1':'jsonld-review-v1',
             scanHash: input.scanHash,
             candidateKey: candidate.key,
             pageVersionId: page.pageVersionId,
@@ -263,6 +264,11 @@ export function createWorkspaceService(options: {
         });
         return respond(result, result.created ? 201 : 200);
       }
+      if (method === 'GET' && path === '/api/workspace/catalog/quality') {
+        const providerId = z.uuid().parse(search.get('providerId'));
+        provider(providerId);
+        return respond(auditCatalog(db.listCatalogRecords(providerId)));
+      }
       if (method === 'GET' && path === '/api/workspace/catalog/effective') {
         const providerId = z.uuid().parse(search.get('providerId'));
         const recordId = z.uuid().parse(search.get('id'));
@@ -281,6 +287,7 @@ export function createWorkspaceService(options: {
           },
           providers: db.listProviders(),
           records,
+          structuredFieldTemplates,
           catalogMappingTargets,
           recipes: db.listRecipes(),
           runs: providerId
@@ -363,7 +370,7 @@ export function createWorkspaceService(options: {
           baseline: options.domainBaseline ?? null,
           example: options.referenceHierarchy ?? null,
           limitations: [
-            'Flat scalar AI extraction is supported. Nested Gaggle mapping and Povio payload conformance are still pending.',
+            'Bounded list and structured schedule extraction is supported. Full taxonomy validation and Povio payload conformance remain pending.',
             'Catalog editing/import is local. Nothing is sent to Povio.'
           ]
         });

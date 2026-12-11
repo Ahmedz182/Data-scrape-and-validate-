@@ -180,3 +180,12 @@ it('validates kind, numbers, dates, enums, ranges and existing parent structures
     )
   ).toThrow();
 });
+
+it('maps structured schedules and fees while preserving siblings and rejecting malformed values',()=>{
+ const schedule={kind:'WEEKLY',slots:[{dayOfWeek:'MONDAY',startTime:'09:00:00',endTime:'15:00:00'}],attendance:{kind:'ALL'}};
+ const m=mapping([['schedule','timeslots'],['fees','pricing.fees']],'session');
+ const projected=projectCatalogFields({pricing:{baseCost:100}},{schedule,fees:[{amount:10,required:true}]},m,'session');
+ expect(projected.fields).toEqual({timeslots:schedule,pricing:{baseCost:100,fees:[{amount:10,required:true}]}});
+ expect(()=>projectCatalogFields({}, {schedule:{...schedule,slots:[]},fees:[]},m,'session')).toThrow();
+ expect(()=>projectCatalogFields({}, {schedule,fees:[{amount:-1}]},m,'session')).toThrow();
+});

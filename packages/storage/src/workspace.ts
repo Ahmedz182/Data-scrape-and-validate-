@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import {
   compileSchema,
-  buildFieldCatalog
+  buildExtractionFields
 } from '../../schema-engine/src/index.js';
 import { selectRules } from '../../rule-engine/src/index.js';
 import { selectContext } from '../../context-engine/src/index.js';
@@ -124,7 +124,7 @@ export function workspaceStorage(db: DatabaseSync) {
     saveRecipe(input: unknown, id: string, expectedHash: string | null) {
       const recipe = recipeSchema.parse(input);
       compileSchema(recipe.schema);
-      const fields = buildFieldCatalog(recipe.schema);
+      const fields = buildExtractionFields(recipe.schema);
       if (
         !fields.length ||
         fields.length > 100 ||
@@ -132,10 +132,10 @@ export function workspaceStorage(db: DatabaseSync) {
           (field) =>
             !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) ||
             ['__proto__', 'prototype', 'constructor'].includes(field.path) ||
-            field.types.some((type) => ['object', 'array'].includes(type))
+            !field.types.length
         )
       )
-        throw new Error('Only flat scalar extraction fields are supported');
+        throw new Error('Only declared root extraction fields are supported');
       if (recipe.catalogMapping) parseCatalogMapping(recipe.catalogMapping, fields);
       selectRules(
         recipe.rules,

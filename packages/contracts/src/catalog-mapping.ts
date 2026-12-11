@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkStructuredValue } from './structured-values.js';
 export const catalogKinds = [
   'provider',
   'location',
@@ -9,7 +10,7 @@ export type CatalogKind = (typeof catalogKinds)[number];
 export interface CatalogTarget {
   path: string;
   label: string;
-  type: 'string' | 'number' | 'integer' | 'boolean';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
   nullable: boolean;
   minimum?: number;
   maximum?: number;
@@ -44,6 +45,7 @@ const target = (
   type: CatalogTarget['type'] = 'string',
   extra: Partial<CatalogTarget> = {}
 ): CatalogTarget => ({ path, label, type, nullable: true, ...extra });
+const structured = [target('tag_names','Tags','array'),target('subcategories','Subcategories','array'),target('pricing.fees','Fees','array'),target('pricing.discounts','Discounts','array')];
 const name = target('name', 'Name', 'string', { nullable: false });
 const contact = (root: string) => [
   target(root + '.email', 'Contact · Email'),
@@ -169,6 +171,7 @@ export const catalogMappingTargets: Record<
     target('notes', 'Location notes')
   ],
   offering: [
+    ...structured,
     name,
     target('activity', 'Activity', 'string', {
       nullable: false,
@@ -193,6 +196,7 @@ export const catalogMappingTargets: Record<
     target('registration.details', 'Registration · Details')
   ],
   session: [
+    ...structured.filter(t=>t.path!=='subcategories'),target('timeslots','Session schedule','object'),
     name,
     target('description', 'Description'),
     target('is_perpetual', 'Ongoing session', 'boolean'),
@@ -283,6 +287,7 @@ function checkValue(value: unknown, spec: CatalogTarget) {
       throw new Error('Required catalog value cannot be null');
     return;
   }
+  if (spec.type === 'array' || spec.type === 'object') { checkStructuredValue(spec.path,value); return; }
   if (spec.type === 'string') {
     if (typeof value !== 'string' || value.length > 100000)
       throw new Error('Invalid catalog text');

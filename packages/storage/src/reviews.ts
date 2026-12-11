@@ -1,7 +1,7 @@
 import { parseCatalogMapping, projectCatalogFields } from '../../contracts/src/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
-import { buildFieldCatalog, compileSchema } from '../../schema-engine/src/index.js';
+import { buildExtractionFields, compileSchema } from '../../schema-engine/src/index.js';
 import { parseExtractionSnapshot } from './extractions.js';
 
 export interface ReviewInput {
@@ -25,7 +25,7 @@ function requireApprovable(snapshot: { hash: string; json: string }, allowInferr
     throw new Error('Draft has unresolved QA or schema errors');
   }
   if (draft.catalogMapping) {
-    const mapping = parseCatalogMapping(draft.catalogMapping, buildFieldCatalog(draft.schema));
+    const mapping = parseCatalogMapping(draft.catalogMapping, buildExtractionFields(draft.schema));
     projectCatalogFields({}, draft.data, mapping, mapping.targetKind);
   }
   const fields = new Set<string>();

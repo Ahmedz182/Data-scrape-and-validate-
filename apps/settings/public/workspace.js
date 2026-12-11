@@ -11,6 +11,7 @@ const routes = {
   jobs: 'Extraction jobs',
   review: 'Review & exports',
   model: 'Model & rules',
+  quality: 'Quality checks',
   connections: 'AI connections'
 };
 let sourceDraft = {};
@@ -280,7 +281,7 @@ function render() {
   toolbar.append(button('Refresh', refresh));
   root.append(toolbar);
   if (route === 'discovery') discoveryUI.render(root, state, providerId);
-  else ({ overview, sources, recipes, jobs, review, model })[route](root);
+  else ({ overview, sources, recipes, jobs, review, model, quality })[route](root);
 }
 function needProvider(root) {
   if (providerId) return false;
@@ -324,7 +325,7 @@ function overview(root) {
       '3. Inspect structured records from saved pages and add confirmed records on hold.'
     ],
     ['connections', '4. Configure an API account or a signed-in CLI.'],
-    ['recipes', '5. Define the scalar fields and evidence rules.'],
+    ['recipes', '5. Define fields, structured schedules and evidence rules.'],
     ['jobs', '6. Queue an extraction and confirm before sending pages.'],
     ['review', '7. Review the draft, approve it and download the result.']
   ]) {
@@ -336,7 +337,7 @@ function overview(root) {
   note.append(
     el(
       'p',
-      'All catalog records start on hold. No jobs start automatically. Exports are local files; there is no Povio publishing connection. AI extraction currently supports flat scalar fields. Full nested model validation is pending.'
+      'All catalog records start on hold. No jobs start automatically. Exports are local files; there is no Povio publishing connection. Extraction supports bounded lists and closed structured fields, including session schedules. Quality checks cover the supplied rules; complete taxonomy validation remains pending.'
     )
   );
 }
@@ -705,7 +706,7 @@ function recipes(root) {
       row,
       'Value type',
       'type',
-      ['string', 'number', 'integer', 'boolean'].map((t) => [t, t]),
+      [...['string', 'number', 'integer', 'boolean'].map((t) => [t, t]), ...Object.entries(state.structuredFieldTemplates).map(([key,schema])=>[key,schema.title])],
       type
     );
     check(row, 'Required', 'required', required);
@@ -734,9 +735,7 @@ function recipes(root) {
     const rule = e.rules?.find((r) => r.fieldPath === name);
     addField(
       name,
-      Array.isArray(definition.type)
-        ? definition.type.find((t) => t !== 'null')
-        : definition.type,
+      Object.entries(state.structuredFieldTemplates).find(([,template])=>template.title===definition.title)?.[0] ?? (Array.isArray(definition.type) ? definition.type.find((t)=>t!=='null') : definition.type),
       e.schema?.required?.includes(name) ?? true,
       rule?.instruction ??
         'Copy the value only when supported by a direct source quote.',
@@ -779,7 +778,7 @@ function recipes(root) {
         );
       if (value('targetPath'))
         mappings.push({ sourceField: name, targetPath: value('targetPath') });
-      properties[name] = { type: [value('type'), 'null'] };
+      properties[name] = state.structuredFieldTemplates[value('type')] ? structuredClone(state.structuredFieldTemplates[value('type')]) : { type: [value('type'), 'null'] };
       if (row.querySelector('[name="required"]').checked) required.push(name);
       rules.push({
         id: 'rule-' + name,
@@ -1577,7 +1576,7 @@ function model(root) {
   p.append(
     el(
       'p',
-      'Catalog validation is provisional. AI extraction supports flat scalar fields only. Recipes can map scalar values into supported catalog fields. Arrays, full Gaggle conformance and Povio publishing are pending. The reference hierarchy contains illustrative data.'
+      'Catalog validation is provisional. Recipes support scalar fields, bounded lists, fees, discounts and structured schedules. Quality checks cover supplied domain rules and inherited values. Full taxonomy conformance and Povio publishing remain pending. The reference hierarchy contains illustrative data.'
     )
   );
   p.append(
@@ -1603,3 +1602,21 @@ setInterval(() => {
   )
     run(refresh);
 }, 2500);
+
+function quality(root) {
+  if (needProvider(root)) return;
+  const owner=providerId;
+  const section=panel('Catalog quality', root);
+  section.append(el('p','Check stored and inherited values against the supplied domain rules. Missing information needs investigation. Checks do not change records or publish data.'));
+  section.append(button('Run quality checks',async()=>{
+    const report=await api('catalog/quality?providerId='+encodeURIComponent(owner));
+    if(providerId!==owner||route!=='quality')return;
+    const results=panel('Quality results',root);
+    results.append(el('p',`${report.records} records · ${report.errors} errors · ${report.reviewItems} items to investigate`));
+    for(const limit of report.limits)results.append(el('p',limit,'notice'));
+    table(['Record','Field','Status','Finding'],report.issues.map(i=>[
+      state.records.find(r=>r.id===i.recordId)?.fields.name??i.recordId,i.field,i.severity,i.message
+    ]),results);
+    results.append(button('Download quality report',()=>download(report,'catalog-quality.json')));
+  }));
+}

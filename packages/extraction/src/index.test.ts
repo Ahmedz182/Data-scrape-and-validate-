@@ -126,7 +126,7 @@ describe('evidence-backed extraction boundary', () => {
   it('fails unsupported schemas and oversized sources before calling the adapter', async () => {
     const extract = vi.fn(async () => []);
     const fixture = { id: 'fixture', extract };
-    await expect(extractRecord({ ...input, schema: { type: 'object', properties: { nested: { type: 'object' } } } }, fixture)).rejects.toThrow('flat scalar');
+    await expect(extractRecord({ ...input, schema: { type: 'object', properties: { nested: { type: 'object' } } } }, fixture)).rejects.toThrow('closed properties');
     await expect(extractRecord({ ...input, sources: [{ ...source, text: 'x'.repeat(100_001) }] }, fixture)).rejects.toThrow('budget');
     await expect(extractRecord({ ...input, sources: [source, source] }, fixture)).rejects.toThrow('Duplicate');
     expect(extract).not.toHaveBeenCalled();
@@ -145,4 +145,15 @@ describe('evidence-backed extraction boundary', () => {
     })).rejects.toThrow();
     await expect(extractRecord(input, { id: 'failed-fixture', extract: async () => { throw new Error('Provider unavailable'); } })).rejects.toThrow('Provider unavailable');
   });
+});
+
+it('validates evidence-backed structured values as one root fact and rejects invalid nested data',async()=>{
+ const structured={type:'object',additionalProperties:false,required:['schedule'],properties:{schedule:{type:'object',additionalProperties:false,required:['days'],properties:{days:{type:'array',maxItems:7,items:{type:'string',enum:['MONDAY','TUESDAY']}}}}}};
+ const request={...input,schema:structured};
+ const result=await extractRecord(request,adapter([fact('schedule',{days:['MONDAY']})]));
+ expect(result.data).toEqual({schedule:{days:['MONDAY']}});
+ expect(result.validation.valid).toBe(true);
+ const bad=await extractRecord(request,adapter([fact('schedule',{days:['INVALID']})]));
+ expect(bad.data).not.toHaveProperty('schedule');
+ expect(bad.issues).toContainEqual({fieldPath:'schedule',code:'invalid_value'});
 });

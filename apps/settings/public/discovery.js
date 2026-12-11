@@ -14,7 +14,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       selection.append(
         el(
           'p',
-          'Find named locations, courses and events in embedded JSON-LD. This reads saved captures only. It makes no website or AI requests.'
+          'Find named locations, courses and events in embedded JSON-LD or ordinary HTML listings. This reads saved captures only. It makes no website or AI requests.'
         )
       );
       if (!state.sources.length) {
@@ -30,6 +30,11 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
         return;
       }
       selection.append(form);
+      const mode=select(form,'Discovery method','mode',[['jsonld','Embedded JSON-LD'],['html','HTML listing selectors']]);
+      const selectors=el('fieldset');selectors.hidden=true;selectors.append(el('legend','HTML listing selectors'));
+      select(selectors,'Record type','kind',[['offering','Offering'],['location','Location'],['session','Session']]);
+      field(selectors,'Repeated listing container','container','','text');field(selectors,'Name within each container','nameSelector','','text');field(selectors,'Description selector (optional)','descriptionSelector','','text');field(selectors,'Link selector (optional)','linkSelector','','text');
+      mode.addEventListener('change',()=>{selectors.hidden=mode.value!=='html';});form.append(selectors);
       const pages = el('fieldset');
       pages.append(el('legend', 'Source pages (up to 5)'));
       for (const source of state.sources)
@@ -43,7 +48,8 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
           throw new Error('Choose 1–5 saved source pages.');
         const report = await api('discovery/scan', 'POST', {
           providerId: owner,
-          pageIds
+          pageIds,
+          ...(f.elements.mode.value==='html'?{html:{kind:f.elements.kind.value,container:f.elements.container.value,name:f.elements.nameSelector.value,...(f.elements.descriptionSelector.value?{description:f.elements.descriptionSelector.value}:{}),...(f.elements.linkSelector.value?{link:f.elements.linkSelector.value}:{})}}:{})
         });
         reports.set(owner, { report, selected: null, results: new Map() });
         await onChanged();
@@ -63,7 +69,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
           report.candidates.length +
             ' candidates from ' +
             report.sources.length +
-            ' captured pages. Results cover supported JSON-LD nodes only.'
+            ' captured pages. Review each candidate against the saved source.'
         )
       );
       for (const warning of report.warnings)
@@ -72,7 +78,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
         summary.append(
           el(
             'p',
-            'No supported named JSON-LD records were found. The provider may use ordinary page text, scripts or a booking portal; this does not establish that records are absent.'
+            'No named records matched the chosen discovery method. The provider may use ordinary page text, scripts or a booking portal; this does not establish that records are absent.'
           )
         );
         return;
@@ -110,10 +116,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
         el('p', 'Captured page: ' + candidate.source.sourceUrl),
         el(
           'p',
-          'JSON-LD block ' +
-            (candidate.block + 1) +
-            ' · node ' +
-            (candidate.pointer || '/')
+          candidate.method==='html'?'HTML locator: '+candidate.pointer:'JSON-LD block '+(candidate.block+1)+' · node '+(candidate.pointer||'/')
         )
       );
       section.append(

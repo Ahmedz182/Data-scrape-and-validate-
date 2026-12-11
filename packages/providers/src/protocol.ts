@@ -24,8 +24,24 @@ export const factOutputSchema = {
     } }
   }
 };
+export function outputSchemaFor(request: ExtractionRequest) {
+  const source=request.schema as {properties?:Record<string,unknown>};
+  const normalize=(input:unknown):unknown=>{
+    if(!input||typeof input!=='object'||Array.isArray(input))return input;
+    const value=structuredClone(input) as Record<string,unknown>;
+    if(value.properties&&typeof value.properties==='object'){
+      value.required=Object.keys(value.properties);value.additionalProperties=false;
+      value.properties=Object.fromEntries(Object.entries(value.properties).map(([k,v])=>[k,normalize(v)]));
+    }
+    if(value.items)value.items=normalize(value.items);
+    return value;
+  };
+  const schema=structuredClone(factOutputSchema) as unknown as Record<string,any>;
+  schema.properties.facts.items.properties.value={anyOf:[...Object.values(source.properties??{}).map(normalize),{type:'null'}]};
+  return schema;
+}
 export function extractionPrompt(request: ExtractionRequest) {
-  return JSON.stringify({ instructions: extractionInstructions, outputSchema: factOutputSchema, data: request });
+  return JSON.stringify({ instructions: extractionInstructions, outputSchema: outputSchemaFor(request), data: request });
 }
 export function parseFactResponse(text: string): unknown {
   const response = JSON.parse(text);
