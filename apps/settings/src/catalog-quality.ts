@@ -19,6 +19,13 @@ export function auditCatalog(records: readonly CatalogRecord[]) {
     const add = (r: CatalogRecord, field: string, code: string, message: string, severity: 'error' | 'review' = 'error') => issues.push({ recordId: r.id, field, severity, code, message });
     for (const r of records) {
         const f = structuredClone(r.fields);
+        const raw = r.fields.raw_extraction;
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            const gaps=(raw as {gaps?:unknown}).gaps;
+            if(Array.isArray(gaps))for(const message of [...new Set(gaps.filter((item):item is string=>typeof item==='string' && item.trim().length>0))].slice(0,30))
+                add(r,'source_review','confirmation_required',message.slice(0,2000),'review');
+        }
+
         try {
             const resolved = resolveCatalogValues(records, r.id);
             for (const entry of resolved.fields)

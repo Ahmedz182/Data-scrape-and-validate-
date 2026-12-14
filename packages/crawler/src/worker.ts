@@ -128,6 +128,7 @@ export async function processNextJob(
         validators.lastModified = previous.last_modified;
     }
     const result = await fetchPage(url, policy, transport, validators);
+    if (!result.notModified && /^(?:image\/|audio\/|video\/|font\/|application\/(?:octet-stream|zip|pdf)(?:;|$))/i.test(result.contentType ?? '')) throw new Error('Non-HTML document requires a supported parser');
     let hash: string;
     let body: Uint8Array;
     if (result.notModified) {

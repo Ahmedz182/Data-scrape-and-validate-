@@ -34,3 +34,8 @@ it('exposes a read-only provider-scoped quality report and reviews saved HTML ca
         await env.close();
     }
 });
+it('keeps captured-source gaps in the review queue even when domain shapes pass',()=>{
+ const records=[record('p','provider',{name:'Provider',website_url:'https://camp.example',raw_extraction:{gaps:['Public price needs confirmation.','Public price needs confirmation.']}})];
+ const report=auditCatalog(records);
+ expect(report.issues.filter(i=>i.code==='confirmation_required')).toEqual([expect.objectContaining({recordId:'p',severity:'review',message:'Public price needs confirmation.'})]);
+});

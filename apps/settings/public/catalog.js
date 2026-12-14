@@ -262,6 +262,20 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       ? ['website_url','activities','contact'] : ['kind','type','contact_override','accessibility'])
       .map(key => [formatLabel(key), effectiveNode(key === 'contact_override' ? 'contact' : key)]));
     essentials.append(el('p', 'Missing values need investigation. Inherited values name the record they come from.', 'muted'));
+    const observations=record.fields.raw_extraction?.observations;
+    if(observations && typeof observations==='object' && !Array.isArray(observations)){
+      const published=[['durationText','Published duration'],['audienceText','Published audience'],['inclusionsText','Package inclusions'],['bookingMethod','How to book'],['serviceAreaText','Service area'],['logisticsText','Setup & arrangements']]
+        .filter(([key])=>typeof observations[key]==='string' && observations[key].trim())
+        .map(([key,label])=>[label,valueNode(observations[key])]);
+      if(published.length){const section=panel('Published program details',root);facts(section,published);section.append(el('p','Captured wording is retained when it cannot be represented by a single age, price or duration.','muted'));}
+    }
+    const gaps=record.fields.raw_extraction?.gaps;
+    if(Array.isArray(gaps) && gaps.some(item=>typeof item==='string')){
+      const section=panel('Still needs confirmation',root),list=el('ul',undefined,'catalog-value-list');
+      for(const item of gaps.filter(item=>typeof item==='string').slice(0,30))list.append(el('li',item));
+      section.append(list);
+    }
+
 
     const groups = [
       ['Dates & schedule', ['start_date','end_date','timeslots','is_perpetual','duration_minutes','availability','instructor','choose_m_number']],
@@ -889,6 +903,10 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       controls.append(
         el('p', 'Includes primary and satellite venue relationships.', 'muted')
       );
+    if(kind==='session' && !items.length && typeof record.fields.raw_extraction?.observations?.bookingMethod==='string') {
+      controls.append(el('p','No dated sessions have been captured. Bookings are arranged directly with the provider.','catalog-notice'));
+      controls.append(valueNode(record.fields.booking_url,'booking_url'));
+    }
     section.append(controls);
     const extra =
       kind === 'session' && record.kind !== 'offering'

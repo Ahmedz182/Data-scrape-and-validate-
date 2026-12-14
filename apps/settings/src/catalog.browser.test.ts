@@ -57,6 +57,7 @@ it.skipIf(!enabled)(
         offeringId: offering.id,
         fields: {
           name: 'Saturday movement',
+          raw_extraction: {observations:{durationText:'45–60 minutes, depending on the audience',inclusionsText:'15 magic bags <img src=x onerror=alert(1)>'},gaps:['Confirm price before booking.']},
           start_date: '2027-01-09',
           end_date: '2027-03-27',
           is_perpetual: false,
@@ -162,7 +163,10 @@ it.skipIf(!enabled)(
       expect(await page.locator('.catalog-priority').textContent()).toContain('25');
       expect(await page.locator('.catalog-priority').textContent()).toContain('Not captured');
       const headings=await page.locator('#workbench h2').allTextContents();
-      expect(headings.slice(0,4)).toEqual(['At a glance','Dates & schedule','Price & registration','Eligibility & requirements']);
+      expect(headings.slice(0,6)).toEqual(['At a glance','Published program details','Still needs confirmation','Dates & schedule','Price & registration','Eligibility & requirements']);
+      expect(await page.locator('#workbench').textContent()).toContain('45–60 minutes');
+      expect(await page.locator('#workbench').textContent()).toContain('Confirm price before booking.');
+      expect(await page.locator('#workbench img').count()).toBe(0);
       const labels=await page.locator('#workbench dt').allTextContents();
       expect(labels).toContain('Staff-to-child ratio');
       expect(labels).toContain('Enrollment deadline');
