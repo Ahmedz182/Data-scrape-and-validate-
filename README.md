@@ -64,6 +64,14 @@ erDiagram
 
 This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes map evidence-checked scalar fields, bounded lists, fees, discounts and weekly/continuous schedules into supported fields of an existing record. A read-only Effective values tab shows supported inherited values and their supplying records without modifying stored fields or exports. The batch planner previews and atomically queues up to 25 existing records, with separate source selections and explicit per-job AI starts. Discover records inspects saved JSON-LD or operator-selected HTML listings and supports explicit on-hold creation of candidate locations, offerings and sessions. Quality checks report supplied domain constraints, inherited values and missing information for investigation without changing records. Full taxonomy conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
 
+Offering screens and lists show the lowest known session amount as a **From** price. Archived sessions are excluded; currencies and billing units are compared separately. Session prices inherit offering pricing only when the whole session pricing object is absent. This display does not change stored amounts.
+
+## Automatic draft catalog
+
+In **Sources & crawls**, enter a provider URL and leave **Build draft catalog after crawling** enabled. After collection, supported saved pages populate locations, offerings and sessions on hold for review. **Extract saved sources** also works with earlier captures without another network crawl. The extraction stage shows created/existing counts, warnings and an immutable report independently of crawl success.
+
+Current automatic layouts cover Summer at Sandy Spring, TIC Camp and Abracadabra Alex; other sites require explicitly linked JSON-LD records or a configured discovery/extraction recipe. Missing parents are never invented. Existing records and operator edits are preserved on retry. Conflicting prices remain unresolved. PDF/image transcripts remain saved evidence; these layout adapters do not automatically turn arbitrary document contents into catalog records. No model request or publishing occurs in this local automatic step.
+
 ## Technology stack
 
 | Layer | Technology | Availability |

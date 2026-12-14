@@ -380,6 +380,7 @@ function sources(root) {
         'field-note'
       )
     );
+  check(c,'Build draft catalog after crawling','autoExtract',true);
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
@@ -410,7 +411,7 @@ function sources(root) {
   c.append(
     el(
       'p',
-      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. No sign-in, booking, payment, or AI extraction runs automatically.',
+      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. Supported pages populate held catalog drafts locally. No sign-in, booking, payment, publishing, or AI-provider request runs automatically.',
       'field-note'
     )
   );
@@ -433,7 +434,7 @@ function sources(root) {
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
         consent: true,
-        renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
+        autoExtract:form.elements.autoExtract.checked,renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
       });
       providerId = result.providerId;
       await refresh();
@@ -455,6 +456,18 @@ function sources(root) {
     );
     return;
   }
+  const draftCatalog = panel('Catalog extraction',root);
+  const report=state.automaticCatalog;
+  const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction needs configuration',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?'Building held drafts…':'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  for(const warning of report?.warnings??[]) draftCatalog.append(el('p',warning,'catalog-notice'));
+  draftCatalog.append(button('Extract saved sources',async()=>{
+    notify('Building held drafts from saved sources…');
+    await api('catalog/extract','POST',{providerId,consent:true});
+    await refresh();
+  }));
+  if(report)draftCatalog.append(button('Download extraction report',()=>download(report,'catalog-extraction-report.json')));
+  draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
   const crawl = panel('Crawl progress', root);
   if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested URLs have a saved source across these crawls. '+state.coverage.unread+' remain unread. This is coverage of requested URLs, not a claim that the whole website was captured.','catalog-notice'));
   const needsBrowser = state.sources.filter(
@@ -508,7 +521,7 @@ function sources(root) {
   table(
     ['State', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
     state.runs.map((r) => [
-      r.needsBrowser
+      r.operationStatus==='extracting'?'Building catalog drafts':r.needsBrowser
         ? r.state === 'completed'
           ? 'HTML saved · JavaScript rendering needed'
           : r.state + ' · JavaScript rendering needed'

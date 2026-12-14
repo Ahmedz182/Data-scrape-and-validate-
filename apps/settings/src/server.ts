@@ -50,7 +50,7 @@ export function createSettingsServer(options: {
       return { provider, executable: null };
     }));
   }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/discovery.js': ['discovery.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/discovery.js': ['discovery.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/catalog-pricing.js': ['catalog-pricing.js','text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
   // Keep assets aligned with the server code even if a new build is written while this process runs.
   const assetBodies = new Map(Object.values(assets).map(([file]) => [file, readFileSync(join(options.staticDirectory, file))]));
   const server = createServer(async (req, res) => {
