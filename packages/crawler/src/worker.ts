@@ -1,3 +1,4 @@
+import {documentKind,documentHtml,type DocumentRuntime} from './documents.js';
 import { fetchPage } from './http.js';
 import type { GuardedTransport, HttpPolicy, CacheValidators } from './http.js';
 import { parseHtml } from './html.js';
@@ -21,6 +22,7 @@ interface Queue {
       lastModified: string | null;
       rawHash?: string;
       renderedHash?: string;
+      document?:Record<string,unknown>;
     },
     discovery?: {
       links: readonly string[];
@@ -34,7 +36,8 @@ interface Queue {
     token: string,
     now: number,
     success: boolean,
-    retryDelayMs?: number
+    retryDelayMs?: number,
+    failureCode?: string
   ): boolean;
 }
 interface Snapshots {
@@ -61,11 +64,13 @@ export async function processNextJob(
       runtimeIdentity?: string;
       keepRawOnFailure?: boolean;
     };
+    documents?:DocumentRuntime;
+    includeImages?:boolean;
     discovery?: { maxDepth: number; maxPages: number; maxAttempts: number };
   }
 ) {
   const now = options.now ?? Date.now;
-  if (options.leaseMs <= policy.timeoutMs + (options.browser?.timeoutMs ?? 0))
+  if (options.leaseMs <= policy.timeoutMs + (options.browser?.timeoutMs ?? 0) + (options.documents?.policy.timeoutMs ?? 0))
     throw new Error('Lease must exceed HTTP timeout');
   options.signal?.throwIfAborted();
   const job = queue.claimJob(now(), options.leaseMs);
@@ -84,6 +89,7 @@ export async function processNextJob(
         throw new Error('Missing immutable run policy');
       const stored = JSON.parse(run.json);
       const expected = {
+        ...(stored.documents!==undefined||options.documents ? {documents:options.documents?.policy??null,includeImages:options.includeImages??false}:{}),
         http: policy,
         intervalMs: options.intervalMs,
         leaseMs: options.leaseMs,
@@ -122,13 +128,17 @@ export async function processNextJob(
     }
     const previous = queue.latestPage(String(job.provider_id), url);
     const validators: CacheValidators = {};
-    if (!options.browser && previous?.final_url === url) {
+    if (!options.browser && !previous?.document_json && previous?.final_url === url) {
       if (typeof previous.etag === 'string') validators.etag = previous.etag;
       if (typeof previous.last_modified === 'string')
         validators.lastModified = previous.last_modified;
     }
     const result = await fetchPage(url, policy, transport, validators);
-    if (!result.notModified && /^(?:image\/|audio\/|video\/|font\/|application\/(?:octet-stream|zip|pdf)(?:;|$))/i.test(result.contentType ?? '')) throw new Error('Non-HTML document requires a supported parser');
+    const type=result.contentType??'';
+    const kind=!result.notModified?documentKind(result.body,type):null;
+    if(!kind&&!result.notModified&&options.documents&&result.body.length>1000000)throw Error('html_size_limit');
+    if(kind&&!options.documents)throw Error('document_reader_not_configured');
+    if(!kind&&!result.notModified&&/^(?:audio\/|video\/|font\/|application\/(?:octet-stream|zip)(?:;|$))/i.test(type))throw Error('unsupported_content_type');
     let hash: string;
     let body: Uint8Array;
     if (result.notModified) {
@@ -140,14 +150,20 @@ export async function processNextJob(
       hash = await snapshots.save(body);
       if (hash !== result.hash) throw new Error('Snapshot hash mismatch');
     }
+    let document:Record<string,unknown>|undefined;
     const rawHash = hash;
+    if(kind&&options.documents){
+      const result=await options.documents.reader.read(body,kind,options.signal??AbortSignal.timeout(options.documents.policy.timeoutMs));
+      body=Buffer.from(documentHtml(result,kind));hash=await snapshots.save(body);
+      document={kind,pages:result.pages.map(({text,...page})=>({...page,characters:text.length})),warnings:result.warnings,needsReview:result.needsReview,runtimeIdentity:options.documents.policy.runtimeIdentity};
+    }
     let finalUrl = result.url;
     let rendered = false;
     let html = Buffer.from(body).toString('utf8');
     if (classifyPage(html).kind === 'blocked')
       throw new Error('Access challenge');
     const rawHtml = html;
-    if (options.browser) {
+    if (options.browser && !document) {
       try {
         const page = await escalatePage(
           { url: finalUrl, html },
@@ -176,7 +192,7 @@ export async function processNextJob(
         hash = rawHash;
       }
     }
-    const parsed = parseHtml(html, finalUrl, policy.allowedOrigins);
+    const parsed = parseHtml(html, finalUrl, policy.allowedOrigins,options.includeImages??false);
     const published = queue.publishPage(
       id,
       token,
@@ -185,6 +201,7 @@ export async function processNextJob(
         finalUrl,
         hash,
         rawHash,
+        ...(document?{document}:{}),
         ...(rendered ? { renderedHash: hash } : {}),
         etag: rendered
           ? null
@@ -202,13 +219,15 @@ export async function processNextJob(
     return published
       ? { state: 'done' as const, id, hash, links: parsed.accepted }
       : { state: 'lease_lost' as const, id };
-  } catch {
+  } catch (error) {
+    const code=error instanceof Error&&/^[a-z][a-z0-9_]{0,79}$/.test(error.message)?error.message:error instanceof Error&&/robots/i.test(error.message)?'robots_disallowed':error instanceof Error&&['TimeoutError','AbortError'].includes(error.name)?'request_timeout':'collection_failed';
     const recorded = queue.finishJob(
       id,
       token,
       now(),
       false,
-      options.retryDelayMs
+      options.retryDelayMs,
+      code
     );
     return {
       state: recorded ? ('attempt_failed' as const) : ('lease_lost' as const),

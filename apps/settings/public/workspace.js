@@ -383,6 +383,10 @@ function sources(root) {
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
+  const imageDocuments=check(c,'Read linked and embedded images with OCR','includeImageDocuments',sourceDraft.includeImageDocuments??false);
+  imageDocuments.disabled=!state.documents?.configured;
+  imageDocuments.addEventListener('change',()=>{sourceDraft.includeImageDocuments=imageDocuments.checked;});
+  c.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Provision the document reader to extract PDFs and images.','field-note'));
   const max = field(
     limits,
     'Maximum pages (website + booking portals)',
@@ -429,7 +433,7 @@ function sources(root) {
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
         consent: true,
-        renderJavascript: form.elements.renderJavascript.checked
+        renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
       });
       providerId = result.providerId;
       await refresh();
@@ -452,6 +456,7 @@ function sources(root) {
     return;
   }
   const crawl = panel('Crawl progress', root);
+  if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested URLs have a saved source across these crawls. '+state.coverage.unread+' remain unread. This is coverage of requested URLs, not a claim that the whole website was captured.','catalog-notice'));
   const needsBrowser = state.sources.filter(
     (s) => s.classification === 'dynamic_candidate'
   ).length;
@@ -473,7 +478,7 @@ function sources(root) {
     crawl.append(
       el(
         'p',
-        'Some pages could not be read. Access controls, robots rules, redirects, or JavaScript-only content can limit collection. Saved pages remain available.',
+        'Some URLs were not read in these runs. Open Details to see file types and recorded reasons. Saved sources remain available; older runs keep their original result after later recovery.',
         'field-note'
       )
     );
@@ -501,15 +506,16 @@ function sources(root) {
     notify('Source saved.');
   });
   table(
-    ['State', 'Pages saved / total', 'Failed', 'Actions'],
+    ['State', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
     state.runs.map((r) => [
       r.needsBrowser
         ? r.state === 'completed'
           ? 'HTML saved · JavaScript rendering needed'
           : r.state + ' · JavaScript rendering needed'
-        : r.state,
+        : r.state==='failed' && r.recovered===r.failed && r.failed>0?'Earlier gaps recovered':r.state==='failed' && r.done>0?'Saved with gaps':r.state,
       r.done + ' / ' + r.total,
       r.failed,
+      r.recovered??0,
       actions(
         ...(!['cancelled', 'completed', 'failed'].includes(r.state)
           ? [
@@ -585,14 +591,14 @@ function sources(root) {
     ['URL', 'Source', 'Content', 'Observed', 'Actions'],
     state.sources.map((s) => [
       s.finalUrl,
-      s.sourceKind === 'manual_upload'
+      s.documentJson ? (JSON.parse(s.documentJson).kind==='pdf'?'PDF text / OCR':'Image OCR') : s.sourceKind === 'manual_upload'
         ? 'Manual HTML'
         : state.portals?.some(
               (p) => new URL(p.url).origin === new URL(s.finalUrl).origin
             )
           ? 'Booking portal HTML'
           : 'Website HTML',
-      s.classification === 'dynamic_candidate'
+      s.documentJson ? (JSON.parse(s.documentJson).needsReview?'Read · review OCR quality':'Document text available') : s.classification === 'dynamic_candidate'
         ? 'JavaScript rendering needed'
         : s.classification === 'blocked'
           ? 'Access challenge'
@@ -611,8 +617,12 @@ function sources(root) {
   );
   if (detail) {
     const d = panel('Source details', root);
+    if(detail.jobs) {
+      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File exceeded the byte budget',robots_disallowed:'Website robots rules do not allow this request',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
+      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later crawl':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
+    }
     d.append(
-      pre(detail),
+      ...(detail.jobs?[]:[pre(detail)]),
       button('Close details', () => {
         detail = null;
         render();

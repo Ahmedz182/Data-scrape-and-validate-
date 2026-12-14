@@ -199,3 +199,13 @@ Recipe field types now include text lists, fees, discounts, weekly schedules and
 Published wording that does not fit a single structured value can be retained in a record's captured observations and displayed under **Published program details**. This includes duration ranges, package inclusions, audience wording, mobile service areas and instructions for requesting a booking. Explicit captured-source gaps appear under **Still needs confirmation** and also enter the Quality checks review report. These review items are separate from domain-shape errors.
 
 For entertainers booked by request, an empty session list can explain that no dated sessions have been captured and show the published contact page. Do not create calendar sessions from general service descriptions. Included items (for example, goody bags) are not guest-capacity limits; testimonial ages are not eligibility rules. The crawler excludes known media links from its document budget and rejects explicit binary content types as HTML evidence.
+
+### PDF and image sources
+
+Run `npm run documents:setup` with Docker running to provision the local document reader. New crawls then extract PDF text automatically and use OCR for scanned PDF pages. Select **Read linked and embedded images with OCR** when relevant flyers or schedules are images. Images remain optional so photo galleries do not silently consume the crawl budget. Documents use the same public-origin, robots, pacing and total-source limits as web pages.
+
+Original files and escaped page-aware text transcripts are saved separately with hashes. The source preview shows extraction methods, page numbers, OCR confidence and review warnings. Low-confidence OCR remains reviewable; it does not approve catalog records. English OCR is currently available. Encrypted, unreadable, animated/multi-frame or oversized documents receive a specific failure reason; there is no claim of complete transcription or layout interpretation.
+
+The reader runs in a pinned Linux container with no network, no host mounts, a read-only root, non-root user, dropped capabilities, no-new-privileges, a pinned seccomp policy and cancellation cleanup. Limits are 8 MB input, 40 PDF pages, 16 megapixels per image, 250,000 text characters, 60 seconds, 512 MB RAM and bounded temporary storage. PDF scripts, links and attachments are not executed or followed. OCR wording must be checked against the preserved original, particularly for dates, prices and tables.
+
+Crawl history retains its original outcome. The progress screen reports aggregate saved coverage for requested URLs, per-run failures and later recoveries. A website's 404 file links remain unread; successful parsing cannot repair files missing from the source website.

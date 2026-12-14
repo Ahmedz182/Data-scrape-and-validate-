@@ -21,6 +21,7 @@ export function createSettingsServer(options: {
   snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
   browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];
+  documentRuntime?:Parameters<typeof createWorkspaceService>[0]['documentRuntime'];
   domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
 }) {
