@@ -181,7 +181,7 @@ it('migrates v14 sources without changing snapshots and scopes derived page clas
     db.close();
     const old = new DatabaseSync(path);
     old.exec(
-      'DROP TABLE workspace_page_classifications; PRAGMA user_version=14;'
+      'DROP TABLE workspace_page_classifications; ALTER TABLE crawl_jobs DROP COLUMN failure_code; ALTER TABLE page_observations DROP COLUMN document_json; PRAGMA user_version=14;'
     );
     old.close();
     db = openStorage(path);

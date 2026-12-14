@@ -182,7 +182,7 @@ export function workspaceStorage(db: DatabaseSync) {
     listPages(providerId: string) {
       return db
         .prepare(
-          `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,c.kind AS classification,
+          `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,p.raw_hash AS rawHash,p.document_json AS documentJson,c.kind AS classification,
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
       WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT 500`
         )
@@ -249,10 +249,18 @@ export function workspaceStorage(db: DatabaseSync) {
         )
         .all(providerId);
     },
+    crawlCoverage(providerId:string){
+      const rows=db.prepare('SELECT url,MAX(rowid) latest FROM crawl_jobs WHERE provider_id=? GROUP BY url').all(providerId);
+      const unread=rows.filter(row=>!db.prepare('SELECT 1 FROM page_observations WHERE provider_id=? AND url=? LIMIT 1').get(providerId,row.url!));
+      return{requested:rows.length,available:rows.length-unread.length,unread:unread.length};
+    },
+    isCrawlJobRecovered(providerId:string,jobId:string){
+      return !!db.prepare('SELECT 1 FROM crawl_jobs old JOIN page_observations p ON p.provider_id=old.provider_id AND p.url=old.url JOIN crawl_jobs newer ON newer.id=p.job_id WHERE old.id=? AND old.provider_id=? AND newer.rowid>old.rowid LIMIT 1').get(jobId,providerId);
+    },
     listCrawlJobs(runId: string) {
       return db
         .prepare(
-          'SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT 500'
+          'SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth,failure_code AS failureCode FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT 500'
         )
         .all(runId);
     },

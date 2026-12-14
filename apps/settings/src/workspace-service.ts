@@ -1,3 +1,4 @@
+import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
 import {auditCatalog} from './catalog-quality.js';
 import {
   structuredFieldTemplates,
@@ -55,6 +56,7 @@ export function createWorkspaceService(options: {
     Omit<VerificationDependencies, 'environment' | 'signal'> | undefined;
   crawlTransport?: GuardedTransport | undefined;
   browserRuntime?: CollectionBrowserRuntime | undefined;
+  documentRuntime?:DocumentRuntime|undefined;
   domainBaseline?: unknown;
   referenceHierarchy?: unknown;
 }) {
@@ -280,6 +282,7 @@ export function createWorkspaceService(options: {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          documents:{configured:!!options.documentRuntime},
           browser: {
             configured: !!options.browserRuntime,
             mode: 'isolated_container',
@@ -321,6 +324,7 @@ export function createWorkspaceService(options: {
                     failed:
                       Number(row.failed) +
                       children.reduce((n, c) => n + Number(c.failed), 0),
+                    recovered:[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id))).filter(j=>j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))).length,
                     active: crawls.has(String(row.id))
                   };
                 })
@@ -328,6 +332,7 @@ export function createWorkspaceService(options: {
           portals: providerId
             ? db.listPortals(providerId).map(({ scopeJson, ...entry }) => entry)
             : [],
+          coverage:providerId?db.crawlCoverage(providerId):null,
           sources: providerId ? db.listPages(providerId) : [],
           extractionJobs: providerId
             ? db.listExtractionJobs(providerId).map((row) => ({
@@ -453,6 +458,8 @@ export function createWorkspaceService(options: {
         ]);
         return respond({
           ...page,
+          rawHash:db.listPages(providerId).find(p=>p.id===pageId)?.rawHash??null,
+          document:JSON.parse(String(db.listPages(providerId).find(p=>p.id===pageId)?.documentJson??'null')),
           title: parsed.title,
           classification: classifyPage(bytes.toString('utf8')),
           text: parsed.text.slice(0, 40000),
@@ -466,6 +473,7 @@ export function createWorkspaceService(options: {
             maxPages: z.number().int().min(1).max(100).default(20),
             maxDepth: z.number().int().min(0).max(5).default(2),
             renderJavascript: z.boolean().default(false),
+            includeImageDocuments:z.boolean().default(false),
             consent: z.literal(true)
           })
           .parse(body);
@@ -527,6 +535,7 @@ export function createWorkspaceService(options: {
           maxPages: input.maxPages,
           maxDepth: input.maxDepth,
           websiteAliases: true,
+          documents:options.documentRuntime?.policy,includeImages:input.includeImageDocuments,
           browser: input.renderJavascript
             ? options.browserRuntime?.policy
             : undefined
@@ -608,7 +617,7 @@ export function createWorkspaceService(options: {
         const providerId = id.parse(search.get('providerId'));
         const runId = id.parse(search.get('id'));
         run(providerId, runId);
-        return respond({ jobs: db.listCrawlJobs(runId) });
+        return respond({ jobs: db.listCrawlJobs(runId).map(j=>({...j,recovered:j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))})) });
       }
       if (method === 'POST' && path === '/api/workspace/run/control') {
         const input = z
@@ -658,6 +667,7 @@ export function createWorkspaceService(options: {
           !matchesBrowserPolicy(policy.browser, options.browserRuntime)
         )
           throw new Error('renderer_changed');
+        if(policy.documents&&policy.documents.runtimeIdentity!==options.documentRuntime?.policy.runtimeIdentity)throw Error('document_runtime_changed');
         const controller = new AbortController();
         const operation: Task = {
           controller,
@@ -676,6 +686,7 @@ export function createWorkspaceService(options: {
                 providerId: input.providerId,
                 signal: controller.signal,
                 transport: options.crawlTransport,
+                documentRuntime:options.documentRuntime,
                 browserRuntime: policy.browser
                   ? options.browserRuntime
                   : undefined

@@ -83,3 +83,12 @@ it('does not publish an extensionless binary response as HTML evidence',async()=
   expect(result.state).toBe('attempt_failed');expect(saved).toBe(0);expect(queue.latestPage('p','https://example.com/download')).toBeUndefined();
  }finally{queue.close();}
 });
+it('keeps original PDF bytes and a separate escaped, page-aware text snapshot',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'document-source-')),db=openStorage(':memory:');
+ try{
+  db.addProvider({id:'p',name:'Provider',website:'https://example.com'});db.enqueueJob({id:'doc',providerId:'p',runId:'r',url:'https://example.com/guide.pdf',maxAttempts:1,now:100});
+  const snapshots=openSnapshots(dir),result=await processNextJob(db,snapshots,{allowedOrigins:['https://example.com'],timeoutMs:1000,maxBytes:10000,maxRedirects:0},async()=>new Response('%PDF-original-bytes',{headers:{'content-type':'application/pdf'}}),{leaseMs:10000,retryDelayMs:0,now:()=>100,documents:{policy:{runtimeIdentity:'a'.repeat(64),timeoutMs:1000},reader:{read:async()=>({pages:[{page:1,text:'Workshop <script>unsafe()</script>',method:'pdf-text',confidence:null}],warnings:[],needsReview:false})}}});
+  expect(result.state).toBe('done');const page=db.latestPage('p','https://example.com/guide.pdf')!;
+  expect(page.hash).not.toBe(page.raw_hash);expect((await snapshots.read(String(page.raw_hash))).toString()).toBe('%PDF-original-bytes');expect((await snapshots.read(String(page.hash))).toString()).toContain('&lt;script&gt;');expect(JSON.parse(String(page.document_json))).toMatchObject({kind:'pdf',pages:[{page:1,method:'pdf-text'}]});
+ }finally{db.close();await rm(dir,{recursive:true,force:true});}
+});

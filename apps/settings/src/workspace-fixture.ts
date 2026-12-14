@@ -11,7 +11,8 @@ import { createSettingsServer } from './server.js';
 // Deterministic test transport. Never contacts a website or a model provider.
 export async function workspaceFixture(
   transport?: GuardedTransport,
-  browserRuntime?: CollectionBrowserRuntime
+  browserRuntime?: CollectionBrowserRuntime,
+  documentRuntime?: Parameters<typeof createSettingsServer>[0]['documentRuntime']
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'scraper-workspace-')),
     db = openStorage(join(directory, 'settings.sqlite'));
@@ -20,6 +21,7 @@ export async function workspaceFixture(
     crawls = 0;
   const app = createSettingsServer({
     storage: db,
+    documentRuntime,
     ...(browserRuntime ? { browserRuntime } : {}),
     snapshots: openSnapshots(join(directory, 'snapshots')),
     staticDirectory: resolve('apps/settings/public'),

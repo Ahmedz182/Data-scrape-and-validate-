@@ -1,3 +1,4 @@
+import{createDocumentRuntime,documentConfigSchema}from'../../../packages/crawler/src/documents.js';
 import { createHash } from 'node:crypto';
 import {
   containerRuntimeSchema,
@@ -71,7 +72,11 @@ try {
     'Isolated renderer is not configured correctly. HTML collection remains available.'
   );
 }
+const documentPath=resolve(dataDirectory,'document-runtime.json');
+const documentDocker=environment.DOCKER_EXECUTABLE??['/Applications/Docker.app/Contents/Resources/bin/docker','/usr/bin/docker'].find(existsSync);
+const documentRuntime=existsSync(documentPath)&&documentDocker?createDocumentRuntime(documentConfigSchema.parse(JSON.parse(readFileSync(documentPath,'utf8'))),documentDocker,resolve('packages/crawler/container/seccomp.json')):undefined;
 const app = createSettingsServer({
+  documentRuntime,
   storage,
   snapshots,
   ...(browserRuntime ? { browserRuntime } : {}),

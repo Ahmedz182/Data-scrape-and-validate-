@@ -6,3 +6,5 @@ await build({ entryPoints: ['apps/settings/src/start.ts'], outfile: 'dist/settin
 await build({ entryPoints: ['scripts/provision-container-renderer.ts'], outfile: 'dist/settings/provision-renderer.mjs', bundle: true, platform: 'node', target: 'node24', format: 'esm', packages: 'external' });
 await cp('apps/settings/public', 'dist/settings/public', { recursive: true });
 console.log('Settings app built.');
+
+await build({entryPoints:['scripts/provision-documents.ts'],outfile:'dist/settings/provision-documents.mjs',bundle:true,platform:'node',target:'node24',format:'esm',packages:'external'});

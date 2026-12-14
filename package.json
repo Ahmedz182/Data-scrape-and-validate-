@@ -17,7 +17,8 @@
     "test:ai:live": "vitest run packages/providers/src/live.test.ts",
     "build": "node scripts/build-settings.mjs",
     "start": "npm run build && node dist/settings/server.mjs",
-    "renderer:setup": "npm run build && node dist/settings/provision-renderer.mjs"
+    "renderer:setup": "npm run build && node dist/settings/provision-renderer.mjs",
+    "documents:setup": "npm run build && node dist/settings/provision-documents.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

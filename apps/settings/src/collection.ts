@@ -1,3 +1,4 @@
+import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
 import { matchesBrowserPolicy } from './browser-runtime.js';
 import type {
   CollectionBrowserRuntime,
@@ -30,6 +31,8 @@ export function createStaticRun(
     maxPages: number;
     maxDepth: number;
     websiteAliases?: boolean;
+    documents?:DocumentRuntime['policy']|undefined;
+    includeImages?:boolean;
     browser?: CollectionBrowserPolicy | undefined;
   }
 ) {
@@ -47,14 +50,15 @@ export function createStaticRun(
     origins.push(alias.origin);
   }
   const policy = {
+    documents:input.documents??null,includeImages:input.includeImages??false,
     http: {
       allowedOrigins: origins,
       timeoutMs: 15000,
-      maxBytes: 1000000,
+      maxBytes: input.documents?8000000:1000000,
       maxRedirects: 3
     },
     intervalMs: 1000,
-    leaseMs: input.browser ? 15000 + input.browser.timeoutMs + 15000 : 25000,
+    leaseMs: 25000+(input.browser?.timeoutMs??0)+(input.documents?.timeoutMs??0),
     retryDelayMs: 0,
     discovery: {
       maxPages: input.maxPages,
@@ -90,6 +94,7 @@ export async function collectWebsite(options: {
   signal: AbortSignal;
   transport?: GuardedTransport | undefined;
   browserRuntime?: CollectionBrowserRuntime | undefined;
+  documentRuntime?:DocumentRuntime|undefined;
 }) {
   const { db, snapshots, rootRunId, providerId, signal } = options,
     collection = db.getCollection(rootRunId)!;
@@ -99,6 +104,7 @@ export async function collectWebsite(options: {
     !matchesBrowserPolicy(rootPolicy.browser, options.browserRuntime)
   )
     throw new Error('renderer_changed');
+  if(rootPolicy.documents?.runtimeIdentity!==options.documentRuntime?.policy.runtimeIdentity && rootPolicy.documents)throw Error('document_runtime_changed');
   const portals = () =>
     db.listPortals(providerId).filter((p) => p.rootRunId === rootRunId);
   const groupIds = () => [rootRunId, ...portals().map((p) => String(p.id))];
@@ -200,6 +206,8 @@ export async function collectWebsite(options: {
           retryDelayMs: 0,
           discovery: policy.discovery,
           signal,
+          ...(policy.documents&&options.documentRuntime?{documents:options.documentRuntime}:{}),
+          includeImages:policy.includeImages??false,
           ...(policy.browser && options.browserRuntime
             ? {
                 browser: {
@@ -239,6 +247,7 @@ export async function collectWebsite(options: {
               url: candidate.url,
               maxPages: Number(collection.maxPages),
               maxDepth: Number(collection.maxDepth),
+              documents:rootPolicy.documents??undefined,includeImages:rootPolicy.includeImages??false,
               browser: rootPolicy.browser ?? undefined
             });
             db.addPortal({
