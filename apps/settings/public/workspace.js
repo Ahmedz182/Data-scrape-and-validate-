@@ -247,6 +247,10 @@ function render() {
     if (id === route) a.setAttribute('aria-current', 'page');
     nav.append(a);
   }
+  const mobileNav=el('label','Go to','workspace-mobile-nav'),mobileSelect=el('select');
+  mobileSelect.setAttribute('aria-label','Workspace screen');
+  for(const [id,label] of Object.entries(routes)){const option=el('option',label);option.value=id;option.selected=id===route;mobileSelect.append(option);}
+  mobileSelect.addEventListener('change',()=>{location.hash='#'+mobileSelect.value;});mobileNav.append(mobileSelect);nav.append(mobileNav);
   const root = $('#workbench');
   root.dataset.route = route;
   root.replaceChildren();
