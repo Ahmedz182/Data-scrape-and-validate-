@@ -74,3 +74,12 @@ it('rejects missing immutable run policy before fetching',async()=>{
     expect(calls).toBe(0);
   } finally {queue.close();}
 });
+it('does not publish an extensionless binary response as HTML evidence',async()=>{
+ const queue=openStorage(':memory:');let saved=0;
+ try{
+  queue.addProvider({id:'p',name:'Provider',website:'https://example.com/'});
+  queue.enqueueJob({id:'media',providerId:'p',runId:'r',url:'https://example.com/download',maxAttempts:1,now:100});
+  const result=await processNextJob(queue,{save:async()=>{saved++;return 'unused';},read:async()=>new Uint8Array()}, {allowedOrigins:['https://example.com'],timeoutMs:1000,maxBytes:1000,maxRedirects:0},async()=>new Response(new Uint8Array([255,216,255]),{headers:{'content-type':'image/jpeg'}}),{leaseMs:2000,retryDelayMs:0,now:()=>100});
+  expect(result.state).toBe('attempt_failed');expect(saved).toBe(0);expect(queue.latestPage('p','https://example.com/download')).toBeUndefined();
+ }finally{queue.close();}
+});
