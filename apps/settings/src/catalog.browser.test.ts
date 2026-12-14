@@ -167,6 +167,7 @@ it.skipIf(!enabled)(
       expect(await page.locator('#workbench').textContent()).toContain('45–60 minutes');
       expect(await page.locator('#workbench').textContent()).toContain('Confirm price before booking.');
       expect(await page.locator('#workbench img').count()).toBe(0);
+      expect(await page.locator('.catalog-facts dd').evaluateAll(nodes=>nodes.every(node=>node.scrollHeight<=node.clientHeight+1))).toBe(true);
       const labels=await page.locator('#workbench dt').allTextContents();
       expect(labels).toContain('Staff-to-child ratio');
       expect(labels).toContain('Enrollment deadline');

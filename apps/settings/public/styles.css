@@ -20,3 +20,6 @@
 .discovery-scroll-hint{display:none}.discovery-candidates .table-wrap:focus-visible{outline:2px solid #54715a;outline-offset:3px}@media(max-width:700px){.discovery-scroll-hint{display:block}}
 
 .catalog-priority{background:#f3f5ef;padding:24px!important;margin:12px 0 28px;border-top:2px solid #63775c}.catalog-priority h2{font-size:19px}.catalog-priority .catalog-facts dd{font-size:16px;font-variant-numeric:tabular-nums}.catalog-priority-value{display:grid;gap:6px;min-width:0}.catalog-value-origin{font-size:12px;color:#686960;font-weight:400}.catalog-source-details>.catalog-facts{margin-top:24px}.catalog-priority .catalog-missing{font-size:14px;font-weight:400}.catalog-priority>p{font-size:12px;margin-bottom:0}@media(max-width:700px){.catalog-priority{padding:20px 16px!important}.catalog-priority .catalog-facts{grid-template-columns:1fr}.catalog-priority-value a{overflow-wrap:anywhere}}
+/* Collected business fields must remain readable without nested scroll boxes. */
+.catalog-facts dd{max-height:none;overflow:visible}
+@media(max-width:700px){.catalog-nested-values{grid-template-columns:minmax(0,1fr);gap:6px}.catalog-nested-values dd{margin-bottom:12px}.catalog-nested-values dt{font-weight:600}}
