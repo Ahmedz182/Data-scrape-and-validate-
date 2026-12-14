@@ -1,3 +1,4 @@
+import {extractAutomaticCatalog} from './catalog-auto.js';
 import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
 import {auditCatalog} from './catalog-quality.js';
 import {
@@ -63,6 +64,16 @@ export function createWorkspaceService(options: {
   const db = options.storage;
   db.recoverWorkspaceRuns();
   const crawls = new Map<string, Task>();
+  const catalogBusy = new Map<string,Task>();
+  const runAutomatic = async(providerId:string,parentSignal?:AbortSignal)=>{
+    if(catalogBusy.has(providerId))throw Error('Catalog extraction already running');
+    const controller=new AbortController();
+    const operation:Task={controller,task:Promise.resolve(),status:'extracting'};
+    catalogBusy.set(providerId,operation);
+    let result:Awaited<ReturnType<typeof extractAutomaticCatalog>>|undefined;
+    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal);})();
+    try{await operation.task;return result!;}finally{catalogBusy.delete(providerId);}
+  };
   const extractions = new Map<string, Task>();
   const adapters = new Map<string, ReturnType<typeof createProviderAdapter>>();
   const snapshots = () => {
@@ -98,9 +109,9 @@ export function createWorkspaceService(options: {
         db.setWorkspaceRunState(id, 'paused');
         task.controller.abort();
       }
-      for (const task of extractions.values()) task.controller.abort();
+      for (const task of [...extractions.values(),...catalogBusy.values()]) task.controller.abort();
       await Promise.allSettled(
-        [...crawls.values(), ...extractions.values()].map((task) => task.task)
+        [...crawls.values(), ...extractions.values(),...catalogBusy.values()].map((task) => task.task)
       );
     },
     async handle(
@@ -325,6 +336,7 @@ export function createWorkspaceService(options: {
                       Number(row.failed) +
                       children.reduce((n, c) => n + Number(c.failed), 0),
                     recovered:[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id))).filter(j=>j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))).length,
+                    operationStatus:crawls.get(String(row.id))?.status??null,
                     active: crawls.has(String(row.id))
                   };
                 })
@@ -333,6 +345,8 @@ export function createWorkspaceService(options: {
             ? db.listPortals(providerId).map(({ scopeJson, ...entry }) => entry)
             : [],
           coverage:providerId?db.crawlCoverage(providerId):null,
+          automaticCatalog: providerId ? db.latestCatalogExtraction(providerId) : null,
+          automaticCatalogActive:providerId?catalogBusy.has(providerId):false,
           sources: providerId ? db.listPages(providerId) : [],
           extractionJobs: providerId
             ? db.listExtractionJobs(providerId).map((row) => ({
@@ -343,6 +357,12 @@ export function createWorkspaceService(options: {
             : [],
           drafts: providerId ? db.listDrafts(providerId) : []
         });
+      }
+      if (method === 'POST' && path === '/api/workspace/catalog/extract') {
+        const input = z.strictObject({providerId:id,consent:z.literal(true)}).parse(body);
+        provider(input.providerId);
+        if (crawls.size || catalogBusy.has(input.providerId)) throw Error('Wait for active collection or extraction to finish');
+        return respond(await runAutomatic(input.providerId),201);
       }
       if (method === 'POST' && path === '/api/workspace/catalog')
         return respond(db.saveCatalogRecord(body));
@@ -474,6 +494,7 @@ export function createWorkspaceService(options: {
             maxDepth: z.number().int().min(0).max(5).default(2),
             renderJavascript: z.boolean().default(false),
             includeImageDocuments:z.boolean().default(false),
+            autoExtract:z.boolean().default(true),
             consent: z.literal(true)
           })
           .parse(body);
@@ -506,6 +527,7 @@ export function createWorkspaceService(options: {
             .some((r) => r.kind === 'provider' && r.discarded)
         )
           throw new Error('provider_archived');
+        if(owner && catalogBusy.has(owner.id))throw Error('catalog_busy');
         if (
           owner &&
           db
@@ -535,6 +557,7 @@ export function createWorkspaceService(options: {
           maxPages: input.maxPages,
           maxDepth: input.maxDepth,
           websiteAliases: true,
+          autoExtract: input.autoExtract,
           documents:options.documentRuntime?.policy,includeImages:input.includeImageDocuments,
           browser: input.renderJavascript
             ? options.browserRuntime?.policy
@@ -691,6 +714,10 @@ export function createWorkspaceService(options: {
                   ? options.browserRuntime
                   : undefined
               });
+              if(policy.autoExtract && !controller.signal.aborted && !['paused','cancelled'].includes(String(db.listWorkspaceRuns(input.providerId).find(r=>r.id===input.id)?.state))) {
+                operation.status='extracting';
+                await runAutomatic(input.providerId,controller.signal);
+              }
               return;
             }
             const raw = options.crawlTransport ?? guardedTransport;
@@ -726,6 +753,7 @@ export function createWorkspaceService(options: {
                 transport,
                 {
                   requireRun: true,
+                  autoExtract:policy.autoExtract??false,
                   intervalMs: policy.intervalMs,
                   leaseMs: policy.leaseMs,
                   retryDelayMs: policy.retryDelayMs,

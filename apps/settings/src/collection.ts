@@ -31,6 +31,7 @@ export function createStaticRun(
     maxPages: number;
     maxDepth: number;
     websiteAliases?: boolean;
+    autoExtract?: boolean;
     documents?:DocumentRuntime['policy']|undefined;
     includeImages?:boolean;
     browser?: CollectionBrowserPolicy | undefined;
@@ -50,6 +51,7 @@ export function createStaticRun(
     origins.push(alias.origin);
   }
   const policy = {
+    autoExtract:input.autoExtract??false,
     documents:input.documents??null,includeImages:input.includeImages??false,
     http: {
       allowedOrigins: origins,
@@ -179,10 +181,11 @@ export async function collectWebsite(options: {
               0,
               Number(collection.maxPages) - count() - reserve
             );
+            const known = new Set(groupIds().flatMap(id => db.listCrawlJobs(id).map(job => String(job.url))));
             args[4] = {
               ...discovery,
               links: discovery.links
-                .filter((url) => !scope || portalAllows(scope, url))
+                .filter((url) => (!scope || portalAllows(scope, url)) && !known.has(url))
                 .slice(0, remaining)
             };
           }
@@ -201,6 +204,7 @@ export async function collectWebsite(options: {
         transport,
         {
           requireRun: true,
+          autoExtract:policy.autoExtract??false,
           intervalMs: policy.intervalMs,
           leaseMs: policy.leaseMs,
           retryDelayMs: 0,

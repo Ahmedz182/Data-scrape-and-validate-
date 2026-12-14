@@ -1,3 +1,4 @@
+import {lowestSessionPrices} from './catalog-pricing.js';
 // Catalog routes are independent screens. Browsing never modifies a record.
 export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   const {
@@ -235,7 +236,15 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     const priceEntry = resolved.get('pricing');
     const pricing = priceEntry?.effective.present ? priceEntry.effective.value : record.fields.pricing;
     const priceValue=el('div',undefined,'catalog-priority-value');
-    priceValue.append(pricing?.baseCost != null ? el('span',price({fields:{pricing}})) : valueNode(undefined));
+    const sessionPrices=record.kind==='offering'?lowestSessionPrices(record,records):null;
+    priceValue.append(sessionPrices?.prices.length ? el('span',price(record)) : pricing?.baseCost != null ? el('span',price({fields:{pricing}})) : valueNode(undefined));
+    if(sessionPrices?.prices.length){
+      const origin=el('small',undefined,'catalog-value-origin');
+      origin.append('Lowest known session price · ');
+      sessionPrices.prices.forEach((entry,i)=>{if(i)origin.append(' · ');origin.append(link(entry.sessionName,'#catalog/session/'+entry.sessionId));});
+      if(sessionPrices.unpriced)origin.append(' · '+sessionPrices.unpriced+' sessions have no confirmed price');
+      priceValue.append(origin);
+    }
     if(priceEntry?.inherited && priceEntry.source){
       const from=el('small',undefined,'catalog-value-origin');
       from.append('From ',link(priceEntry.source.name,'#catalog/'+priceEntry.source.kind+'/'+priceEntry.source.recordId));
@@ -264,7 +273,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     essentials.append(el('p', 'Missing values need investigation. Inherited values name the record they come from.', 'muted'));
     const observations=record.fields.raw_extraction?.observations;
     if(observations && typeof observations==='object' && !Array.isArray(observations)){
-      const published=[['durationText','Published duration'],['audienceText','Published audience'],['inclusionsText','Package inclusions'],['bookingMethod','How to book'],['serviceAreaText','Service area'],['logisticsText','Setup & arrangements']]
+      const published=[['durationText','Published duration'],['audienceText','Published audience'],['inclusionsText','Package inclusions'],['bookingMethod','How to book'],['serviceAreaText','Service area'],['logisticsText','Setup & arrangements'],['careAndTransportText','Care & transport options'],['paymentAndRefundText','Payment & refunds'],['discountText','Published discounts']]
         .filter(([key])=>typeof observations[key]==='string' && observations[key].trim())
         .map(([key,label])=>[label,valueNode(observations[key])]);
       if(published.length){const section=panel('Published program details',root);facts(section,published);section.append(el('p','Captured wording is retained when it cannot be represented by a single age, price or duration.','muted'));}
@@ -321,7 +330,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         : 'Dates not provided';
   }
   function price(record) {
-    const p = record.fields.pricing;
+    if(record.kind==='offering'){const summary=lowestSessionPrices(record,records);if(summary.prices.length)return summary.prices.map(entry=>'From '+price({fields:{pricing:entry.pricing}})+(entry.pricing.unit?'':' (unit not provided)')).join(' · ');}
+    const p = record.fields.pricing ?? (record.kind==='session'?find(record.offeringId)?.fields.pricing:undefined);
     if (p == null) return 'Not provided';
     if (p.baseCost != null) {
       let amount=String(p.baseCost);
@@ -437,7 +447,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
               'Status'
             ]
           : kind === 'offering'
-            ? ['Offering', 'Activity', 'Primary location', 'Sessions', 'Status']
+            ? ['Offering', 'Activity', 'Primary location', 'Sessions', 'Price', 'Status']
             : kind === 'session'
               ? ['Session', 'Dates', 'Venue', 'Price', 'Status']
               : ['Location', 'Type', 'Offerings', 'Status'];
@@ -463,6 +473,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
                     records.filter(
                       (x) => x.kind === 'session' && x.offeringId === r.id
                     ).length,
+                    price(r),
                     badge(r)
                   ]
                 : kind === 'session'

@@ -172,6 +172,11 @@ export function discoverStructuredData(html: string, sourceUrl: string) {
           )
             observations.locationName = value.name;
         }
+        const relation=(value:unknown)=>uri(object(value)?value['@id']:value,sourceUrl);
+        const locationId=relation(node.location),offeringId=relation(node.isPartOf??node.superEvent??node.course);
+        if(locationId)observations.locationId=locationId;
+        if(offeringId)observations.offeringId=offeringId;
+        if(['camps','classes','sports','parties'].includes(String(node.activity)))observations.activity=node.activity;
         const publicUrl = uri(node.url, sourceUrl);
         if (publicUrl) observations.url = publicUrl;
         const identityUri = uri(node['@id'], sourceUrl);

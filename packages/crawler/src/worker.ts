@@ -55,6 +55,7 @@ export async function processNextJob(
     retryDelayMs: number;
     now?: () => number;
     requireRun?: boolean;
+    autoExtract?: boolean;
     intervalMs?: number;
     browser?: {
       renderer: BrowserRenderer;
@@ -89,6 +90,7 @@ export async function processNextJob(
         throw new Error('Missing immutable run policy');
       const stored = JSON.parse(run.json);
       const expected = {
+        ...(stored.autoExtract!==undefined?{autoExtract:options.autoExtract??false}:{}),
         ...(stored.documents!==undefined||options.documents ? {documents:options.documents?.policy??null,includeImages:options.includeImages??false}:{}),
         http: policy,
         intervalMs: options.intervalMs,
