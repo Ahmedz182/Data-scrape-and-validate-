@@ -308,15 +308,20 @@ it('collects from a URL alone and follows linked portal tenants within a shared 
     });
     expect(response.status).toBe(202);
     const { providerId, id } = response.data;
+    // Collection can finish before its automatic catalog stage; wait for both
+    // before asserting that a second crawl may start for the same provider.
+    let state;
     for (let n = 0; n < 300; n++) {
-      if (['completed', 'failed'].includes(env.db.getWorkspaceRunState(id)))
+      state = (await env.call('state?providerId=' + providerId)).data;
+      if (['completed', 'failed'].includes(env.db.getWorkspaceRunState(id)) && !state.runs[0]?.active)
         break;
       await new Promise((r) => setTimeout(r, 20));
     }
+    expect(state.runs[0].active).toBe(false);
+    expect(state.automaticCatalog.state).toBe('needs_configuration');
     expect(env.db.getWorkspaceRunState(id)).toBe('completed');
     expect(env.db.listProviders()).toHaveLength(1);
     expect(env.db.listCatalogRecords(providerId)[0]?.onHold).toBe(true);
-    const state = (await env.call('state?providerId=' + providerId)).data;
     expect(state.sources).toHaveLength(4);
     expect(state.runs).toHaveLength(1);
     expect(state.runs[0].done).toBe(4);
@@ -348,6 +353,7 @@ it('collects from a URL alone and follows linked portal tenants within a shared 
       maxPages: 1,
       consent: true
     });
+    expect(again.status).toBe(202);
     expect(again.data.providerId).toBe(providerId);
     expect(env.db.listProviders()).toHaveLength(1);
   } finally {
