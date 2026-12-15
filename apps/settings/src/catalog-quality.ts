@@ -1,3 +1,4 @@
+import {validCoordinates} from './geocoding.js';
 import { resolveCatalogValues, catalogValue, checkStructuredValue } from '../../../packages/contracts/src/index.js';
 import type { InheritanceRecord } from '../../../packages/contracts/src/index.js';
 export interface CatalogRecord extends InheritanceRecord {
@@ -70,6 +71,15 @@ export function auditCatalog(records: readonly CatalogRecord[]) {
             }
             if (typeof age.minMonths === 'number' && typeof age.maxMonths === 'number' && age.minMonths > age.maxMonths)
                 add(r, 'age_range', 'reversed_age', 'Minimum age exceeds maximum');
+        }
+        if(r.kind==='location'){
+            const kind=f.kind as {kind?:unknown;coordinates?:{latitude?:unknown;longitude?:unknown}}|undefined;
+            const lat=f.latitude??kind?.coordinates?.latitude,lng=f.longitude??kind?.coordinates?.longitude;
+            if(lat!=null||lng!=null){if(!validCoordinates(lat,lng))add(r,'latitude','invalid_coordinates','Latitude and longitude must be a complete pair in valid ranges');}
+            else if(kind?.kind==='PHYSICAL')add(r,'latitude','investigate_coordinates','Coordinates are missing; investigate the published address or geocoding match','review');
+            if(f.geocode_precision!=null&&!['building','published','ROOFTOP'].includes(String(f.geocode_precision)))add(r,'geocode_precision','coordinate_precision','Location precision needs review','review');
+            const geo=(r.fields.raw_extraction as {geocoding?:{status?:string}}|undefined)?.geocoding;
+            if(geo&&geo.status!=='matched')add(r,'latitude','geocoding_review','The geocoding service did not return a unique matching building','review');
         }
         if (r.kind === 'offering') {
             if (!Object.hasOwn(categoryGroups, String(f.activity)))

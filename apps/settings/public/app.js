@@ -209,7 +209,50 @@ $('#live-dialog').addEventListener('close', () => { if ($('#live-dialog').return
 $('#cancel-check').addEventListener('click', async event => { try { await request('/api/verifications/' + event.target.dataset.operation + '/cancel', 'POST', {}); notify('Cancelling the running check…'); } catch (error) { notify(error.message, true); } });
 $('#retry-session').addEventListener('click', () => initialize());
 async function initialize() {
-  try { await refresh(); selectProfile(state.profiles[0] ?? null); }
+  try { await refresh(); selectProfile(state.profiles[0] ?? null); await loadGeocoding(); }
   catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
 }
 export { request, notify, initialize as initializeConnections };
+
+let geocodingState=null,geocodingDirty=false,geocodingRunning=false;
+const geoForm=$('#geocoding-form');
+function geoReadiness(){
+ const ready=geocodingState?.config.enabled&&geocodingState?.credentialReady&&!geocodingDirty;
+ $('#run-geocoding').disabled=!ready||!$('#geocoding-catalog-provider').value||geocodingRunning;
+ $('#forget-geocoding').hidden=geocodingState?.credentialSource!=='session';
+ $('#forget-geocoding').disabled=geocodingDirty||geocodingRunning;
+ $('#save-geocoding').disabled=geocodingRunning;
+ setBadge($('#geocoding-badge'),geocodingDirty?'Unsaved':!geocodingState?.config.enabled?'Off':geocodingState?.credentialReady?'Ready':'Key needed',ready?'success':'neutral');
+}
+function renderGeocoding(saved){
+ geocodingState=saved;geocodingDirty=false;
+ $('#geocoding-key').value='';$('#geocoding-enabled').checked=saved.config.enabled;$('#geocoding-limit').value=saved.config.maxCallsPerRun;
+ $('#geocoding-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
+ $('#geocoding-save-status').textContent=!saved.config.enabled?'Off. Enable and save to use automatic address lookups.':saved.credentialReady?'Saved. Missing coordinates will be looked up before quality checks.':'Saved. Add an API key to start looking up coordinates.';
+ geoReadiness();
+}
+async function loadGeocoding(){
+ if(geocodingDirty||geocodingRunning)return;
+ const [saved,workspace]=await Promise.all([request('/api/workspace/geocoding'),request('/api/workspace/state')]);
+ if(geocodingDirty||geocodingRunning)return;
+ renderGeocoding(saved);const picker=$('#geocoding-catalog-provider'),selected=picker.value;picker.replaceChildren(new Option('Choose a saved provider',''));
+ for(const p of workspace.records.filter(r=>r.kind==='provider'&&!r.effectiveDiscarded))picker.add(new Option(String(p.fields.name),p.id));
+ picker.value=selected;geoReadiness();
+}
+geoForm.addEventListener('input',()=>{geocodingDirty=true;$('#geocoding-save-status').textContent='Save changes before updating locations.';geoReadiness();});
+geoForm.addEventListener('submit',async event=>{
+ event.preventDefault();if(!geoForm.reportValidity())return;
+ const secret=$('#geocoding-key').value.trim();$('#geocoding-key').value='';$('#save-geocoding').disabled=true;
+ try{const saved=await request('/api/workspace/geocoding','PUT',{config:{provider:'opencage',enabled:$('#geocoding-enabled').checked,maxCallsPerRun:Number($('#geocoding-limit').value)},expectedConfigurationHash:geocodingState?.configurationHash??null,...(secret?{secret}:{})});renderGeocoding(saved);notify('Geocoding connection saved on this computer.');}
+ catch(e){$('#geocoding-save-status').textContent=e.message;notify(e.message,true);}
+ finally{geoReadiness();}
+});
+$('#reload-geocoding').addEventListener('click',async()=>{if(geocodingRunning)return;geocodingDirty=false;$('#geocoding-key').value='';try{await loadGeocoding();}catch(e){notify(e.message,true);}});
+$('#forget-geocoding').addEventListener('click',async()=>{try{renderGeocoding(await request('/api/workspace/geocoding/forget','POST',{expectedConfigurationHash:geocodingState.configurationHash}));notify('The geocoding session key was forgotten.');}catch(e){notify(e.message,true);}});
+$('#geocoding-catalog-provider').addEventListener('change',geoReadiness);
+$('#run-geocoding').addEventListener('click',async()=>{
+ if($('#run-geocoding').disabled)return;geocodingRunning=true;geoReadiness();$('#geocoding-run-status').textContent='Updating saved data and checking quality…';
+ try{const result=await request('/api/workspace/catalog/extract','POST',{providerId:$('#geocoding-catalog-provider').value,consent:true});const g=result.geocoding;$('#geocoding-run-status').textContent=(g?'Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.preserved+' preserved · '+g.review+' need review · '+g.calls+' API requests. ':'')+'Quality: '+result.quality.state+'. '+(g?.warnings??[]).join(' ');}
+ catch(e){$('#geocoding-run-status').textContent=e.message;notify(e.message,true);}
+ finally{geocodingRunning=false;geoReadiness();}
+});

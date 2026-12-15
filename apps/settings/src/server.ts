@@ -23,6 +23,7 @@ export function createSettingsServer(options: {
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
   browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];
   documentRuntime?:Parameters<typeof createWorkspaceService>[0]['documentRuntime'];
+  geocodingFetch?:Parameters<typeof createWorkspaceService>[0]['geocodingFetch'];
   domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
   connectionDiscovery?:()=>Promise<ConnectionDiscovery[]>;

@@ -30,7 +30,7 @@
       "id": "quality-audit",
       "name": "Automatic catalog quality",
       "automatic": true,
-      "description": "After draft creation, check relationships, structured fields, inherited values and source gaps. Save a versioned report; never approve or publish automatically."
+      "description": "After draft creation and optional configured address geocoding, check relationships, structured fields, coordinate ranges, inherited values and source gaps. Save a versioned report; never approve or publish automatically."
     }
   ]
 }

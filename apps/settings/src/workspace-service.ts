@@ -1,3 +1,4 @@
+import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
 import {appDefaults,defaultDomainRules,builtInSkills} from './app-defaults.js';
 import {extractAutomaticCatalog} from './catalog-auto.js';
 import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
@@ -59,12 +60,14 @@ export function createWorkspaceService(options: {
   crawlTransport?: GuardedTransport | undefined;
   browserRuntime?: CollectionBrowserRuntime | undefined;
   documentRuntime?:DocumentRuntime|undefined;
+  geocodingFetch?:GeocodingFetch|undefined;
   domainBaseline?: unknown;
   referenceHierarchy?: unknown;
 }) {
   const db = options.storage;
   db.recoverWorkspaceRuns();
   db.saveConfiguration(appDefaults);
+  const geocoding=createGeocodingService(db,options.environment,options.geocodingFetch);
   const crawls = new Map<string, Task>();
   const catalogBusy = new Map<string,Task>();
   const runAutomatic = async(providerId:string,parentSignal?:AbortSignal)=>{
@@ -73,7 +76,7 @@ export function createWorkspaceService(options: {
     const operation:Task={controller,task:Promise.resolve(),status:'extracting'};
     catalogBusy.set(providerId,operation);
     let result:Awaited<ReturnType<typeof extractAutomaticCatalog>>|undefined;
-    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;});})();
+    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;},signal=>geocoding.run(providerId,signal));})();
     try{await operation.task;return result!;}finally{catalogBusy.delete(providerId);}
   };
   const extractions = new Map<string, Task>();
@@ -107,6 +110,7 @@ export function createWorkspaceService(options: {
         }
     },
     async close() {
+      await geocoding.close();
       for (const [id, task] of crawls) {
         db.setWorkspaceRunState(id, 'paused');
         task.controller.abort();
@@ -130,6 +134,9 @@ export function createWorkspaceService(options: {
     > {
       if (!path.startsWith('/api/workspace/')) return undefined;
       const respond = (data: unknown, status = 200) => ({ status, data });
+      if(path==='/api/workspace/geocoding'&&method==='GET')return respond(geocoding.state());
+      if(path==='/api/workspace/geocoding'&&method==='PUT')return respond(geocoding.save(body));
+      if(path==='/api/workspace/geocoding/forget'&&method==='POST')return respond(geocoding.forget(body));
       if (method === 'POST' && path === '/api/workspace/discovery/scan') {
         const input = z
           .strictObject({

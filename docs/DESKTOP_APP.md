@@ -8,7 +8,7 @@ npm run desktop:build
 node scripts/smoke-desktop.mjs
 ```
 
-The output is `dist/macos/Scraper.app` and `dist/macos/Scraper-arm64.dmg` on Apple Silicon (the build uses the current Mac architecture). The published preview requires macOS 15 or newer. Drag the app into Applications and open it. The installed app includes Node 24, production JavaScript dependencies, the Gaggle rule baseline, reference models and five built-in extraction playbooks. Users do not need Node or npm installed.
+The output is `dist/macos/Scraper.app` and `dist/macos/Scraper-arm64.dmg` on Apple Silicon or `dist/macos/Scraper-x64.dmg` on Intel (the build uses the current Node architecture). The published preview requires macOS 15 or newer. Drag the app into Applications and open it. The installed app includes Node 24, production JavaScript dependencies, the Gaggle rule baseline, reference models and five built-in extraction playbooks. Users do not need Node or npm installed.
 
 Enter a provider URL in Sources & crawls. Collection automatically proceeds to held catalog drafts for supported provider layouts and explicitly linked structured data. There is no separate extraction start or opt-out in this flow. The backend rejects a request to disable this stage. Existing records and edits are preserved, and missing relationships, price conflicts and unsupported layouts produce review/configuration notices. Automatic local catalog building does not call a paid model or publish records. Arbitrary HTML/document mapping still requires an appropriate configured recipe/provider connection.
 
@@ -28,4 +28,8 @@ For API connections, enter a key and choose **Load account models**. This makes 
 
 ## Automatic quality stage
 
-The default URL workflow is crawl → extract → create held catalog drafts → quality check. The quality report is saved as an immutable snapshot with the checked record versions and default-rule version. Sources & crawls displays counts and links to the results; Quality opens the latest saved report automatically. Errors and review findings do not approve or publish anything. Edits after the audit mark that report stale; the recheck button remains available for those later edits. Quality checks cover the current supported constraints, not complete external-schema conformance.
+The default URL workflow is crawl → extract → create held catalog drafts → optional configured geocoding → quality check. The quality report is saved as an immutable snapshot with the checked record versions and default-rule version. Sources & crawls displays counts and links to the results; Quality opens the latest saved report automatically. Errors and review findings do not approve or publish anything. Edits after the audit mark that report stale; the recheck button remains available for those later edits. Quality checks cover the current supported constraints, not complete external-schema conformance.
+
+## Location coordinates
+
+In AI Connections, use **Geocoding API** to add an OpenCage key and enable automatic lookup. Missing coordinates are filled from matching published street addresses before quality checks. Existing coordinates and edits are preserved. You can also reprocess saved locations from this section. See [setup, limits and privacy](GEOCODING.md).

@@ -39,3 +39,9 @@ it('keeps captured-source gaps in the review queue even when domain shapes pass'
  const report=auditCatalog(records);
  expect(report.issues.filter(i=>i.code==='confirmation_required')).toEqual([expect.objectContaining({recordId:'p',severity:'review',message:'Public price needs confirmation.'})]);
 });
+it('reviews missing or uncertain location coordinates and rejects incomplete or out-of-range pairs',()=>{
+ const physical={kind:'PHYSICAL',address:{line1:'18 Garden Road'}};
+ const records=[record('p','provider',{name:'P',website_url:'https://camp.example'}),record('l','location',{name:'Venue',kind:physical,latitude:91,longitude:0}),record('m','location',{name:'Missing',kind:physical}),record('n','location',{name:'Nested',kind:{...physical,coordinates:{latitude:0,longitude:0}}}),record('q','location',{name:'Partial',latitude:1}),record('u','location',{name:'Uncertain',latitude:1,longitude:2,geocode_precision:'city'})];
+ const issues=auditCatalog(records).issues;
+ expect(issues).toContainEqual(expect.objectContaining({recordId:'l',code:'invalid_coordinates',severity:'error'}));expect(issues).toContainEqual(expect.objectContaining({recordId:'q',code:'invalid_coordinates'}));expect(issues).toContainEqual(expect.objectContaining({recordId:'m',code:'investigate_coordinates',severity:'review'}));expect(issues.some(i=>i.recordId==='n')).toBe(false);expect(issues).toContainEqual(expect.objectContaining({recordId:'u',code:'coordinate_precision'}));
+});

@@ -220,6 +220,10 @@ export function openStorage(path: string) {
       db.prepare('INSERT INTO configuration_versions (hash, json) VALUES (?, ?) ON CONFLICT(hash) DO NOTHING').run(snapshot.hash, snapshot.json);
       return snapshot.hash;
     },
+    latestConfiguration(type: string) {
+      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')=? ORDER BY rowid DESC LIMIT 1").get(type);
+      return row ? {hash:String(row.hash),json:String(row.json)} : undefined;
+    },
     latestCatalogExtraction(providerId: string) {
       const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')='automatic-catalog-report-v1' AND json_extract(json,'$.providerId')=? ORDER BY rowid DESC LIMIT 1").get(providerId);
       return row ? { ...JSON.parse(String(row.json)), reportHash:String(row.hash) } : null;

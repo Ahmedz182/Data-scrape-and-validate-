@@ -9,7 +9,12 @@
 
 ## Download for Mac
 
-[Download Scraper for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.0/Scraper-arm64.dmg) · [Release notes and checksum](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.0)
+| Mac processor | Installer |
+|---|---|
+| **Intel** | [Download for Intel Mac](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.1/Scraper-x64.dmg) |
+| **Apple Silicon (M1 or newer)** | [Download for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.1/Scraper-arm64.dmg) |
+
+[Release notes and checksums](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.1)
 
 Requires macOS 15 or newer. This preview is ad-hoc signed and is not Apple-notarized. Open the DMG and drag Scraper into Applications; Node 24 and the default rules are included.
 
@@ -36,6 +41,7 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Authenticated draft review, immutable history, reviewer decisions and approved JSON export | Initial foundation |
+| Address geocoding | Optional OpenCage key in AI Connections; bounded lookup before automatic quality; existing coordinates preserved; live account verification pending | Initial implementation |
 | Local workspace application | Catalog, sources/static crawls, recipes, extraction controls, review/exports and AI connections on loopback | Initial implementation |
 
 ## How the platform will work
@@ -76,9 +82,11 @@ Offering screens and lists show the lowest known session amount as a **From** pr
 
 ## Automatic draft catalog
 
-In **Sources & crawls**, enter a provider URL and leave **Build draft catalog after crawling** enabled. After collection, supported saved pages populate locations, offerings and sessions on hold for review. **Extract saved sources** also works with earlier captures without another network crawl. The extraction stage shows created/existing counts, warnings and an immutable report independently of crawl success.
+In **Sources & crawls**, enter a provider URL. Collection automatically builds draft records. After collection, supported saved pages populate locations, offerings and sessions on hold for review. **Extract saved sources** also works with earlier captures without another network crawl. The extraction stage shows created/existing counts, warnings and an immutable report independently of crawl success.
 
 Current automatic layouts cover Summer at Sandy Spring, TIC Camp and Abracadabra Alex; other sites require explicitly linked JSON-LD records or a configured discovery/extraction recipe. Missing parents are never invented. Existing records and operator edits are preserved on retry. Conflicting prices remain unresolved. PDF/image transcripts remain saved evidence; these layout adapters do not automatically turn arbitrary document contents into catalog records. No model request or publishing occurs in this local automatic step.
+
+Optional [address geocoding](docs/GEOCODING.md) is configured under **AI Connections → Geocoding API**. When enabled with an OpenCage key, it fills missing location coordinates before automatic quality checks. Existing values are preserved and uncertain matches require review.
 
 ## Technology stack
 
