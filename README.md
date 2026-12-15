@@ -11,10 +11,10 @@
 
 | Mac processor | Installer |
 |---|---|
-| **Intel** | [Download for Intel Mac](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.1/Scraper-x64.dmg) |
-| **Apple Silicon (M1 or newer)** | [Download for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.1/Scraper-arm64.dmg) |
+| **Intel** | [Download for Intel Mac](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.2/Scraper-x64.dmg) |
+| **Apple Silicon (M1 or newer)** | [Download for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.2/Scraper-arm64.dmg) |
 
-[Release notes and checksums](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.1)
+[Release notes and checksums](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.2)
 
 Requires macOS 15 or newer. This preview is ad-hoc signed and is not Apple-notarized. Open the DMG and drag Scraper into Applications; Node 24 and the default rules are included.
 
@@ -78,7 +78,7 @@ This is the current target Gaggle hierarchy from the [supplied model baseline](d
 
 Provider, offering and session screens open on a business overview with visible dates, eligibility, readable schedules, booking links, review items and source links. Detail search and section shortcuts keep long records navigable; the complete Details view includes missing fields and expanded evidence. Inherited prices and requirements are labeled with their program source. Mobile navigation uses a screen chooser. Details, Effective values and History share readable schedule, price, age and evidence displays. Field search, source filters and version comparisons remain available on phone layouts.
 
-Offering screens and lists show the lowest known session amount as a **From** price. Archived sessions are excluded; currencies and billing units are compared separately. Session prices inherit offering pricing only when the whole session pricing object is absent. This display does not change stored amounts.
+Offering screens and lists show the lowest current session amount as a **From** price. Archived and expired sessions are excluded; currencies and billing units are compared separately. Session prices inherit offering pricing only when the whole session pricing object is absent. This display does not change stored amounts.
 
 ## Automatic draft catalog
 
@@ -87,6 +87,8 @@ In **Sources & crawls**, enter a provider URL. Collection automatically builds d
 Current automatic layouts cover Summer at Sandy Spring, TIC Camp and Abracadabra Alex; other sites require explicitly linked JSON-LD records or a configured discovery/extraction recipe. Missing parents are never invented. Existing records and operator edits are preserved on retry. Conflicting prices remain unresolved. PDF/image transcripts remain saved evidence; these layout adapters do not automatically turn arbitrary document contents into catalog records. No model request or publishing occurs in this local automatic step.
 
 Optional [address geocoding](docs/GEOCODING.md) is configured under **AI Connections → Geocoding API**. When enabled with an OpenCage key, it fills missing location coordinates before automatic quality checks. Existing values are preserved and uncertain matches require review.
+
+Past sessions are excluded from new automatic drafts. Existing sessions with a verified end date before today are marked **Expired** and omitted from default views, current price minima and catalog exports; history remains available through **Expired** or **All records**. Sessions ending today, ongoing sessions and unknown end dates are preserved. See [the current-session rule](docs/CURRENT_DOMAIN_MODEL.md#current-and-upcoming-sessions).
 
 ## Technology stack
 

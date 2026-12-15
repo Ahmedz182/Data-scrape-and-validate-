@@ -3,7 +3,7 @@ export function lowestSessionPrices(offering, records) {
   const groups = new Map();
   let unpriced = 0;
   for (const session of records) {
-    if (session.kind !== 'session' || session.offeringId !== offering.id || session.providerId !== offering.providerId || session.discarded || session.effectiveDiscarded) continue;
+    if (session.kind !== 'session' || session.offeringId !== offering.id || session.providerId !== offering.providerId || session.discarded || session.effectiveDiscarded || session.expired) continue;
     // Pricing inherits as a whole object, matching the catalog's effective values.
     const pricing = session.fields.pricing ?? offering.fields.pricing;
     if (!pricing || typeof pricing.baseCost !== 'number' || !Number.isFinite(pricing.baseCost) || pricing.baseCost < 0) { unpriced++; continue; }

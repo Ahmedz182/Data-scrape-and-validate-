@@ -113,7 +113,8 @@ it.skipIf(!enabled)(
         .listCatalogRecords(env.provider.id)
         .find((r) => r.kind === 'session')!;
       expect(session.onHold).toBe(true);
-      expect(session.fields.start_date).toBeUndefined();
+      expect(session.fields.start_date).toBe('2027-06-01');
+      expect(session.fields.end_date).toBe('2027-06-01');
       await page
         .getByRole('link', { name: 'Open catalog record', exact: true })
         .click();

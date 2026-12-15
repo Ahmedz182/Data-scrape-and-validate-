@@ -1,3 +1,4 @@
+import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
 import {appDefaults,defaultDomainRules,builtInSkills} from './app-defaults.js';
 import {extractAutomaticCatalog} from './catalog-auto.js';
@@ -253,8 +254,10 @@ export function createWorkspaceService(options: {
           throw new Error('Choose an activity for this offering');
         if (candidate.kind !== 'offering' && input.activity)
           throw new Error('Unexpected activity selection');
+        if(candidate.kind==='session'&&sessionExpiry({...candidate.fields,end_date:candidate.fields.end_date??publishedCalendarDate(candidate.observations?.endDate)}).expired)throw Error('session_expired');
         const fields = {
           ...candidate.fields,
+          ...(candidate.kind==='session'?Object.fromEntries([['startDate','start_date'],['endDate','end_date']].flatMap(([from,to])=>{const date=publishedCalendarDate(candidate.observations?.[from!]);return date?[[to!,date]]:[];})):{}),
           ...(candidate.kind === 'offering'
             ? { activity: input.activity }
             : {}),
@@ -293,7 +296,7 @@ export function createWorkspaceService(options: {
         const saved=db.getConfiguration(hash);if(!saved)return respond({error:'Quality snapshot unavailable'},404);
         const report=JSON.parse(saved.json);if(report.type!=='automatic-catalog-quality-v1'||report.providerId!==providerId)throw Error('Quality report ownership mismatch');
         const current=db.listCatalogRecords(providerId),versions=new Map(current.map(r=>[r.id,r.version]));
-        return respond({...report,reportHash:hash,stale:current.length!==report.recordVersions.length||report.recordVersions.some((r:{id:string;version:number})=>versions.get(r.id)!==r.version)});
+        return respond({...report,reportHash:hash,stale:report.defaultsHash!==appDefaults.hash||report.asOfDate!==localCalendarDate()||current.length!==report.recordVersions.length||report.recordVersions.some((r:{id:string;version:number})=>versions.get(r.id)!==r.version)});
       }
       if (method === 'GET' && path === '/api/workspace/catalog/quality') {
         const providerId = z.uuid().parse(search.get('providerId'));
@@ -311,6 +314,7 @@ export function createWorkspaceService(options: {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          asOfDate:localCalendarDate(),
           defaults:{hash:appDefaults.hash,rulesVersion:defaultDomainRules.version,skills:builtInSkills,automaticCatalog:true,automaticQuality:true},
           documents:{configured:!!options.documentRuntime},
           browser: {
@@ -1322,13 +1326,17 @@ export function createWorkspaceService(options: {
         provider(providerId);
         if (search.get('kind') === 'approved')
           return respond(db.exportApprovedRecords(providerId));
-        const records = db.listCatalogRecords(providerId);
+        const includeExpired=search.get('includeExpired')==='true';
+        const records = db.listCatalogRecords(providerId).filter(r=>includeExpired||!r.expired);
         const root = records.find((row) => row.kind === 'provider');
         if (!root) throw new Error('No Gaggle catalog provider exists');
         const node = (record: typeof root) => ({
           id: record.id,
           ...record.fields,
           _system: {
+            expired:record.expired,
+            expiry_date:record.expiryDate,
+            as_of_date:record.asOfDate,
             on_hold: record.onHold,
             discarded_at: record.discardedAt,
             version: record.version,

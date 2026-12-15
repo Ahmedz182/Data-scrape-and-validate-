@@ -1,3 +1,4 @@
+import {localCalendarDate,sessionExpiry} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {validCoordinates} from './geocoding.js';
 import { resolveCatalogValues, catalogValue, checkStructuredValue } from '../../../packages/contracts/src/index.js';
 import type { InheritanceRecord } from '../../../packages/contracts/src/index.js';
@@ -7,9 +8,10 @@ export interface CatalogRecord extends InheritanceRecord {
     effectiveHold?: boolean;
     effectiveDiscarded?: boolean;
     satelliteIds: string[];
+    expired?:boolean;
 }
 export const categoryGroups: Record<string, string[]> = { sports: 'aquatics_swimming baseball_softball basketball football gymnastics_cheer lacrosse martial_arts outdoor_adventure racket_sports soccer other'.split(' '), classes: 'culinary_arts dance literary_arts music performing_arts visual_arts other'.split(' '), parties: ['party_venue', 'party_entertainer', 'party_rental'], camps: 'camp_traditional camp_arts camp_leadership_and_service camp_sports camp_stem_and_academic camp_outdoor_adventure'.split(' ') };
-export function auditCatalog(records: readonly CatalogRecord[]) {
+export function auditCatalog(records: readonly CatalogRecord[],asOfDate=localCalendarDate()) {
     const issues: {
         recordId: string;
         field: string;
@@ -91,6 +93,7 @@ export function auditCatalog(records: readonly CatalogRecord[]) {
             if (f.activity !== 'parties' && !records.some(s => s.kind === 'session' && s.offeringId === r.id && !s.discarded))
                 add(r, 'sessions', 'investigate_sessions', 'No sessions recorded; investigate publication, access restrictions or missed data', 'review');
         }
+        if(r.kind==='session'&&sessionExpiry(r.fields,asOfDate).expired)add(r,'end_date','session_expired','Published session has ended; excluded from current offers and default catalog exports','review');
         if (r.kind === 'session') {
             for (const key of ['start_date', 'end_date']) {
                 const value = f[key];

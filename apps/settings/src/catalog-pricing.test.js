@@ -16,3 +16,9 @@ it('uses inherited prices only when the whole session pricing object is absent',
  expect(lowestSessionPrices(offering,[session('inherits',undefined)]).prices[0]).toMatchObject({pricing:{baseCost:500},inherited:true});
  expect(lowestSessionPrices(offering,[session('missing',{baseCost:null})])).toEqual({prices:[],unpriced:1});
 });
+it('excludes expired sessions from the current offering minimum',()=>{
+ const offering={id:'o',providerId:'p',fields:{pricing:{baseCost:100,unit:'PER_SESSION'}}};
+ const old={id:'old',kind:'session',providerId:'p',offeringId:'o',expired:true,fields:{name:'Past',pricing:{baseCost:1,unit:'PER_SESSION'}}};
+ const current={...old,id:'new',expired:false,fields:{name:'Current',pricing:{baseCost:50,unit:'PER_SESSION'}}};
+ expect(lowestSessionPrices(offering,[old,current]).prices[0].pricing.baseCost).toBe(50);
+});

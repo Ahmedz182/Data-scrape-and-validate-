@@ -47,6 +47,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   const status = (record) =>
     record.effectiveDiscarded
       ? 'Archived'
+      : record.expired
+        ? 'Expired'
       : record.effectiveHold
         ? 'On hold'
         : 'Ready';
@@ -59,6 +61,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       'catalog-status ' +
         (record.effectiveDiscarded
           ? 'archived'
+          : record.expired
+            ? 'expired'
           : record.effectiveHold
             ? 'held'
             : 'ready')
@@ -373,7 +377,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       'Status',
       'status',
       [
-        ['active', 'Active records'],
+        ['active', ['session','offering'].includes(kind)?'Current & upcoming':'Active records'],
+        ...(['session','offering'].includes(kind)?[['expired','Expired']]:[]),
         ['all', 'All records'],
         ['held', 'On hold'],
         ['ready', 'Ready'],
@@ -400,11 +405,12 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         .filter((r) => {
           if (state.value === 'all') return true;
           if (state.value === 'archived') return r.effectiveDiscarded;
+          if (state.value === 'expired') return !r.effectiveDiscarded&&r.expired;
           if (state.value === 'held')
-            return !r.effectiveDiscarded && r.effectiveHold;
+            return !r.effectiveDiscarded && !r.expired && r.effectiveHold;
           if (state.value === 'ready')
-            return !r.effectiveDiscarded && !r.effectiveHold;
-          return !r.effectiveDiscarded;
+            return !r.effectiveDiscarded && !r.expired && !r.effectiveHold;
+          return !r.effectiveDiscarded&&!r.expired;
         });
       rows.sort(
         (a, b) =>
@@ -468,8 +474,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
                   first,
                   valueNode(r.fields.website_url, 'website_url'),
                   owned(r).filter((x) => x.kind === 'location').length,
-                  owned(r).filter((x) => x.kind === 'offering').length,
-                  owned(r).filter((x) => x.kind === 'session').length,
+                  owned(r).filter((x) => x.kind === 'offering'&&!x.expired&&!x.effectiveDiscarded).length,
+                  owned(r).filter((x) => x.kind === 'session'&&!x.expired&&!x.effectiveDiscarded).length,
                   badge(r)
                 ]
               : kind === 'offering'
@@ -478,7 +484,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
                     r.fields.activity,
                     recordLink(find(r.locationId)),
                     records.filter(
-                      (x) => x.kind === 'session' && x.offeringId === r.id
+                      (x) => x.kind === 'session' && x.offeringId === r.id&&!x.expired&&!x.effectiveDiscarded
                     ).length,
                     price(r),
                     badge(r)
@@ -496,7 +502,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
                       r.fields.type ?? 'Not provided',
                       records.filter(
                         (x) =>
-                          x.kind === 'offering' &&
+                          x.kind === 'offering' && !x.expired&&!x.effectiveDiscarded&&
                           (x.locationId === r.id ||
                             x.satelliteIds.includes(r.id))
                       ).length,
@@ -537,8 +543,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     );
     metrics([
       ['Providers', entries.length],
-      ['Offerings', records.filter((r) => r.kind === 'offering').length],
-      ['Sessions', records.filter((r) => r.kind === 'session').length]
+      ['Offerings', records.filter((r) => r.kind === 'offering'&&!r.expired&&!r.effectiveDiscarded).length],
+      ['Sessions', records.filter((r) => r.kind === 'session'&&!r.expired&&!r.effectiveDiscarded).length]
     ]);
     list(root, entries, 'provider');
   }
@@ -662,6 +668,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         link('Edit ' + record.kind, '#catalog/edit/' + record.id, 'secondary')
       ]
     );
+    if(record.expired)root.append(el('p','Expired · published end date '+record.expiryDate+'. Retained for history; excluded from current offers and default catalog exports.','catalog-expired-notice'));
     inheritedNote(record);
     const locations = related.filter((r) => r.kind === 'location'),
       offerings = related.filter(
@@ -687,8 +694,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         ? [
             ['overview', 'Overview'],
             ['locations', 'Locations · ' + locations.length],
-            ['offerings', 'Offerings · ' + offerings.length],
-            ['sessions', 'Sessions · ' + sessions.length],
+            ['offerings', 'Offerings · ' + offerings.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
+            ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
             ['details', 'Details'],
             ['effective', 'Effective values'],
             ['history', 'History']
@@ -696,8 +703,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         : record.kind === 'location'
           ? [
               ['overview', 'Overview'],
-              ['offerings', 'Offerings · ' + offerings.length],
-              ['sessions', 'Sessions · ' + sessions.length],
+              ['offerings', 'Offerings · ' + offerings.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
+              ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
               ['details', 'Details'],
               ['effective', 'Effective values'],
               ['history', 'History']
@@ -705,7 +712,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           : record.kind === 'offering'
             ? [
                 ['overview', 'Overview'],
-                ['sessions', 'Sessions · ' + sessions.length],
+                ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
                 ['details', 'Details'],
                 ['effective', 'Effective values'],
                 ['history', 'History']

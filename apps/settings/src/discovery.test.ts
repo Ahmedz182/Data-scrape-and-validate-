@@ -27,7 +27,8 @@ it('discovers without model calls and creates reviewed hierarchy records on hold
     expect(event.status).toBe(201);
     expect(event.data.record.locationId).toBe(otherVenue.id);
     expect(event.data.record.offeringId).toBe(course.data.record.id);
-    expect(event.data.record.fields.start_date).toBeUndefined();
+    expect(event.data.record.fields.start_date).toBe('2027-06-01');
+    expect(event.data.record.fields.end_date).toBe('2027-06-01');
     expect(event.data.record.fields.raw_extraction.observations.startDate).toBe(
       '2027-06-01T09:00:00-04:00'
     );
