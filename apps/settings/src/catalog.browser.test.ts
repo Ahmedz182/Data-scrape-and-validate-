@@ -33,7 +33,12 @@ it.skipIf(!enabled)(
         fields: {
           name: 'Creative movement',
           activity: 'classes',
-          description: null,
+          description: {
+            overview: 'Weekly creative movement.',
+            retained: 'Keep'
+          },
+          duration_minutes: 0,
+          pricing: { baseCost: 25 },
           class_size_max: 0
         },
         onHold: false,
@@ -52,6 +57,7 @@ it.skipIf(!enabled)(
         offeringId: offering.id,
         fields: {
           name: 'Saturday movement',
+          raw_extraction: {observations:{durationText:'45–60 minutes, depending on the audience',inclusionsText:'15 magic bags <img src=x onerror=alert(1)>'},gaps:['Confirm price before booking.']},
           start_date: '2027-01-09',
           end_date: '2027-03-27',
           is_perpetual: false,
@@ -153,8 +159,25 @@ it.skipIf(!enabled)(
       expect(await page.locator('.catalog-context').textContent()).toContain(
         'Downtown studio'
       );
+      await page.getByRole('region',{name:'Record summary'}).waitFor();
+      expect(await page.getByRole('region',{name:'Record summary'}).innerText()).toContain('$25.00');
+      await page.getByRole('navigation',{name:'Record sections'}).getByRole('link',{name:'Details',exact:true}).click();
+      await page.getByRole('heading', {name:'At a glance',exact:true}).waitFor();
+      expect(await page.locator('.catalog-priority').textContent()).toContain('25');
+      expect(await page.locator('.catalog-priority').textContent()).toContain('Not captured');
+      const headings=await page.locator('#workbench h2').allTextContents();
+      expect(headings.slice(0,6)).toEqual(['At a glance','Published program details','Still needs confirmation','Dates & schedule','Price & registration','Eligibility & requirements']);
+      expect(await page.locator('#workbench').textContent()).toContain('45–60 minutes');
+      expect(await page.locator('#workbench').textContent()).toContain('Confirm price before booking.');
+      expect(await page.locator('#workbench img').count()).toBe(0);
+      expect(await page.locator('.catalog-facts dd').evaluateAll(nodes=>nodes.every(node=>node.scrollHeight<=node.clientHeight+1))).toBe(true);
+      const labels=await page.locator('#workbench dt').allTextContents();
+      expect(labels).toContain('Staff-to-child ratio');
+      expect(labels).toContain('Enrollment deadline');
+      expect(await page.locator('.catalog-source-details').isVisible()).toBe(true);
+
       expect(await page.locator('.catalog-facts').allTextContents()).toEqual(
-        expect.arrayContaining([expect.stringContaining('Not provided (null)')])
+        expect.arrayContaining([expect.stringContaining('Not captured')])
       );
       expect(await page.locator('#workbench').textContent()).toContain(
         'Empty list'
@@ -190,11 +213,43 @@ it.skipIf(!enabled)(
       expect(saved.fields.tag_names).toEqual([]);
       await page
         .getByRole('navigation', { name: 'Record sections' })
+        .getByRole('link', { name: 'Effective values', exact: true })
+        .click();
+      await page
+        .getByRole('heading', { name: 'Effective values', exact: true })
+        .waitFor();
+      const pricingRow = page.getByRole('row').filter({
+        has: page.getByRole('cell', { name: 'Pricing', exact: true })
+      });
+      expect(await pricingRow.textContent()).toContain('25');
+      expect(await pricingRow.textContent()).toContain('Inherited from');
+      expect(
+        await pricingRow
+          .getByRole('link', { name: 'Creative movement', exact: true })
+          .count()
+      ).toBe(1);
+      const tagsRow = page.getByRole('row').filter({
+        has: page.getByRole('cell', { name: 'Tag names', exact: true })
+      });
+      expect(await tagsRow.textContent()).toContain('Empty list');
+      expect(await tagsRow.textContent()).toContain('This record');
+      expect(
+        env.db.listCatalogRecords().find((r) => r.id === session.id)?.fields
+          .pricing
+      ).toBeUndefined();
+      await page.screenshot({
+        path: 'data/settings/qa-effective-values.png',
+        fullPage: true
+      });
+
+      await page
+        .getByRole('navigation', { name: 'Record sections' })
         .getByRole('link', { name: 'History', exact: true })
         .click();
       await page
         .getByText('Version 2 · Corrected session name', { exact: true })
-        .click();
+        .waitFor();
+      expect(await page.getByText('Version 2 · Corrected session name',{exact:true}).evaluate(node=>node.closest('details')!.open)).toBe(true);
       await page
         .getByRole('cell', { name: 'Updated Saturday movement', exact: true })
         .waitFor();
@@ -203,6 +258,25 @@ it.skipIf(!enabled)(
       await page
         .getByRole('heading', { name: 'Record unavailable', exact: true })
         .waitFor();
+      // Unrelated offering edits preserve the structured description and sibling fields.
+      await page.goto(env.address.origin + '/#catalog/edit/' + offering.id);
+      const offeringForm = page.locator('.catalog-editor');
+      expect(
+        await offeringForm.locator('[name="description"]').inputValue()
+      ).toBe('Weekly creative movement.');
+      await offeringForm
+        .locator('[name="reason"]')
+        .fill('Verify description preservation');
+      await offeringForm
+        .getByRole('button', { name: 'Save offering', exact: true })
+        .click();
+      await page
+        .getByRole('heading', { name: 'Creative movement', exact: true })
+        .waitFor();
+      expect(
+        env.db.listCatalogRecords().find((r) => r.id === offering.id)?.fields
+          .description
+      ).toEqual({ overview: 'Weekly creative movement.', retained: 'Keep' });
       await page.goto(env.address.origin + '/#catalog/offering/' + offering.id);
       await page
         .getByRole('link', { name: 'Add session', exact: true })
@@ -251,10 +325,15 @@ it.skipIf(!enabled)(
         '#catalog/provider/' + provider.id,
         '#catalog/provider/' + provider.id + '?tab=offerings',
         '#catalog/session/' + session.id,
+        '#catalog/session/' + session.id + '?tab=effective',
         '#catalog/edit/' + session.id
       ]) {
         await page.goto(env.address.origin + '/' + hash);
         await page.locator('#workbench h1').waitFor();
+        if (hash.endsWith('?tab=effective'))
+          await page
+            .getByRole('heading', { name: 'Effective values', exact: true })
+            .waitFor();
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth

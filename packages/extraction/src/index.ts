@@ -1,8 +1,9 @@
+import { validJsonFact, parseExtractionTarget, type ExtractionTarget, parseCatalogMapping, type CatalogMapping } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { CandidateFact } from '../../contracts/src/index.js';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
-import { buildFieldCatalog, compileSchema } from '../../schema-engine/src/index.js';
+import { buildExtractionFields, compileSchema } from '../../schema-engine/src/index.js';
 import { selectRules } from '../../rule-engine/src/index.js';
 import type { ExtractionRule } from '../../rule-engine/src/index.js';
 import { selectContext } from '../../context-engine/src/index.js';
@@ -20,6 +21,8 @@ const sourceSchema = z.strictObject({
 export type ExtractionSource = z.infer<typeof sourceSchema>;
 
 export interface ExtractionInput {
+  target?: ExtractionTarget;
+  catalogMapping?: CatalogMapping;
   providerId: string;
   recordKey: string;
   schema: unknown;
@@ -31,6 +34,7 @@ export interface ExtractionInput {
 }
 
 export interface ExtractionRequest {
+  target?: ExtractionTarget;
   recordKey: string;
   schema: unknown;
   sources: readonly ExtractionSource[];
@@ -47,7 +51,7 @@ export interface ExtractionAdapter {
 const factSchema = z.strictObject({
   recordKey: text,
   fieldPath: text,
-  value: z.union([z.string().max(100_000), z.number().finite(), z.boolean(), z.null()]).optional(),
+  value: z.unknown().refine(validJsonFact, 'Bounded JSON fact required').optional(),
   status: z.enum(['observed', 'inferred', 'unknown', 'not_applicable', 'conflicting', 'not_checked']),
   evidence: z.array(z.strictObject({ sourceUrl: text.max(8192), pageVersionId: text.max(1024), snippet: text.max(100_000) })).max(20),
   confidence: z.number().min(0).max(1).optional()
@@ -58,23 +62,26 @@ export interface ExtractionIssue {
   code: 'missing_fact' | 'missing_value' | 'unresolved_value' | 'invalid_evidence' | 'inference_forbidden' | 'invalid_value' | 'mandatory_unchecked';
 }
 
-/** One caller-identified record with flat scalar fields; always returns a draft. */
+/** One caller-identified record with bounded root fields; always returns a draft. */
 export async function extractRecord(input: ExtractionInput, adapter: ExtractionAdapter) {
   const providerId = text.parse(input.providerId);
   const recordKey = text.parse(input.recordKey);
   const adapterId = text.parse(adapter.id);
+  const target = input.target ? parseExtractionTarget(input.target, providerId, recordKey) : undefined;
   const timeoutMs = input.timeoutMs ?? 30_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error('Invalid extraction timeout');
   input.signal?.throwIfAborted();
 
   const schema = z.record(z.string(), z.unknown()).parse(structuredClone(input.schema));
   if (schema.type !== 'object') throw new Error('Flat object schema required');
-  const fields = buildFieldCatalog(schema);
+  const fields = buildExtractionFields(schema);
   if (!fields.length || fields.length > 100 || fields.some(field =>
     !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field.path) ||
     ['__proto__', 'prototype', 'constructor'].includes(field.path) ||
-    !field.types.length || field.types.some(type => !['string', 'number', 'integer', 'boolean', 'null'].includes(type))
-  )) throw new Error('Only 1–100 flat scalar fields are supported');
+    !field.types.length || field.types.some(type => !['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'].includes(type))
+  )) throw new Error('Only 1–100 declared root fields are supported');
+  const catalogMapping = input.catalogMapping ? parseCatalogMapping(input.catalogMapping, fields) : undefined;
+  if (target && catalogMapping && target.record.kind !== catalogMapping.targetKind) throw new Error('Extraction target and mapping record types differ');
   const validate = compileSchema(schema);
   const properties = schema.properties as Record<string, unknown>;
   // Compile before calling a provider, so unsupported field schemas fail locally.
@@ -101,7 +108,7 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
     signal.throwIfAborted();
     // The adapter receives a separate copy; it cannot alter the evidence used by QA.
     response = await Promise.race([
-      adapter.extract(structuredClone({ recordKey, schema, sources, rules, ...(context ? { context: context.included } : {}) }), { signal }), aborted
+      adapter.extract(structuredClone({ recordKey, schema, sources, rules, ...(target ? { target } : {}), ...(context ? { context: context.included } : {}) }), { signal }), aborted
     ]);
     signal.throwIfAborted();
   } finally {
@@ -156,11 +163,12 @@ export async function extractRecord(input: ExtractionInput, adapter: ExtractionA
   const validation = validate(data);
   const entityId = createHash('sha256').update(JSON.stringify([providerId, recordKey])).digest('hex');
   const draft = {
-    formatVersion: 1 as const, providerId, recordKey, entityId, schema, rules,
+    formatVersion: 1 as const, providerId, recordKey, entityId, schema, rules, ...(target ? { target } : {}),
     sources: sources.map(source => ({
       sourceUrl: source.sourceUrl, pageVersionId: source.pageVersionId,
       textSha256: createHash('sha256').update(source.text).digest('hex')
     })).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId)),
+    ...(catalogMapping ? { catalogMapping } : {}),
     facts, data, validation, issues, ...(context ? { context } : {}),
     status: validation.valid && !issues.length && facts.every(fact => fact.status === 'observed') ? 'validated' as const : 'needs_review' as const,
     approval: 'draft' as const

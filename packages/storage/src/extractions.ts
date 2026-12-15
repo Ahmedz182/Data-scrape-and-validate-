@@ -1,3 +1,4 @@
+import { parseExtractionTarget } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -20,6 +21,7 @@ export function parseExtractionSnapshot(snapshot: Snapshot) {
       !Array.isArray(document.sources) || !document.sources.length || document.sources.length > 20) {
     throw new Error('Invalid extraction draft envelope');
   }
+  if (document.target) parseExtractionTarget(document.target, document.providerId, document.recordKey);
   const sources: { sourceUrl: string; pageVersionId: string; textSha256: string }[] = [];
   const versions = new Set<string>();
   for (const source of document.sources) {

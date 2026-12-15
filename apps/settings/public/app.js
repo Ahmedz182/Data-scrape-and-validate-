@@ -14,10 +14,11 @@ const messages = {
   network_unavailable: 'The provider could not be reached. Check network access before retrying.',
   sandbox_blocked: 'A local security restriction blocked the CLI. Its protections were left enabled.'
 };
-const errors = { not_found: 'This action needs the updated local server. Restart the app and reconnect using the private launch file.', request_too_large: 'This request is too large. Use a smaller file.', crawl_busy: 'A crawl is already running for this provider, or the app is busy. Wait or cancel it first.', provider_archived: 'Restore this provider in Catalog before starting a crawl.', website_url_invalid: 'Enter a public HTTPS website URL without embedded credentials.', profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
+const errors = { session_expired:'This published session has ended. It is excluded from current offers; existing history is retained.', model_list_unavailable:'Could not load account models. Check the API key, account access and connection.', credential_missing:'Add your API key before loading account models.', draft_source_unavailable: 'The saved source could not be read or verified. Choose another capture or collect the page again.', draft_source_mismatch: 'The saved page text does not match this draft. Re-run extraction from a verified capture before relying on this evidence.', draft_quote_missing: 'This quotation is missing from the saved page text. Re-run extraction and check the source.', renderer_not_configured: 'Provision the isolated browser runtime before enabling JavaScript rendering.', renderer_changed: 'The browser runtime changed or is unavailable. Start a new crawl with the current runtime.', not_found: 'This action needs the updated local server. Restart the app and reconnect using the private launch file.', request_too_large: 'This request is too large. Use a smaller file.', crawl_busy: 'A crawl is already running for this provider, or the app is busy. Wait or cancel it first.', provider_archived: 'Restore this provider in Catalog before starting a crawl.', website_url_invalid: 'Enter a public HTTPS website URL without embedded credentials.', profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
   live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
   workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
 let state = { profiles: [], discovery: [] };
+const accountModelChoices=new Map();
 let selected = null;
 let dirty = false;
 let feedbackTimer;
@@ -57,15 +58,33 @@ function renderList() {
     }); list.append(button);
   }
 }
+function updateModelChoices(){
+  const picker=$('#model'),stamp=provider()+':'+kind(),discovered=state.discovery.find(item=>item.provider===provider());
+  const saved=selected?.profile.provider===provider()&&selected?.profile.kind===kind()?selected.profile.model:'';
+  const current=picker.dataset.connection===stamp?(picker.value||saved):saved;
+  const models=[...(kind()==='api'?(accountModelChoices.get(provider())??discovered?.apiModels??[]):(discovered?.models??[{id:'default',label:'CLI default · use your signed-in account'}]))];
+  if(saved&&!models.some(m=>m.id===saved))models.unshift({id:saved,label:saved+' · saved connection'});
+  picker.replaceChildren();
+  if(!models.length){const option=document.createElement('option');option.value='';option.textContent='Load account models to choose';picker.append(option);}
+  for(const model of models){const option=document.createElement('option');option.value=model.id;option.textContent=model.label??model.id;picker.append(option);}
+  picker.dataset.connection=stamp;picker.value=models.some(m=>m.id===current)?current:models[0]?.id??'';
+  $('#load-models').textContent=kind()==='api'?'Load account models':'Refresh CLI models';
+  $('#model-hint').textContent=kind()==='api'?'Load models using your API key, then choose from the list. This does not generate a response.':(discovered?.modelSource??'CLI default')+'. Sign-in and model compatibility are checked separately.';
+}
 function updateMode() {
   const isApi = kind() === 'api';
   $('#api-fields').hidden = !isApi; $('#cli-fields').hidden = isApi; $('#credential-env-label').hidden = !isApi;
   $('#executable').required = !isApi; form.elements.credentialEnv.required = isApi;
   form.elements.maxOutputTokens.disabled = !isApi;
-  $('#model-hint').textContent = 'Use a model supported by ' + (isApi ? names[provider()] + ' API' : cliNames[provider()]) + '.';
+  updateModelChoices();
   const found = state.discovery.find(item => item.provider === provider())?.executable;
-  $('#use-detected').disabled = !found;
-  $('#use-detected').textContent = found ? 'Use detected CLI' : 'CLI not detected';
+  $('#use-detected').disabled = false;
+  $('#use-detected').textContent = 'Rescan installed CLIs';
+  const executable=$('#executable'),changed=executable.dataset.provider!==provider();
+  if(!isApi&&(!executable.value||(changed&&!(selected?.profile.kind==='cli'&&selected.profile.provider===provider())))&&found){executable.value=found;delete executable.dataset.manual;}
+  else if(!isApi&&changed&&!found&&(!selected||selected.profile.provider!==provider()))executable.value='';
+  executable.dataset.provider=provider();
+  $('#cli-hint').textContent=found?'Detected automatically. The CLI uses its own saved sign-in; no subscription token is needed.':'CLI not found in standard installation folders. Install it and rescan, or choose an existing executable location.';
   $('#executable').placeholder = '/absolute/path/to/' + ({ openai: 'codex', anthropic: 'claude', gemini: 'gemini' }[provider()]);
   if (!selected) {
     form.elements.credentialEnv.value = variables[provider()];
@@ -168,7 +187,12 @@ form.addEventListener('submit', async event => {
   finally { button.disabled = false; button.textContent = 'Save connection'; }
 });
 $('#add-profile').addEventListener('click', () => { if (!dirty || window.confirm('Discard unsaved connection changes?')) { selectProfile(null); $('#profile-id').focus(); } });
-$('#use-detected').addEventListener('click', () => { const found = state.discovery.find(item => item.provider === provider())?.executable; if (found) { $('#executable').value = found; markDirty(); } });
+$('#use-detected').addEventListener('click',async()=>{try{state.discovery=await request('/api/discovery');const found=state.discovery.find(item=>item.provider===provider())?.executable;if(found){$('#executable').value=found;markDirty();}updateMode();notify(found?'Installed CLI detected.':'CLI not found. Install it, then rescan.');}catch(e){notify(e.message,true);}});
+$('#load-models').addEventListener('click',async()=>{
+ const requestedProvider=provider(),requestedKind=kind(),requestedKey=$('#api-key').value;
+ const button=$('#load-models'),before=$('#model').value;button.disabled=true;button.textContent='Loading models…';
+ try{if(requestedKind==='cli')state.discovery=await request('/api/discovery');else{const result=await request('/api/models','POST',{provider:requestedProvider,credentialEnv:form.elements.credentialEnv.value,secret:requestedKey});if(provider()!==requestedProvider||kind()!==requestedKind||$('#api-key').value!==requestedKey)return;accountModelChoices.set(requestedProvider,result.models);if(!result.models.length)notify('No compatible models were returned for this account.',true);else if(result.truncated)notify('Showing the first returned models. Additional account models may exist.');}updateMode();if(before!==$('#model').value)markDirty();}catch(e){notify(e.message,true);}finally{button.disabled=false;button.textContent=kind()==='api'?'Load account models':'Refresh CLI models';}
+});
 $('#forget-key').addEventListener('click', async () => {
   if (!selected || dirty) return;
   try { await request('/api/credentials', 'POST', { profileId: selected.profile.id, configurationHash: selected.configurationHash, secret: '' }); await refresh(); notify('The session key was forgotten.'); }
@@ -185,7 +209,50 @@ $('#live-dialog').addEventListener('close', () => { if ($('#live-dialog').return
 $('#cancel-check').addEventListener('click', async event => { try { await request('/api/verifications/' + event.target.dataset.operation + '/cancel', 'POST', {}); notify('Cancelling the running check…'); } catch (error) { notify(error.message, true); } });
 $('#retry-session').addEventListener('click', () => initialize());
 async function initialize() {
-  try { await refresh(); selectProfile(state.profiles[0] ?? null); }
+  try { await refresh(); selectProfile(state.profiles[0] ?? null); await loadGeocoding(); }
   catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
 }
 export { request, notify, initialize as initializeConnections };
+
+let geocodingState=null,geocodingDirty=false,geocodingRunning=false;
+const geoForm=$('#geocoding-form');
+function geoReadiness(){
+ const ready=geocodingState?.config.enabled&&geocodingState?.credentialReady&&!geocodingDirty;
+ $('#run-geocoding').disabled=!ready||!$('#geocoding-catalog-provider').value||geocodingRunning;
+ $('#forget-geocoding').hidden=geocodingState?.credentialSource!=='session';
+ $('#forget-geocoding').disabled=geocodingDirty||geocodingRunning;
+ $('#save-geocoding').disabled=geocodingRunning;
+ setBadge($('#geocoding-badge'),geocodingDirty?'Unsaved':!geocodingState?.config.enabled?'Off':geocodingState?.credentialReady?'Ready':'Key needed',ready?'success':'neutral');
+}
+function renderGeocoding(saved){
+ geocodingState=saved;geocodingDirty=false;
+ $('#geocoding-key').value='';$('#geocoding-enabled').checked=saved.config.enabled;$('#geocoding-limit').value=saved.config.maxCallsPerRun;
+ $('#geocoding-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
+ $('#geocoding-save-status').textContent=!saved.config.enabled?'Off. Enable and save to use automatic address lookups.':saved.credentialReady?'Saved. Missing coordinates will be looked up before quality checks.':'Saved. Add an API key to start looking up coordinates.';
+ geoReadiness();
+}
+async function loadGeocoding(){
+ if(geocodingDirty||geocodingRunning)return;
+ const [saved,workspace]=await Promise.all([request('/api/workspace/geocoding'),request('/api/workspace/state')]);
+ if(geocodingDirty||geocodingRunning)return;
+ renderGeocoding(saved);const picker=$('#geocoding-catalog-provider'),selected=picker.value;picker.replaceChildren(new Option('Choose a saved provider',''));
+ for(const p of workspace.records.filter(r=>r.kind==='provider'&&!r.effectiveDiscarded))picker.add(new Option(String(p.fields.name),p.id));
+ picker.value=selected;geoReadiness();
+}
+geoForm.addEventListener('input',()=>{geocodingDirty=true;$('#geocoding-save-status').textContent='Save changes before updating locations.';geoReadiness();});
+geoForm.addEventListener('submit',async event=>{
+ event.preventDefault();if(!geoForm.reportValidity())return;
+ const secret=$('#geocoding-key').value.trim();$('#geocoding-key').value='';$('#save-geocoding').disabled=true;
+ try{const saved=await request('/api/workspace/geocoding','PUT',{config:{provider:'opencage',enabled:$('#geocoding-enabled').checked,maxCallsPerRun:Number($('#geocoding-limit').value)},expectedConfigurationHash:geocodingState?.configurationHash??null,...(secret?{secret}:{})});renderGeocoding(saved);notify('Geocoding connection saved on this computer.');}
+ catch(e){$('#geocoding-save-status').textContent=e.message;notify(e.message,true);}
+ finally{geoReadiness();}
+});
+$('#reload-geocoding').addEventListener('click',async()=>{if(geocodingRunning)return;geocodingDirty=false;$('#geocoding-key').value='';try{await loadGeocoding();}catch(e){notify(e.message,true);}});
+$('#forget-geocoding').addEventListener('click',async()=>{try{renderGeocoding(await request('/api/workspace/geocoding/forget','POST',{expectedConfigurationHash:geocodingState.configurationHash}));notify('The geocoding session key was forgotten.');}catch(e){notify(e.message,true);}});
+$('#geocoding-catalog-provider').addEventListener('change',geoReadiness);
+$('#run-geocoding').addEventListener('click',async()=>{
+ if($('#run-geocoding').disabled)return;geocodingRunning=true;geoReadiness();$('#geocoding-run-status').textContent='Updating saved data and checking quality…';
+ try{const result=await request('/api/workspace/catalog/extract','POST',{providerId:$('#geocoding-catalog-provider').value,consent:true});const g=result.geocoding;$('#geocoding-run-status').textContent=(g?'Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.preserved+' preserved · '+g.review+' need review · '+g.calls+' API requests. ':'')+'Quality: '+result.quality.state+'. '+(g?.warnings??[]).join(' ');}
+ catch(e){$('#geocoding-run-status').textContent=e.message;notify(e.message,true);}
+ finally{geocodingRunning=false;geoReadiness();}
+});

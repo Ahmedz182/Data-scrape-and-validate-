@@ -1,0 +1,44 @@
+import {cp,mkdir,writeFile,chmod,rm,readFile,readdir,symlink} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {resolve,join} from 'node:path';
+if(process.platform!=='darwin')throw Error('Build the macOS app on a Mac.');
+if(!process.versions.node.startsWith('24.'))throw Error('Node 24 is required.');
+if(!['arm64','x64'].includes(process.arch))throw Error('Only Intel and Apple Silicon Macs are supported.');
+const version=JSON.parse(await readFile('package.json','utf8')).version;
+if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('A numeric app version is required.');
+const root=resolve('.'),out=resolve('dist/macos'),app=join(out,'Scraper.app'),resources=join(app,'Contents/Resources');
+await mkdir(out,{recursive:true});await rm(app,{recursive:true,force:true});
+await mkdir(join(app,'Contents/MacOS'),{recursive:true});await mkdir(join(resources,'runtime'),{recursive:true});
+const dependencies=execFileSync('/usr/bin/otool',['-L',process.execPath],{encoding:'utf8'}).split('\n').filter(line=>/^\s+\//.test(line));
+if(dependencies.some(line=>!/^\s*(?:\/usr\/lib\/|\/System\/Library\/)/.test(line)))throw Error('Use the standalone official Node 24 binary; external runtime libraries are not bundled.');
+const architectures=execFileSync('/usr/bin/lipo',['-archs',process.execPath],{encoding:'utf8'}).trim().split(/\s+/);
+if(architectures.length>1)execFileSync('/usr/bin/lipo',[process.execPath,'-thin',process.arch==='arm64'?'arm64':'x86_64','-output',join(resources,'runtime/node')]);
+else await cp(process.execPath,join(resources,'runtime/node'));await chmod(join(resources,'runtime/node'),0o755);
+for(const path of ['dist/settings','fixtures/domain','docs/reference','packages/crawler/container','packages/crawler/documents'])await cp(resolve(path),join(resources,path),{recursive:true});
+await mkdir(join(resources,'node_modules'),{recursive:true});
+const lock=JSON.parse(await readFile('package-lock.json','utf8'));
+const runtimeModules=new Set(Object.entries(lock.packages).filter(([path,metadata])=>path.startsWith('node_modules/')&&!metadata.dev&&!metadata.link).map(([path])=>path.slice('node_modules/'.length).split('/')[0]));
+for(const entry of await readdir('node_modules',{withFileTypes:true})){
+ if(!runtimeModules.has(entry.name)||entry.name.startsWith('.')||entry.name==='@data-platform'||entry.isSymbolicLink())continue;
+ await cp(join(root,'node_modules',entry.name),join(resources,'node_modules',entry.name),{recursive:true});
+}
+await writeFile(join(resources,'package.json'),JSON.stringify({name:'scraper-desktop',version,type:'module',private:true}));
+const licensePath=resolve('artifacts/desktop/node-'+process.versions.node+'-LICENSE.txt');
+await mkdir(resolve('artifacts/desktop'),{recursive:true});
+let license;try{license=await readFile(licensePath,'utf8');}catch{const response=await fetch('https://raw.githubusercontent.com/nodejs/node/v'+process.versions.node+'/LICENSE');if(!response.ok)throw Error('Could not obtain the bundled Node license: '+response.status);license=await response.text();await writeFile(licensePath,license);}
+await writeFile(join(resources,'NODE-LICENSE.txt'),license);
+const iconset=join(out,'Scraper.iconset');await rm(iconset,{recursive:true,force:true});
+execFileSync('/usr/bin/xcrun',['swift','apps/desktop/macos/Icon.swift',iconset],{stdio:'inherit'});
+execFileSync('/usr/bin/iconutil',['--convert','icns',iconset,'--output',join(resources,'Scraper.icns')],{stdio:'inherit'});await rm(iconset,{recursive:true,force:true});
+await writeFile(join(app,'Contents/Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Scraper</string><key>CFBundleDisplayName</key><string>Scraper</string><key>CFBundleIdentifier</key><string>com.artilence.scraper</string><key>CFBundleIconFile</key><string>Scraper.icns</string><key>CFBundleExecutable</key><string>Scraper</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${version}</string><key>CFBundleVersion</key><string>${version}</string><key>NSHighResolutionCapable</key><true/><key>LSMinimumSystemVersion</key><string>15.0</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>`);
+execFileSync('/usr/bin/xcrun',['swiftc','apps/desktop/macos/Scraper.swift','-target',(process.arch==='arm64'?'arm64':'x86_64')+'-apple-macosx15.0','-o',join(app,'Contents/MacOS/Scraper'),'-framework','AppKit','-framework','WebKit'],{stdio:'inherit'});
+execFileSync('/usr/bin/codesign',['--force','--sign','-',join(resources,'runtime/node')],{stdio:'inherit'});
+execFileSync('/usr/bin/codesign',['--force','--deep','--sign','-',app],{stdio:'inherit'});
+execFileSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{stdio:'inherit'});
+const staging=join(out,'installer');await rm(staging,{recursive:true,force:true});await mkdir(staging,{recursive:true});
+await cp(app,join(staging,'Scraper.app'),{recursive:true});await symlink('/Applications',join(staging,'Applications'));
+await writeFile(join(staging,'Read me.txt'),'Scraper '+version+' for '+(process.arch==='x64'?'Intel Macs':'Apple Silicon Macs')+'. Requires macOS 15 or newer.\nDrag Scraper to Applications, then open it.\nNode 24 and the Gaggle rules are included. No terminal or npm install is needed.\nPDF/OCR and JavaScript rendering require Docker Desktop. Use the app Tools menu to set them up without a terminal.\nUse File > Open Workspace to select an existing project data/settings folder. Do not open the same workspace in two app instances.\nThis local build is ad-hoc signed, not notarized for public distribution.\n');
+const dmg=join(out,'Scraper-'+process.arch+'.dmg');await rm(dmg,{force:true});
+execFileSync('/usr/bin/hdiutil',['create','-srcfolder',staging,'-volname','Scraper','-format','UDZO',dmg],{stdio:'inherit'});
+await rm(staging,{recursive:true,force:true});
+console.log('Built '+app+'\nInstaller: '+dmg);

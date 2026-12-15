@@ -1,3 +1,4 @@
+import { createDiscoveryUI } from './discovery.js';
 import { createCatalogUI } from './catalog.js';
 import { request, notify, initializeConnections } from './app.js';
 const $ = (s) => document.querySelector(s);
@@ -5,13 +6,16 @@ const routes = {
   overview: 'Overview',
   catalog: 'Catalog',
   sources: 'Sources & crawls',
+  discovery: 'Discover records',
   recipes: 'Extraction recipes',
   jobs: 'Extraction jobs',
   review: 'Review & exports',
   model: 'Model & rules',
+  quality: 'Quality checks',
   connections: 'AI connections'
 };
 let sourceDraft = {};
+const extractionBatches = new Map();
 let state,
   profiles = [],
   providerId = '',
@@ -44,6 +48,12 @@ const catalogUI = createCatalogUI({
   onDirty: (dirty) => {
     catalogDirty = dirty;
   }
+});
+const discoveryUI = createDiscoveryUI({
+  api: (...args) => api(...args),
+  notify,
+  helpers: { el, button, field, select, check, submit, panel, table, pre },
+  onChanged: () => refresh()
 });
 const api = (path, method = 'GET', body) =>
   request('/api/workspace/' + path, method, body);
@@ -237,6 +247,10 @@ function render() {
     if (id === route) a.setAttribute('aria-current', 'page');
     nav.append(a);
   }
+  const mobileNav=el('label','Go to','workspace-mobile-nav'),mobileSelect=el('select');
+  mobileSelect.setAttribute('aria-label','Workspace screen');
+  for(const [id,label] of Object.entries(routes)){const option=el('option',label);option.value=id;option.selected=id===route;mobileSelect.append(option);}
+  mobileSelect.addEventListener('change',()=>{location.hash='#'+mobileSelect.value;});mobileNav.append(mobileSelect);nav.append(mobileNav);
   const root = $('#workbench');
   root.dataset.route = route;
   root.replaceChildren();
@@ -270,7 +284,8 @@ function render() {
   );
   toolbar.append(button('Refresh', refresh));
   root.append(toolbar);
-  ({ overview, sources, recipes, jobs, review, model })[route](root);
+  if (route === 'discovery') discoveryUI.render(root, state, providerId);
+  else ({ overview, sources, recipes, jobs, review, model, quality })[route](root);
 }
 function needProvider(root) {
   if (providerId) return false;
@@ -309,10 +324,14 @@ function overview(root) {
       '1. Add a provider, then its locations, offerings and sessions.'
     ],
     ['sources', '2. Save HTML or start a bounded website crawl.'],
-    ['connections', '3. Configure an API account or a signed-in CLI.'],
-    ['recipes', '4. Define the scalar fields and evidence rules.'],
-    ['jobs', '5. Queue an extraction and confirm before sending pages.'],
-    ['review', '6. Review the draft, approve it and download the result.']
+    [
+      'discovery',
+      '3. Inspect structured records from saved pages and add confirmed records on hold.'
+    ],
+    ['connections', '4. Configure an API account or a signed-in CLI.'],
+    ['recipes', '5. Define fields, structured schedules and evidence rules.'],
+    ['jobs', '6. Queue an extraction and confirm before sending pages.'],
+    ['review', '7. Review the draft, approve it and download the result.']
   ]) {
     const a = el('a', text, 'workflow-link');
     a.href = '#' + hash;
@@ -322,7 +341,7 @@ function overview(root) {
   note.append(
     el(
       'p',
-      'All catalog records start on hold. No jobs start automatically. Exports are local files; there is no Povio publishing connection. AI extraction currently supports flat scalar fields. Full nested model validation is pending.'
+      'All catalog records start on hold. No jobs start automatically. Exports are local files; there is no Povio publishing connection. Extraction supports bounded lists and closed structured fields, including session schedules. Quality checks cover the supplied rules; complete taxonomy validation remains pending.'
     )
   );
 }
@@ -347,9 +366,33 @@ function sources(root) {
   );
   url.placeholder = 'https://provider.com';
   url.autocomplete = 'url';
+  const renderer = check(
+    c,
+    'Render JavaScript pages in the isolated browser',
+    'renderJavascript',
+    !!state.browser?.configured && (sourceDraft.renderJavascript ?? true)
+  );
+  renderer.addEventListener('change', () => {
+    sourceDraft.renderJavascript = renderer.checked;
+  });
+  renderer.disabled = !state.browser?.configured;
+  if (!state.browser?.configured)
+    c.append(
+      el(
+        'p',
+        'JavaScript rendering is not provisioned. HTML collection remains available.',
+        'field-note'
+      )
+    );
+  c.append(el('p','After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.','catalog-notice'));
+  const automatic=el('input');automatic.type='hidden';automatic.name='autoExtract';automatic.value='true';c.append(automatic);
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
+  const imageDocuments=check(c,'Read linked and embedded images with OCR','includeImageDocuments',sourceDraft.includeImageDocuments??false);
+  imageDocuments.disabled=!state.documents?.configured;
+  imageDocuments.addEventListener('change',()=>{sourceDraft.includeImageDocuments=imageDocuments.checked;});
+  c.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Provision the document reader to extract PDFs and images.','field-note'));
   const max = field(
     limits,
     'Maximum pages (website + booking portals)',
@@ -373,13 +416,18 @@ function sources(root) {
   c.append(
     el(
       'p',
-      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. No sign-in, booking, payment, or AI extraction runs automatically.',
+      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. Supported pages populate held catalog drafts locally. No sign-in, booking, payment, publishing, or AI-provider request runs automatically.',
       'field-note'
     )
   );
   for (const input of [url, max, depth])
     input.addEventListener('input', () => {
-      sourceDraft = { url: url.value, pages: max.value, depth: depth.value };
+      sourceDraft = {
+        ...sourceDraft,
+        url: url.value,
+        pages: max.value,
+        depth: depth.value
+      };
     });
   submit(c, 'Start crawl', async (v, form) => {
     const button = form.querySelector('button[type=submit]');
@@ -390,7 +438,8 @@ function sources(root) {
         url: v.url,
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
-        consent: true
+        consent: true,
+        autoExtract:true,renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
       });
       providerId = result.providerId;
       await refresh();
@@ -412,12 +461,46 @@ function sources(root) {
     );
     return;
   }
+  const draftCatalog = panel('Catalog extraction',root);
+  const report=state.automaticCatalog;
+  const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction needs configuration',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?({extracting:'Extracting saved pages…',building_catalog:'Creating catalog drafts…',geocoding:'Looking up missing coordinates…',checking_quality:'Checking catalog quality…'}[report.stage]??'Building held drafts…'):'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  if(report?.expiredSessionsSkipped)draftCatalog.append(el('p',report.expiredSessionsSkipped+' past sessions and '+report.expiredOfferingsSkipped+' past-only offerings excluded from new drafts. Current date: '+report.asOfDate+'.','catalog-notice'));
+  if(report?.geocoding){const g=report.geocoding;draftCatalog.append(el('p','Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.review+' need review · '+g.calls+' API requests','catalog-notice'));}
+  if(report?.quality){const q=report.quality;draftCatalog.append(el('p',q.state==='completed'?'Quality checked automatically · '+q.records+' records · '+q.errors+' errors · '+q.reviewItems+' items to review':'Quality check: '+q.state,'catalog-notice'));if(q.state==='completed')draftCatalog.append(button('View quality results',()=>{location.hash='#quality';}));}
+  for(const warning of report?.warnings??[]) draftCatalog.append(el('p',warning,'catalog-notice'));
+  const recovery=el('details',undefined,'catalog-advanced');recovery.append(el('summary','Retry or recover older saved sources'));draftCatalog.append(recovery);
+  recovery.append(button('Extract saved sources',async()=>{
+    notify('Building held drafts from saved sources…');
+    await api('catalog/extract','POST',{providerId,consent:true});
+    await refresh();
+  }));
+  if(report)draftCatalog.append(button('Download extraction report',()=>download(report,'catalog-extraction-report.json')));
+  draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
   const crawl = panel('Crawl progress', root);
+  if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested URLs have a saved source across these crawls. '+state.coverage.unread+' remain unread. This is coverage of requested URLs, not a claim that the whole website was captured.','catalog-notice'));
+  const needsBrowser = state.sources.filter(
+    (s) => s.classification === 'dynamic_candidate'
+  ).length;
+  if (needsBrowser)
+    crawl.append(
+      el(
+        'p',
+        needsBrowser +
+          (needsBrowser === 1
+            ? ' saved page needs JavaScript rendering.'
+            : ' saved pages need JavaScript rendering.') +
+          (state.browser?.configured
+            ? ' Some pages still require rendering. Check Docker is running, or retry with rendering enabled.'
+            : ' HTML collection does not include listings loaded only by scripts. Provision the isolated renderer to collect those pages.'),
+        'catalog-notice'
+      )
+    );
   if (state.runs.some((r) => r.state === 'failed'))
     crawl.append(
       el(
         'p',
-        'Some pages could not be read. Access controls, robots rules, redirects, or JavaScript-only content can limit collection. Saved pages remain available.',
+        'Some URLs were not read in these runs. Open Details to see file types and recorded reasons. Saved sources remain available; older runs keep their original result after later recovery.',
         'field-note'
       )
     );
@@ -445,11 +528,16 @@ function sources(root) {
     notify('Source saved.');
   });
   table(
-    ['State', 'Pages saved / total', 'Failed', 'Actions'],
+    ['State', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
     state.runs.map((r) => [
-      r.state,
+      r.operationStatus==='extracting'?'Building catalog drafts':r.needsBrowser
+        ? r.state === 'completed'
+          ? 'HTML saved · JavaScript rendering needed'
+          : r.state + ' · JavaScript rendering needed'
+        : r.state==='failed' && r.recovered===r.failed && r.failed>0?'Earlier gaps recovered':r.state==='failed' && r.done>0?'Saved with gaps':r.state,
       r.done + ' / ' + r.total,
       r.failed,
+      r.recovered??0,
       actions(
         ...(!['cancelled', 'completed', 'failed'].includes(r.state)
           ? [
@@ -522,16 +610,23 @@ function sources(root) {
   }
   const pages = panel('Saved pages', root);
   table(
-    ['URL', 'Source', 'Observed', 'Actions'],
+    ['URL', 'Source', 'Content', 'Observed', 'Actions'],
     state.sources.map((s) => [
       s.finalUrl,
-      s.sourceKind === 'manual_upload'
+      s.documentJson ? (JSON.parse(s.documentJson).kind==='pdf'?'PDF text / OCR':'Image OCR') : s.sourceKind === 'manual_upload'
         ? 'Manual HTML'
         : state.portals?.some(
               (p) => new URL(p.url).origin === new URL(s.finalUrl).origin
             )
           ? 'Booking portal HTML'
           : 'Website HTML',
+      s.documentJson ? (JSON.parse(s.documentJson).needsReview?'Read · review OCR quality':'Document text available') : s.classification === 'dynamic_candidate'
+        ? 'JavaScript rendering needed'
+        : s.classification === 'blocked'
+          ? 'Access challenge'
+          : s.classification === 'static'
+            ? 'HTML available'
+            : 'Not assessed',
       new Date(s.observedAt).toLocaleString(),
       button('Preview', async () => {
         detail = await api(
@@ -544,8 +639,12 @@ function sources(root) {
   );
   if (detail) {
     const d = panel('Source details', root);
+    if(detail.jobs) {
+      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File exceeded the byte budget',robots_disallowed:'Website robots rules do not allow this request',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
+      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later crawl':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
+    }
     d.append(
-      pre(detail),
+      ...(detail.jobs?[]:[pre(detail)]),
       button('Close details', () => {
         detail = null;
         render();
@@ -587,7 +686,42 @@ function recipes(root) {
     editor = panel('Recipe editor', root);
   editor.append(f);
   field(f, 'Recipe name', 'name', e.name ?? '', 'text', true);
+  const targetKind = select(
+    f,
+    'Catalog mapping',
+    'targetKind',
+    [
+      ['', 'Flat fields (legacy recipe)'],
+      ...Object.keys(state.catalogMappingTargets).map((k) => [k, k])
+    ],
+    e.catalogMapping?.targetKind ?? ''
+  );
+  f.append(
+    el(
+      'p',
+      'Choose a destination for each value to apply. Prices use dollars; ages use months. Other fields stay in the review and export.'
+    )
+  );
   const fields = el('div', undefined, 'recipe-fields');
+  function destinations(row, value = '') {
+    row.querySelector('[name="targetPath"]')?.closest('label').remove();
+    select(
+      row,
+      'Catalog destination',
+      'targetPath',
+      [
+        ['', 'Analysis only'],
+        ...(state.catalogMappingTargets[targetKind.value] ?? []).map((t) => [
+          t.path,
+          t.label + ' · ' + t.path
+        ])
+      ],
+      value
+    );
+  }
+  targetKind.addEventListener('change', () => {
+    for (const row of fields.children) destinations(row);
+  });
   f.append(fields);
   function addField(
     name = '',
@@ -595,7 +729,8 @@ function recipes(root) {
     required = true,
     instruction = '',
     mandatory = true,
-    inference = false
+    inference = false,
+    targetPath = ''
   ) {
     const row = el('div', undefined, 'recipe-field');
     field(row, 'Field name', 'field', name, 'text', true);
@@ -603,7 +738,7 @@ function recipes(root) {
       row,
       'Value type',
       'type',
-      ['string', 'number', 'integer', 'boolean'].map((t) => [t, t]),
+      [...['string', 'number', 'integer', 'boolean'].map((t) => [t, t]), ...Object.entries(state.structuredFieldTemplates).map(([key,schema])=>[key,schema.title])],
       type
     );
     check(row, 'Required', 'required', required);
@@ -622,6 +757,7 @@ function recipes(root) {
       'inference',
       inference
     );
+    destinations(row, targetPath);
     row.append(button('Remove field', () => row.remove(), 'text-button'));
     fields.append(row);
   }
@@ -631,14 +767,14 @@ function recipes(root) {
     const rule = e.rules?.find((r) => r.fieldPath === name);
     addField(
       name,
-      Array.isArray(definition.type)
-        ? definition.type.find((t) => t !== 'null')
-        : definition.type,
+      Object.entries(state.structuredFieldTemplates).find(([,template])=>template.title===definition.title)?.[0] ?? (Array.isArray(definition.type) ? definition.type.find((t)=>t!=='null') : definition.type),
       e.schema?.required?.includes(name) ?? true,
       rule?.instruction ??
         'Copy the value only when supported by a direct source quote.',
       rule?.mandatory ?? true,
-      rule?.allowInference ?? false
+      rule?.allowInference ?? false,
+      e.catalogMapping?.fields.find((pair) => pair.sourceField === name)
+        ?.targetPath ?? ''
     );
   }
   f.append(button('Add field', () => addField()));
@@ -660,7 +796,8 @@ function recipes(root) {
   submit(f, 'Save recipe', async (v) => {
     const properties = {},
       required = [],
-      rules = [];
+      rules = [],
+      mappings = [];
     for (const row of fields.children) {
       const value = (n) => row.querySelector('[name="' + n + '"]').value,
         name = value('field');
@@ -671,7 +808,9 @@ function recipes(root) {
         throw new Error(
           'Use unique field names with letters, numbers and underscores.'
         );
-      properties[name] = { type: [value('type'), 'null'] };
+      if (value('targetPath'))
+        mappings.push({ sourceField: name, targetPath: value('targetPath') });
+      properties[name] = state.structuredFieldTemplates[value('type')] ? structuredClone(state.structuredFieldTemplates[value('type')]) : { type: [value('type'), 'null'] };
       if (row.querySelector('[name="required"]').checked) required.push(name);
       rules.push({
         id: 'rule-' + name,
@@ -681,11 +820,24 @@ function recipes(root) {
         allowInference: row.querySelector('[name="inference"]').checked
       });
     }
+    if (v.targetKind && !mappings.length)
+      throw new Error(
+        'Choose at least one catalog destination for this mapping.'
+      );
     await api('recipes', 'PUT', {
       ...(recipeId ? { id: recipeId } : {}),
       expectedHash: e.configurationHash ?? null,
       recipe: {
         name: v.name,
+        ...(mappings.length
+          ? {
+              catalogMapping: {
+                version: 1,
+                targetKind: v.targetKind,
+                fields: mappings
+              }
+            }
+          : {}),
         schema: {
           type: 'object',
           properties,
@@ -729,14 +881,32 @@ function jobs(root) {
       .filter((p) => p.profile.enabled)
       .map((p) => [p.profile.id, p.profile.id + ' · ' + p.profile.model])
   ]);
-  select(f, 'Recipe', 'recipeId', [
+  const recipeChoice = select(f, 'Recipe', 'recipeId', [
     ['', 'Choose a recipe'],
     ...state.recipes.map((r) => [r.id, r.name])
   ]);
-  select(f, 'Catalog record', 'recordKey', [
+  const recordChoice = select(f, 'Catalog record', 'recordKey', [
     ['', 'Choose a catalog record'],
     ...state.records.map((r) => [r.id, r.kind + ' · ' + r.fields.name])
   ]);
+  recipeChoice.addEventListener('change', () => {
+    const kind = state.recipes.find((r) => r.id === recipeChoice.value)
+      ?.catalogMapping?.targetKind;
+    const previous = recordChoice.value;
+    recordChoice.replaceChildren();
+    for (const [value, label] of [
+      ['', 'Choose a catalog record'],
+      ...state.records
+        .filter((r) => !kind || r.kind === kind)
+        .map((r) => [r.id, r.kind + ' · ' + r.fields.name])
+    ]) {
+      const option = el('option', label);
+      option.value = value;
+      recordChoice.append(option);
+    }
+    recordChoice.value = previous;
+    if (recordChoice.selectedIndex < 0) recordChoice.selectedIndex = 0;
+  });
   const pages = el('fieldset');
   pages.append(el('legend', 'Source pages (up to 20)'));
   for (const source of state.sources)
@@ -760,6 +930,218 @@ function jobs(root) {
     await refresh();
     notify('Extraction queued. No AI call has run yet.');
   });
+  const batch = extractionBatches.get(providerId) ?? {
+    rows: [],
+    preview: null,
+    busy: false
+  };
+  extractionBatches.set(providerId, batch);
+  const batchPanel = panel('Batch planner', root);
+  batchPanel.classList.add('batch-planner');
+  function selectedRow() {
+    const connection = profiles.find(
+      (p) => p.profile.id === f.elements.profileId.value && p.profile.enabled
+    );
+    const recipe = state.recipes.find(
+      (r) => r.id === f.elements.recipeId.value
+    );
+    const record = state.records.find(
+      (r) => r.id === f.elements.recordKey.value
+    );
+    const sources = state.sources.filter(
+      (s) => f.elements['source-' + s.id]?.checked
+    );
+    if (
+      !connection ||
+      !recipe ||
+      !record ||
+      !sources.length ||
+      sources.length > 20
+    )
+      throw new Error(
+        'Choose a connection, recipe, record, and 1–20 source pages.'
+      );
+    if (record.effectiveDiscarded)
+      throw new Error(
+        'Restore archived records before adding them to a batch.'
+      );
+    if (
+      recipe.catalogMapping &&
+      recipe.catalogMapping.targetKind !== record.kind
+    )
+      throw new Error('Choose a record matching the recipe mapping.');
+    return {
+      recordKey: record.id,
+      recipeId: recipe.id,
+      profileId: connection.profile.id,
+      pageIds: sources.map((s) => s.id),
+      recipeHash: recipe.configurationHash,
+      profileHash: connection.configurationHash,
+      recordVersion: record.version,
+      label: {
+        recordName: record.fields.name,
+        recipeName: recipe.name,
+        profileName: connection.profile.id,
+        urls: sources.map((s) => s.finalUrl)
+      }
+    };
+  }
+  f.append(
+    button('Add selection to batch', () => {
+      if (batch.busy)
+        throw new Error('Wait for the current batch request to finish.');
+      if (batch.rows.length >= 25)
+        throw new Error('A batch can contain up to 25 records.');
+      const row = selectedRow();
+      if (batch.rows.some((r) => r.recordKey === row.recordKey))
+        throw new Error(
+          'This record is already in the batch. Remove its row to change its selection.'
+        );
+      batch.rows.push(row);
+      batch.preview = null;
+      renderBatch();
+      notify('Added to batch. No jobs or AI calls have started.');
+    })
+  );
+  function renderBatch() {
+    batchPanel.replaceChildren(el('h2', 'Batch planner'));
+    batchPanel.append(
+      el(
+        'p',
+        'Add one selection per existing record using the form above. Each row keeps its own recipe, connection and source pages. Use pages specific to each record. Draft rows stay in this browser tab until queued or cleared.'
+      )
+    );
+    batchPanel.append(
+      el('p', 'Swipe sideways to see all table columns.', 'batch-scroll-hint')
+    );
+    if (!batch.rows.length) {
+      batchPanel.append(el('p', 'No records added yet.'));
+      return;
+    }
+    table(
+      ['Catalog record', 'Recipe', 'AI connection', 'Source pages', 'Actions'],
+      batch.rows.map((row, i) => [
+        row.label.recordName,
+        row.label.recipeName,
+        row.label.profileName,
+        row.label.urls.join(', '),
+        button(
+          'Remove ' + row.label.recordName,
+          () => {
+            if (batch.busy) return;
+            batch.rows.splice(i, 1);
+            batch.preview = null;
+            renderBatch();
+          },
+          'text-button'
+        )
+      ]),
+      batchPanel
+    );
+    batchPanel.append(
+      button(
+        'Clear batch',
+        () => {
+          if (batch.busy) return;
+          batch.rows = [];
+          batch.preview = null;
+          renderBatch();
+        },
+        'text-button'
+      )
+    );
+    batchPanel.append(
+      button('Preview batch', async () => {
+        if (batch.busy) return;
+        batch.busy = true;
+        batch.preview = null;
+        renderBatch();
+        try {
+          batch.preview = await api('extractions/batch/preview', 'POST', {
+            providerId,
+            rows: batch.rows.map(({ label, ...row }) => row)
+          });
+        } finally {
+          batch.busy = false;
+          renderBatch();
+        }
+      })
+    );
+    if (batch.preview) {
+      batchPanel.append(
+        el(
+          'h3',
+          'Ready to queue ' +
+            batch.preview.count +
+            (batch.preview.count === 1 ? ' job' : ' jobs')
+        )
+      );
+      batchPanel.append(
+        el(
+          'p',
+          'This preview freezes the listed recipes and page snapshots. Queueing saves jobs only. Start each job separately to use your AI account. Catalog changes and approvals remain separate.'
+        )
+      );
+      table(
+        [
+          'Record',
+          'Recipe',
+          'Connection / model',
+          'Source pages',
+          'Catalog destinations'
+        ],
+        batch.preview.rows.map((row) => [
+          row.recordKind + ' · ' + row.recordName,
+          row.recipeName,
+          row.profileId + ' / ' + row.model,
+          row.sourceUrls.join(', '),
+          row.mappedFields.length
+            ? row.mappedFields
+                .map((f) => f.sourceField + ' → ' + f.targetPath)
+                .join(', ')
+            : 'Flat fields (legacy recipe)'
+        ]),
+        batchPanel
+      );
+      batchPanel.append(
+        button(
+          'Queue previewed batch',
+          async () => {
+            if (batch.busy) return;
+            batch.busy = true;
+            renderBatch();
+            try {
+              const result = await api('extractions/batch', 'POST', {
+                providerId,
+                previewHash: batch.preview.previewHash
+              });
+              batch.rows = [];
+              batch.preview = null;
+              await refresh();
+              notify(result.count + ' jobs queued. No AI calls have run.');
+            } finally {
+              batch.busy = false;
+              renderBatch();
+            }
+          },
+          'primary'
+        )
+      );
+    }
+    for (const [i, wrap] of [
+      ...batchPanel.querySelectorAll('.table-wrap')
+    ].entries()) {
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute(
+        'aria-label',
+        i === 0 ? 'Batch selections' : 'Frozen batch preview'
+      );
+    }
+    for (const control of batchPanel.querySelectorAll('button'))
+      control.disabled = batch.busy;
+  }
+  renderBatch();
   const list = panel('Jobs', root);
   table(
     ['Record', 'State', 'Attempts', 'Last result', 'Actions'],
@@ -841,19 +1223,273 @@ function review(root) {
       el('p', 'Draft: ' + detail.hash),
       el(
         'p',
-        'Previous approved revision: ' +
+        'Current approved revision: ' +
           (detail.currentApprovedRevision ?? 'none')
       )
     );
+    if (d.target) {
+      r.append(
+        el(
+          'p',
+          'Queued target: ' +
+            d.target.record.kind +
+            ' · ' +
+            d.target.record.name +
+            ' · catalog version ' +
+            d.target.record.catalogVersion
+        )
+      );
+      r.append(
+        el(
+          'p',
+          'Provider: ' +
+            d.target.provider.name +
+            (d.target.offering
+              ? ' · Offering: ' + d.target.offering.name
+              : '') +
+            (d.target.location ? ' · Venue: ' + d.target.location.name : '')
+        )
+      );
+      if (record && record.version !== d.target.record.catalogVersion)
+        r.append(
+          el(
+            'p',
+            'This catalog record changed after queueing. Check the queued target and current mapping preview before applying values.',
+            'catalog-notice'
+          )
+        );
+    }
+    const comparison = detail.comparison;
+    if (comparison) {
+      r.append(el('h3', 'Compare with current approval'));
+      r.append(
+        el(
+          'p',
+          comparison.baselineRevisionId
+            ? 'Compared with approved revision ' + comparison.baselineRevisionId
+            : 'There is no approved baseline for this record yet.'
+        )
+      );
+      if (comparison.schemaChanged || comparison.mappingChanged)
+        r.append(
+          el(
+            'p',
+            'The schema or catalog mapping differs from the current approval. Check destinations and removed fields before deciding.',
+            'catalog-notice'
+          )
+        );
+      r.append(
+        el(
+          'p',
+          comparison.counts.added +
+            ' added · ' +
+            comparison.counts.changed +
+            ' changed · ' +
+            comparison.counts.removed +
+            ' removed · ' +
+            comparison.counts.unchanged +
+            ' unchanged'
+        )
+      );
+      r.append(
+        el(
+          'p',
+          'This comparison tracks extracted fields. The catalog mapping preview shows the changes proposed for the saved record.'
+        )
+      );
+      const display = (value) =>
+        value.present ? JSON.stringify(value.value) : '(absent)';
+      const changed = el('details');
+      changed.append(
+        el(
+          'summary',
+          'Value comparison (' + comparison.fields.length + ' fields)'
+        )
+      );
+      table(
+        ['Source field', 'Change', 'Approved value', 'Draft value'],
+        comparison.fields.map((row) => [
+          row.path,
+          row.status,
+          display(row.previous),
+          display(row.proposed)
+        ]),
+        changed
+      );
+      r.append(changed);
+    }
+    if (d.catalogMapping) {
+      r.append(el('h3', 'Catalog mapping preview'));
+      if (detail.catalogPreview?.error)
+        r.append(el('p', detail.catalogPreview.error));
+      else {
+        r.append(
+          el(
+            'p',
+            'Target: ' +
+              d.catalogMapping.targetKind +
+              ' · catalog version ' +
+              detail.catalogPreview?.expectedVersion +
+              '. Only changed mapped values are listed.'
+          )
+        );
+        const display = (v) =>
+          v.present ? JSON.stringify(v.value) : '(absent)';
+        table(
+          [
+            'Source field',
+            'Catalog destination',
+            'Current value',
+            'Proposed value'
+          ],
+          (detail.catalogPreview?.changes ?? []).map((c) => [
+            c.sourceField,
+            c.targetPath,
+            display(c.before),
+            display(c.after)
+          ]),
+          r
+        );
+      }
+    }
     table(
-      ['Field', 'Current catalog value', 'Draft value'],
-      Object.entries(d.data).map(([key, value]) => [
-        key,
-        JSON.stringify(record?.fields[key] ?? null),
-        JSON.stringify(value)
-      ]),
+      d.catalogMapping
+        ? ['Source field', 'Extracted value']
+        : ['Field', 'Current catalog value', 'Draft value'],
+      Object.entries(d.data).map(([key, value]) =>
+        d.catalogMapping
+          ? [key, JSON.stringify(value)]
+          : [
+              key,
+              record && Object.hasOwn(record.fields, key)
+                ? JSON.stringify(record.fields[key])
+                : '(absent)',
+              JSON.stringify(value)
+            ]
+      ),
       r
     );
+    r.append(el('h3', 'Field evidence'));
+    const issueText = {
+      missing_fact: 'No fact returned for this field.',
+      missing_value: 'The returned fact had no value.',
+      unresolved_value: 'The field is unresolved.',
+      invalid_evidence: 'Source evidence did not pass validation.',
+      inference_forbidden: 'The rules do not allow this inference.',
+      invalid_value: 'The value does not match the field schema.',
+      mandatory_unchecked: 'A mandatory field was not checked.'
+    };
+    for (const fact of d.facts) {
+      const issues = d.issues.filter(
+        (issue) => issue.fieldPath === fact.fieldPath
+      );
+      const item = el('details', undefined, 'review-fact');
+      const summary = el(
+        'summary',
+        fact.fieldPath +
+          ' · ' +
+          fact.status.replaceAll('_', ' ') +
+          (issues.length ? ' · ' + issues.length + ' issues' : '')
+      );
+      item.append(summary);
+      item.append(
+        el(
+          'p',
+          'Value: ' +
+            (Object.hasOwn(fact, 'value')
+              ? JSON.stringify(fact.value)
+              : '(unresolved)')
+        )
+      );
+      const mapping = d.catalogMapping?.fields.find(
+        (pair) => pair.sourceField === fact.fieldPath
+      );
+      if (mapping)
+        item.append(el('p', 'Catalog destination: ' + mapping.targetPath));
+      for (const issue of issues)
+        item.append(
+          el('p', issueText[issue.code] ?? issue.code, 'catalog-notice')
+        );
+      for (const rule of d.rules.filter(
+        (rule) => rule.fieldPath === fact.fieldPath
+      ))
+        item.append(el('p', 'Rule: ' + rule.instruction));
+      if (!fact.evidence.length)
+        item.append(el('p', 'No accepted source quotation for this field.'));
+      for (const [index, entry] of fact.evidence.entries()) {
+        const quote = el('blockquote', entry.snippet, 'review-quote');
+        item.append(quote);
+        item.append(el('p', entry.sourceUrl, 'review-source-url'));
+        const reader = el('div', undefined, 'review-source-reader');
+        let loading = false;
+        const revisionId = detail.hash,
+          ownerId = providerId;
+        item.append(
+          button(
+            'Read captured source for ' +
+              fact.fieldPath +
+              ' (' +
+              (index + 1) +
+              ')',
+            async () => {
+              if (loading) return;
+              loading = true;
+              try {
+                const source = await api(
+                  'draft/source?providerId=' +
+                    encodeURIComponent(ownerId) +
+                    '&id=' +
+                    revisionId +
+                    '&pageId=' +
+                    encodeURIComponent(entry.pageVersionId) +
+                    '&field=' +
+                    encodeURIComponent(fact.fieldPath)
+                );
+                if (!reader.isConnected) return;
+                reader.replaceChildren(
+                  el('h4', 'Captured source context'),
+                  el(
+                    'p',
+                    'Saved text matches the draft fingerprint. Highlighting shows a literal quote match; it does not verify the meaning of the extracted value.'
+                  )
+                );
+                const match = source.quotes.find(
+                    (q) => q.snippet === entry.snippet
+                  ),
+                  start = Math.max(0, match.start - 250),
+                  end = Math.min(source.text.length, match.end + 250);
+                const context = el('p', undefined, 'review-source-context');
+                if (start) context.append('… ');
+                context.append(
+                  document.createTextNode(
+                    source.text.slice(start, match.start)
+                  ),
+                  el('mark', source.text.slice(match.start, match.end)),
+                  document.createTextNode(source.text.slice(match.end, end))
+                );
+                if (end < source.text.length) context.append(' …');
+                reader.append(context);
+                const full = el('details');
+                full.append(
+                  el('summary', 'Full captured text'),
+                  el('pre', source.text, 'json-preview')
+                );
+                reader.append(full);
+              } catch (error) {
+                if (reader.isConnected)
+                  reader.replaceChildren(
+                    el('p', error.message, 'catalog-notice')
+                  );
+              } finally {
+                loading = false;
+              }
+            }
+          )
+        );
+        item.append(reader);
+      }
+      r.append(item);
+    }
     const evidence = el('details');
     evidence.append(
       el('summary', 'Facts, source quotes, validation and review history'),
@@ -869,10 +1505,31 @@ function review(root) {
     r.append(f);
     field(f, 'Reviewer name', 'reviewer', '', 'text', true);
     field(f, 'Reason', 'reason', '', 'textarea', true);
-    select(f, 'Decision', 'decision', [
-      ['approve', 'Approve'],
-      ['reject', 'Reject']
-    ]);
+    const approvalBlocked =
+      !d.validation.valid ||
+      d.issues.length > 0 ||
+      d.facts.some((fact) => !['observed', 'inferred'].includes(fact.status));
+    const decision = select(
+      f,
+      'Decision',
+      'decision',
+      [
+        ['approve', 'Approve'],
+        ['reject', 'Reject']
+      ],
+      approvalBlocked ? 'reject' : 'approve'
+    );
+    if (approvalBlocked) {
+      decision.querySelector('option[value="approve"]').disabled = true;
+      f.append(
+        el(
+          'p',
+          'Approval is blocked by unresolved fields or QA issues. Review the evidence, then rerun extraction with corrected sources or rules. You can still record a rejection.',
+          'catalog-notice'
+        )
+      );
+    }
+
     check(
       f,
       'I acknowledge and accept inferred values in this revision.',
@@ -892,7 +1549,11 @@ function review(root) {
       await refresh();
       notify('Review decision recorded.');
     });
-    if (record && detail.currentApprovedRevision === detail.hash)
+    if (
+      record &&
+      !detail.catalogPreview?.error &&
+      detail.currentApprovedRevision === detail.hash
+    )
       r.append(
         button('Apply approved fields to catalog', async () => {
           if (
@@ -905,8 +1566,10 @@ function review(root) {
             providerId,
             recordId: record.id,
             revisionId: detail.hash,
-            expectedVersion: record.version
+            expectedVersion:
+              detail.catalogPreview?.expectedVersion ?? record.version
           });
+          detail = await api('draft' + query() + '&id=' + detail.hash);
           await refresh();
           notify('Approved fields applied.');
         })
@@ -935,6 +1598,9 @@ function review(root) {
   );
 }
 function model(root) {
+  const defaults=panel('Built-in rules & skills',root);defaults.append(el('p','Your Gaggle rules are included by default. Crawling automatically runs supported catalog extraction; all new records stay on hold for review.'));
+  for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));defaults.append(row);}
+
   const p = panel('Current model & rules', root);
   p.append(
     el(
@@ -945,7 +1611,7 @@ function model(root) {
   p.append(
     el(
       'p',
-      'Catalog validation is provisional. AI extraction supports flat scalar fields only. Nested field mapping, full Gaggle conformance and Povio publishing are pending. The reference hierarchy contains illustrative data.'
+      'Catalog validation is provisional. Recipes support scalar fields, bounded lists, fees, discounts and structured schedules. Quality checks cover supplied domain rules and inherited values. Full taxonomy conformance and Povio publishing remain pending. The reference hierarchy contains illustrative data.'
     )
   );
   p.append(
@@ -971,3 +1637,23 @@ setInterval(() => {
   )
     run(refresh);
 }, 2500);
+
+function quality(root) {
+  if(needProvider(root))return;
+  const owner=providerId,section=panel('Catalog quality',root);
+  section.append(el('p','Quality runs automatically after catalog creation. It checks stored and inherited values, source gaps and supported domain rules. Drafts stay on hold for review.'));
+  let results;
+  const show=(report,automatic=false)=>{
+    if(providerId!==owner||route!=='quality'||!root.isConnected)return;
+    results?.remove();results=panel('Quality results',root);
+    if(automatic)results.append(el('p','Automatic check · '+new Date(report.checkedAt).toLocaleString()));
+    results.append(el('p',report.records+' records · '+report.errors+' errors · '+report.reviewItems+' items to investigate'));
+    if(report.stale)results.append(el('p','The catalog has changed since this check. Recheck to include your latest edits.','catalog-notice'));
+    for(const limit of report.limits)results.append(el('p',limit,'notice'));
+    table(['Record','Field','Status','Finding'],report.issues.map(i=>[state.records.find(r=>r.id===i.recordId)?.fields.name??i.recordId,i.field,i.severity,i.message]),results);
+    results.append(button('Download quality report',()=>download(report,'catalog-quality.json')));
+  };
+  section.append(button('Run quality checks',async()=>show(await api('catalog/quality?providerId='+encodeURIComponent(owner)))));
+  if(state.automaticCatalog?.quality?.state==='completed')run(async()=>show(await api('catalog/quality/latest?providerId='+encodeURIComponent(owner)),true));
+  else section.append(el('p','The next completed crawl will create and check its catalog automatically. You can also recheck existing records here.','muted'));
+}

@@ -1,6 +1,7 @@
+import { parseCatalogMapping, projectCatalogFields } from '../../contracts/src/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
-import { compileSchema } from '../../schema-engine/src/index.js';
+import { buildExtractionFields, compileSchema } from '../../schema-engine/src/index.js';
 import { parseExtractionSnapshot } from './extractions.js';
 
 export interface ReviewInput {
@@ -22,6 +23,10 @@ function requireApprovable(snapshot: { hash: string; json: string }, allowInferr
   const draft = parsed.document;
   if (draft.issues.length || !draft.validation.valid || !compileSchema(draft.schema)(draft.data).valid) {
     throw new Error('Draft has unresolved QA or schema errors');
+  }
+  if (draft.catalogMapping) {
+    const mapping = parseCatalogMapping(draft.catalogMapping, buildExtractionFields(draft.schema));
+    projectCatalogFields({}, draft.data, mapping, mapping.targetKind);
   }
   const fields = new Set<string>();
   for (const fact of draft.facts) {
@@ -115,11 +120,13 @@ export function reviewStorage(db: DatabaseSync) {
           if (parsed.providerId !== providerId) throw new Error('Export provider mismatch');
           const draft = parsed.document;
           return { entityId: parsed.entityId, recordKey: parsed.recordKey, revisionId: String(row.hash),
+            ...(draft.catalogMapping ? { catalogMapping: draft.catalogMapping, catalogPatch: projectCatalogFields({}, draft.data, draft.catalogMapping, draft.catalogMapping.targetKind).fields } : {}),
+            ...(draft.target ? { target: draft.target } : {}),
             schema: draft.schema, data: draft.data, facts: draft.facts, sources: parsed.sources,
             review: { id: String(row.id), reviewer: String(row.reviewer), reason: String(row.reason),
               createdAt: Number(row.created_at), allowInferred: row.allow_inferred === 1 } };
         });
-        const snapshot = createConfigurationSnapshot({ formatVersion: 1, providerId, records });
+        const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify({ formatVersion: 1, providerId, records })));
         db.exec('COMMIT');
         return snapshot;
       } catch (error) { db.exec('ROLLBACK'); throw error; }

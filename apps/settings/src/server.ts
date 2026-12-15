@@ -1,3 +1,4 @@
+import {discoverConnections,listAccountModels,type ConnectionDiscovery} from './connection-discovery.js';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { access } from 'node:fs/promises';
@@ -20,8 +21,12 @@ export function createSettingsServer(options: {
   storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
   snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
+  browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];
+  documentRuntime?:Parameters<typeof createWorkspaceService>[0]['documentRuntime'];
+  geocodingFetch?:Parameters<typeof createWorkspaceService>[0]['geocodingFetch'];
   domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
+  connectionDiscovery?:()=>Promise<ConnectionDiscovery[]>;
 }) {
   const environment = { ...(options.environment ?? process.env) };
   const workspace = createWorkspaceService({ ...options, environment, dependencies: options.verificationDependencies });
@@ -39,16 +44,9 @@ export function createSettingsServer(options: {
     if (hash && found.configurationHash !== hash) throw new Error('profile_changed');
     return found;
   };
-  async function discover() {
-    return Promise.all([['openai', 'codex'], ['anthropic', 'claude'], ['gemini', 'gemini']].map(async ([provider, command]) => {
-      for (const directory of (environment.PATH ?? '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean)) {
-        const path = join(directory, command!);
-        try { await access(path, constants.X_OK); return { provider, executable: path }; } catch { /* Try next PATH entry. */ }
-      }
-      return { provider, executable: null };
-    }));
-  }
-      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/catalog.js': ['catalog.js', 'text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
+  let discoveryCache:{at:number;value:ConnectionDiscovery[]}|undefined;
+  async function discover(force=false){if(!force&&discoveryCache&&Date.now()-discoveryCache.at<15000)return discoveryCache.value;const value=await (options.connectionDiscovery?.()??discoverConnections(environment));discoveryCache={at:Date.now(),value};return value;}
+      const assets: Record<string, [string, string]> = { '/': ['index.html', 'text/html'], '/settings': ['index.html', 'text/html'], '/discovery.js': ['discovery.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/catalog-pricing.js': ['catalog-pricing.js','text/javascript'], '/catalog-overview.js':['catalog-overview.js','text/javascript'], '/catalog-values.js':['catalog-values.js','text/javascript'], '/workspace.js': ['workspace.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/styles.css': ['styles.css', 'text/css'] };
   // Keep assets aligned with the server code even if a new build is written while this process runs.
   const assetBodies = new Map(Object.values(assets).map(([file]) => [file, readFileSync(join(options.staticDirectory, file))]));
   const server = createServer(async (req, res) => {
@@ -90,6 +88,13 @@ export function createSettingsServer(options: {
       }
       const result = await workspace.handle(url.pathname, req.method ?? 'GET', url.searchParams, body);
       if (result) { send(result.status, result.data); return; }
+      if(req.method==='GET'&&url.pathname==='/api/discovery'){send(200,await discover(true));return;}
+      if(req.method==='POST'&&url.pathname==='/api/models'){
+        const input=z.strictObject({provider:z.enum(['openai','anthropic','gemini']),credentialEnv:z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/),secret:z.string().max(16384).optional()}).parse(body);
+        const key=input.secret?.trim()||environment[input.credentialEnv];
+        if(!key){send(400,{error:'credential_missing'});return;}
+        try{send(200,await listAccountModels(input.provider,key,options.verificationDependencies?.fetch??fetch));}catch{send(400,{error:'model_list_unavailable'});}return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         const profiles = await Promise.all(options.storage.listProviderProfiles().map(async entry => {
           const verifications = options.storage.listProviderVerifications(entry.configurationHash);
@@ -161,7 +166,7 @@ export function createSettingsServer(options: {
       send(404, { error: 'not_found' });
     } catch (error) {
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      const workspaceCode = error instanceof Error && ['crawl_busy', 'provider_archived', 'website_url_invalid'].includes(error.message) ? error.message : 'invalid_request';
+      const workspaceCode = error instanceof Error && ['session_expired', 'draft_source_unavailable', 'draft_source_mismatch', 'draft_quote_missing', 'crawl_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed'].includes(error.message) ? error.message : 'invalid_request';
       send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode });
     }
   });

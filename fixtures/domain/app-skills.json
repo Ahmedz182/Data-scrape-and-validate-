@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "skills": [
+    {
+      "id": "provider-catalog",
+      "name": "Provider catalog",
+      "automatic": true,
+      "description": "Build held locations, offerings and sessions from supported layouts and explicitly linked structured records. Preserve source evidence and operator edits. Skip verified past sessions and past-only offerings; keep existing expired records available for history."
+    },
+    {
+      "id": "booking-portals",
+      "name": "Linked booking portals",
+      "automatic": true,
+      "description": "Follow discovered public tenant portals within the crawl budget. Respect robots rules, access controls and tenant boundaries."
+    },
+    {
+      "id": "schedule-pricing",
+      "name": "Schedules and prices",
+      "automatic": true,
+      "description": "Read explicit dates, prices and schedules; retain conflicts for review. Never invent availability or sessions."
+    },
+    {
+      "id": "document-evidence",
+      "name": "PDF and image evidence",
+      "automatic": true,
+      "requires": "protected-document-reader",
+      "description": "Retain originals and readable PDF/OCR transcripts. Arbitrary document-to-catalog mapping still needs a supported extraction recipe."
+    },
+    {
+      "id": "quality-audit",
+      "name": "Automatic catalog quality",
+      "automatic": true,
+      "description": "After draft creation and optional configured address geocoding, check relationships, structured fields, coordinate ranges, inherited values and source gaps. Save a versioned report; never approve or publish automatically."
+    }
+  ]
+}

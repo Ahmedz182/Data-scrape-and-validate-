@@ -13,8 +13,8 @@ async function setup() {
   const directory = await mkdtemp(join(tmpdir(), 'settings-browser-'));
   const db = openStorage(join(directory, 'settings.sqlite'));
   let calls = 0;
-  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, verificationDependencies: {
-    fetch: async (_url, init) => init?.method === 'GET' ? Response.json({ id: 'fixture-model' }) : (calls++, Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] })),
+  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, connectionDiscovery:async()=>[{provider:'openai',executable:process.execPath,models:[{id:'fixture-model',label:'Fixture CLI model'}],apiModels:[{id:'fixture-model',label:'Fixture API model'}],modelSource:'Fixture discovery'}], verificationDependencies: {
+    fetch: async (_url, init) => init?.method === 'GET' ? (String(_url).endsWith('/v1/models')?Response.json({data:[{id:'gpt-account-fixture'}]}):Response.json({ id: 'fixture-model' })) : (calls++, Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] })),
     runCli: async input => input.args[0] === 'login' ? '' : (calls++, JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(facts) } }) + '\n' + JSON.stringify({ type: 'turn.completed' }))
   } });
   const address = await app.listen();
@@ -34,8 +34,8 @@ it.skipIf(!enabled)('saves a CLI connection, verifies sign-in, requires live con
     const { page } = env;
     await page.locator('input[name="kind"][value="cli"] + span').click();
     await page.locator('#profile-id').fill('codex-fixture');
-    await page.locator('#model').fill('fixture-model');
-    await page.locator('#executable').fill(process.execPath);
+    await page.locator('#model').selectOption('fixture-model');
+    expect(await page.locator('#executable').inputValue()).toBe(process.execPath);
     await page.locator('input[name="enabled"]').check();
     await page.locator('#save-profile').click();
     await page.waitForFunction(() => document.querySelector('#save-status')?.textContent?.includes('Saved.'));
@@ -64,7 +64,7 @@ it.skipIf(!enabled)('stores a session-only API key without displaying it and cle
   const env = await setup();
   try {
     const { page } = env;
-    await page.locator('#profile-id').fill('api-fixture'); await page.locator('#model').fill('fixture-model');
+    await page.locator('#profile-id').fill('api-fixture'); await page.locator('#model').selectOption('fixture-model');
     await page.locator('#api-key').fill('browser-private-fixture-key');
     await page.locator('input[name="enabled"]').check();
     await page.locator('#save-profile').click();
@@ -80,3 +80,48 @@ it.skipIf(!enabled)('stores a session-only API key without displaying it and cle
     expect(env.errors).toEqual([]);
   } finally { await env.close(); }
 }, 30000);
+
+it.skipIf(!enabled)('runs local quality checks and downloads the report on desktop and mobile',async()=>{
+ const env=await setup();
+ try{
+  const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Quality Camp',website_url:'https://quality.example'},expectedVersion:null});
+  const l=env.db.saveCatalogRecord({kind:'location',providerId:p.id,fields:{name:'Quality venue'},expectedVersion:null});
+  env.db.saveCatalogRecord({kind:'offering',providerId:p.id,locationId:l.id,fields:{name:'Creative Camp',activity:'camps'},expectedVersion:null});
+  await env.page.goto(new URL('/#quality',env.page.url()).href);
+  await env.page.getByLabel('Business provider',{exact:true}).selectOption(p.id);
+  await env.page.getByRole('button',{name:'Run quality checks',exact:true}).click();
+  await env.page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();
+  expect(await env.page.locator('body').innerText()).toContain('Category needs investigation');
+  const downloaded=env.page.waitForEvent('download');
+  await env.page.getByRole('button',{name:'Download quality report'}).click();
+  expect((await downloaded).suggestedFilename()).toBe('catalog-quality.json');
+  await env.page.setViewportSize({width:390,height:844});
+  expect(await env.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(env.errors).toEqual([]);expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+},30000);
+
+it.skipIf(!enabled)('loads API models into the dropdown without generating a model response',async()=>{
+ const env=await setup();try{
+ await env.page.locator('#api-key').fill('private-model-list-fixture-key');await env.page.locator('#load-models').click();
+ await env.page.locator('#model option[value="gpt-account-fixture"]').waitFor({state:'attached'});await env.page.locator('#model').selectOption('gpt-account-fixture');
+ expect(env.calls()).toBe(0);expect(await env.page.locator('body').innerText()).not.toContain('private-model-list-fixture-key');
+ await env.page.locator('#save-profile').click();await env.page.waitForFunction(()=>document.querySelector('#save-status')?.textContent?.includes('Saved.'));
+ expect(env.db.listProviderProfiles()[0]?.profile.model).toBe('gpt-account-fixture');expect(env.errors).toEqual([]);
+ }finally{await env.close();}
+},30000);
+it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('configures optional geocoding, clears the key, updates saved locations and fits on mobile',async()=>{
+ const {workspaceFixture}=await import('./workspace-fixture.js');
+ const env=await workspaceFixture(undefined,undefined,undefined,async()=>Response.json({status:{code:200},total_results:1,results:[{geometry:{lat:39.1,lng:-77.2},confidence:10,formatted:'18 Garden Road, Bethesda MD 20814',components:{_type:'building',house_number:'18',road:'Garden Road',city:'Bethesda',state_code:'MD',postcode:'20814'}}]}));
+ const browser=await chromium.launch({headless:true,chromiumSandbox:true});
+ try{
+ const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Geocoding camp',website_url:'https://example.com'},expectedVersion:null});
+ env.db.saveCatalogRecord({kind:'location',providerId:p.id,fields:{name:'Garden venue',kind:{kind:'PHYSICAL',address:{line1:'18 Garden Road',city:'Bethesda',state:'MD',zip:'20814'}}},expectedVersion:null});
+ const context=await browser.newContext();await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(env.address.origin+'/#connections');await page.getByRole('heading',{name:'Geocoding API',exact:true}).waitFor();await page.getByText('Off. Enable and save to use automatic address lookups.',{exact:true}).waitFor();
+ await page.locator('#geocoding-key').fill('a'.repeat(32));await page.locator('#geocoding-enabled').check();await page.getByRole('button',{name:'Save geocoding connection',exact:true}).click();await page.getByText('Saved. Missing coordinates will be looked up before quality checks.',{exact:true}).waitFor();expect(await page.locator('#geocoding-key').inputValue()).toBe('');
+ await page.locator('#geocoding-catalog-provider').selectOption(p.id);await page.getByRole('button',{name:'Fill coordinates & check quality',exact:true}).click();await page.getByText('Coordinate lookup: completed · 1 updated · 0 preserved · 0 need review · 1 API requests. Quality: completed.',{exact:true}).waitFor();
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.getByRole('button',{name:'Forget session key',exact:true}).last().click();await page.getByText('Saved. Add an API key to start looking up coordinates.',{exact:true}).waitFor();expect(await page.getByRole('button',{name:'Fill coordinates & check quality',exact:true}).isDisabled()).toBe(true);expect(errors).toEqual([]);
+ }finally{await browser.close();await env.close();}
+},30000);

@@ -8,7 +8,7 @@ export interface HttpPolicy {
   maxRedirects: number;
 }
 export interface CacheValidators { etag?: string; lastModified?: string }
-export type GuardedTransport = (url: string, init: RequestInit) => Promise<Response>;
+export type GuardedTransport = (url: string, init: RequestInit & { renderResourceType?: string }) => Promise<Response>;
 
 export async function fetchPage(input: string, policy: HttpPolicy, transport: GuardedTransport, validators: CacheValidators = {}) {
   if (![policy.timeoutMs, policy.maxBytes, policy.maxRedirects].every(Number.isSafeInteger) || policy.timeoutMs <= 0 || policy.maxBytes <= 0 || policy.maxRedirects < 0) throw new Error('Invalid HTTP limits');
@@ -43,7 +43,7 @@ export async function fetchPage(input: string, policy: HttpPolicy, transport: Gu
     }
     if (!response.ok || Number(response.headers.get('content-length')) > policy.maxBytes) {
       await response.body?.cancel();
-      throw new Error('HTTP status or size rejected');
+      throw new Error(!response.ok?'http_status_'+response.status:'response_size_limit');
     }
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -55,7 +55,7 @@ export async function fetchPage(input: string, policy: HttpPolicy, transport: Gu
           const next = await reader.read();
           if (next.done) break;
           size += next.value.byteLength;
-          if (size > policy.maxBytes) throw new Error('Response size exceeded');
+          if (size > policy.maxBytes) throw new Error('response_size_limit');
           chunks.push(next.value);
         }
       } finally {

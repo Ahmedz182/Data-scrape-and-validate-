@@ -15,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 14) throw new Error('Unsupported database version');
+    if (version > 16) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -195,6 +195,11 @@ export function openStorage(path: string) {
       CREATE TABLE workspace_portals(run_id TEXT PRIMARY KEY REFERENCES crawl_runs(id),root_run_id TEXT NOT NULL REFERENCES workspace_collections(root_run_id),source_page_id TEXT NOT NULL REFERENCES page_observations(job_id),url TEXT NOT NULL,vendor TEXT NOT NULL,scope_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',UNIQUE(root_run_id,scope_json)) STRICT;
       PRAGMA user_version=14;`);
     }
+    if (version < 15) {
+      db.exec(`CREATE TABLE workspace_page_classifications(page_id TEXT PRIMARY KEY REFERENCES page_observations(job_id),kind TEXT NOT NULL CHECK(kind IN ('static','dynamic_candidate','blocked'))) STRICT;
+      PRAGMA user_version=15;`);
+    }
+    if(version < 16) db.exec('ALTER TABLE crawl_jobs ADD COLUMN failure_code TEXT; ALTER TABLE page_observations ADD COLUMN document_json TEXT; PRAGMA user_version=16;');
     db.exec('COMMIT');
   } catch (error) {
     db.close();
@@ -214,6 +219,14 @@ export function openStorage(path: string) {
       if (createHash('sha256').update(snapshot.json).digest('hex') !== snapshot.hash) throw new Error('Invalid snapshot hash');
       db.prepare('INSERT INTO configuration_versions (hash, json) VALUES (?, ?) ON CONFLICT(hash) DO NOTHING').run(snapshot.hash, snapshot.json);
       return snapshot.hash;
+    },
+    latestConfiguration(type: string) {
+      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')=? ORDER BY rowid DESC LIMIT 1").get(type);
+      return row ? {hash:String(row.hash),json:String(row.json)} : undefined;
+    },
+    latestCatalogExtraction(providerId: string) {
+      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')='automatic-catalog-report-v1' AND json_extract(json,'$.providerId')=? ORDER BY rowid DESC LIMIT 1").get(providerId);
+      return row ? { ...JSON.parse(String(row.json)), reportHash:String(row.hash) } : null;
     },
     getConfiguration(hash: string) {
       const row = db.prepare('SELECT hash, json FROM configuration_versions WHERE hash = ?').get(hash);
@@ -274,15 +287,15 @@ export function openStorage(path: string) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMs) || leaseMs<=0 || !Number.isSafeInteger(now+leaseMs)) throw new Error('Invalid lease');
       return db.prepare("UPDATE crawl_jobs SET lease_until=MAX(lease_until,?) WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?").run(now+leaseMs,id,token,now).changes===1;
     },
-    finishJob(id: string, token: string, now: number, success: boolean, retryDelayMs = 0) {
+    finishJob(id: string, token: string, now: number, success: boolean, retryDelayMs = 0, failureCode?: string) {
       if (!Number.isSafeInteger(now) || !Number.isSafeInteger(retryDelayMs) || retryDelayMs<0 || !Number.isSafeInteger(now+retryDelayMs)) throw new Error('Invalid retry delay');
       return db.prepare(`UPDATE crawl_jobs SET state=CASE WHEN ?=1 THEN 'done' WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,
-        available_at=?,lease_token=NULL,lease_until=NULL WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?`).run(success?1:0,now+retryDelayMs,id,token,now).changes===1;
+        available_at=?,failure_code=?,lease_token=NULL,lease_until=NULL WHERE id=? AND state='leased' AND lease_token=? AND lease_until>?`).run(success?1:0,now+retryDelayMs,success?null:(failureCode&&/^[a-z][a-z0-9_]{0,79}$/.test(failureCode)?failureCode:'collection_failed'),id,token,now).changes===1;
     },
     latestPage(providerId: string, url: string) {
       return db.prepare('SELECT * FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC, rowid DESC LIMIT 1').get(providerId,url);
     },
-    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null; rawHash?: string; renderedHash?: string }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }) {
+    publishPage(id: string, token: string, now: number, page: { finalUrl: string; hash: string; etag: string | null; lastModified: string | null; rawHash?: string; renderedHash?: string; document?: Record<string,unknown> }, discovery?: { links: readonly string[]; maxDepth: number; maxPages: number; maxAttempts: number }) {
       if (!Number.isSafeInteger(now) || !/^[a-f0-9]{64}$/.test(page.hash)) throw new Error('Invalid page metadata');
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -291,9 +304,10 @@ export function openStorage(path: string) {
         const previous = db.prepare('SELECT hash FROM page_observations WHERE provider_id=? AND url=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(job.provider_id!,job.url!);
         db.prepare('INSERT INTO page_observations (job_id,provider_id,url,final_url,hash,etag,last_modified,observed_at,changed) VALUES (?,?,?,?,?,?,?,?,?)').run(id,job.provider_id!,job.url!,page.finalUrl,page.hash,page.etag,page.lastModified,now,previous?.hash===page.hash?0:1);
         if (page.rawHash || page.renderedHash) {
-          if (!page.rawHash || !/^[a-f0-9]{64}$/.test(page.rawHash) || (page.renderedHash && (!/^[a-f0-9]{64}$/.test(page.renderedHash) || page.renderedHash!==page.hash)) || (!page.renderedHash && page.rawHash!==page.hash)) throw new Error('Invalid snapshot provenance');
+          if (!page.rawHash || !/^[a-f0-9]{64}$/.test(page.rawHash) || (page.renderedHash && (!/^[a-f0-9]{64}$/.test(page.renderedHash) || page.renderedHash!==page.hash)) || (!page.renderedHash && !page.document && page.rawHash!==page.hash)) throw new Error('Invalid snapshot provenance');
           db.prepare('UPDATE page_observations SET raw_hash=?,rendered_hash=? WHERE job_id=?').run(page.rawHash,page.renderedHash??null,id);
         }
+        if(page.document){const json=JSON.stringify(page.document);if(json.length>30000||!['pdf','image'].includes(String(page.document.kind)))throw Error('Invalid document metadata');db.prepare('UPDATE page_observations SET document_json=? WHERE job_id=?').run(json,id);}
         if (discovery) {
           if (![discovery.maxDepth,discovery.maxPages,discovery.maxAttempts].every(Number.isSafeInteger) || discovery.maxDepth<0 || discovery.maxPages<1 || discovery.maxAttempts<1) throw new Error('Invalid crawl budget');
           const depth = Number(job.depth)+1;
@@ -308,7 +322,7 @@ export function openStorage(path: string) {
             }
           }
         }
-        db.prepare("UPDATE crawl_jobs SET state='done',lease_token=NULL,lease_until=NULL WHERE id=?").run(id);
+        db.prepare("UPDATE crawl_jobs SET state='done',failure_code=NULL,lease_token=NULL,lease_until=NULL WHERE id=?").run(id);
         db.exec('COMMIT');
         return true;
       } catch (error) { db.exec('ROLLBACK'); throw error; }

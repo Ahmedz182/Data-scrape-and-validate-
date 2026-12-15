@@ -7,6 +7,17 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
 
+## Download for Mac
+
+| Mac processor | Installer |
+|---|---|
+| **Intel** | [Download for Intel Mac](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.2/Scraper-x64.dmg) |
+| **Apple Silicon (M1 or newer)** | [Download for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.2/Scraper-arm64.dmg) |
+
+[Release notes and checksums](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.2)
+
+Requires macOS 15 or newer. This preview is ad-hoc signed and is not Apple-notarized. Open the DMG and drag Scraper into Applications; Node 24 and the default rules are included.
+
 ## What are we building?
 
 A reusable platform that turns unstructured website content into structured, validated and traceable data. Instead of building a separate scraper for every website, users define their desired output schema, extraction rules and context, and the planned engine discovers relevant pages, collects evidence and maps information into that schema.
@@ -25,11 +36,12 @@ The project is not limited to one industry. A provider with multiple branches, o
 | Context engine | Select contextual instructions within a budget and preserve provenance | Initial implementation |
 | Local storage | SQLite WAL, transactional migrations, immutable snapshots and leased crawl jobs | Initial implementation |
 | Provider hierarchy | Store providers, locations, offerings and their associations | Initial implementation |
-| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and optional worker fallback implemented | In progress |
-| AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and flat draft mapping; live account verification pending | Initial foundation |
+| Web crawler | URL normalization, origin filtering and bounded HTTP fetch logic; HTTPS/IPv4 guarded transport, raw snapshots and Cheerio parsing; single-job worker, page history and bounded link scheduling; dynamic-page classification and browser escalation contract; experimental Playwright adapter and networkless container renderer implemented; local Docker rendering/isolation acceptance passed; live-provider coverage pending | In progress |
+| AI extraction | API/CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini; source checks, context budgets and reviewed scalar and structured catalog mappings and captured-source evidence review; live account verification pending | Initial foundation |
 | Entity resolution | Provider-scoped external ID/canonical URL matching with conflict detection; fuzzy matching pending | Initial foundation |
 | Extraction jobs | Persistent plans, bounded retries, verified snapshot loading and lease-fenced draft publication | Initial foundation |
 | QA and versioning | Authenticated draft review, immutable history, reviewer decisions and approved JSON export | Initial foundation |
+| Address geocoding | Optional OpenCage key in AI Connections; bounded lookup before automatic quality; existing coordinates preserved; live account verification pending | Initial implementation |
 | Local workspace application | Catalog, sources/static crawls, recipes, extraction controls, review/exports and AI connections on loopback | Initial implementation |
 
 ## How the platform will work
@@ -62,7 +74,21 @@ erDiagram
     LOCATION }o--o{ SESSION : satellite_venues
 ```
 
-This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The existing sparse provider/location/offering tables and generic associations do not yet implement the complete nested model, Session storage or the Povio mapping. Database constraints prevent cross-provider associations.
+This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes map evidence-checked scalar fields, bounded lists, fees, discounts and weekly/continuous schedules into supported fields of an existing record. A read-only Effective values tab shows supported inherited values and their supplying records without modifying stored fields or exports. The batch planner previews and atomically queues up to 25 existing records, with separate source selections and explicit per-job AI starts. Discover records inspects saved JSON-LD or operator-selected HTML listings and supports explicit on-hold creation of candidate locations, offerings and sessions. Quality checks report supplied domain constraints, inherited values and missing information for investigation without changing records. Full taxonomy conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
+
+Provider, offering and session screens open on a business overview with visible dates, eligibility, readable schedules, booking links, review items and source links. Detail search and section shortcuts keep long records navigable; the complete Details view includes missing fields and expanded evidence. Inherited prices and requirements are labeled with their program source. Mobile navigation uses a screen chooser. Details, Effective values and History share readable schedule, price, age and evidence displays. Field search, source filters and version comparisons remain available on phone layouts.
+
+Offering screens and lists show the lowest current session amount as a **From** price. Archived and expired sessions are excluded; currencies and billing units are compared separately. Session prices inherit offering pricing only when the whole session pricing object is absent. This display does not change stored amounts.
+
+## Automatic draft catalog
+
+In **Sources & crawls**, enter a provider URL. Collection automatically builds draft records. After collection, supported saved pages populate locations, offerings and sessions on hold for review. **Extract saved sources** also works with earlier captures without another network crawl. The extraction stage shows created/existing counts, warnings and an immutable report independently of crawl success.
+
+Current automatic layouts cover Summer at Sandy Spring, TIC Camp and Abracadabra Alex; other sites require explicitly linked JSON-LD records or a configured discovery/extraction recipe. Missing parents are never invented. Existing records and operator edits are preserved on retry. Conflicting prices remain unresolved. PDF/image transcripts remain saved evidence; these layout adapters do not automatically turn arbitrary document contents into catalog records. No model request or publishing occurs in this local automatic step.
+
+Optional [address geocoding](docs/GEOCODING.md) is configured under **AI Connections → Geocoding API**. When enabled with an OpenCage key, it fills missing location coordinates before automatic quality checks. Existing values are preserved and uncertain matches require review.
+
+Past sessions are excluded from new automatic drafts. Existing sessions with a verified end date before today are marked **Expired** and omitted from default views, current price minima and catalog exports; history remains available through **Expired** or **All records**. Sessions ending today, ongoing sessions and unknown end dates are preserved. See [the current-session rule](docs/CURRENT_DOMAIN_MODEL.md#current-and-upcoming-sessions).
 
 ## Technology stack
 
@@ -160,6 +186,7 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 - [API and CLI provider configuration](docs/PROVIDERS.md)
 - [Entity resolution](docs/ENTITY_RESOLUTION.md)
 - [Local Settings UI and provider checks](docs/SETTINGS_APP.md)
+- [Isolated JavaScript renderer setup and local acceptance](docs/ISOLATED_RENDERER.md)
 - [Current Gaggle/Povio rules and data model](docs/CURRENT_DOMAIN_MODEL.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
@@ -176,3 +203,7 @@ Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retriev
 ## Acceptance follow-up
 
 CI #139 passed typecheck and unit tests; browser installation failed on Ubuntu 26.04. Browser CI now targets Ubuntu 24.04. Managed workers reject missing or mismatched immutable HTTP, discovery and browser-limit policies before fetching. Trusted platform digests, complete policy binding (including browser digest and pacing), OS-level egress isolation and successful real Chromium CI remain acceptance blockers. Browser rendering remains experimental.
+
+## Installable macOS app
+
+`npm run desktop:build` creates a native Mac app and drag-to-install disk image with Node 24, the Gaggle rules and extraction playbooks included. Installed users open the app without npm or a terminal. URL crawling automatically builds held catalog records and runs quality checks; older-source retries are secondary recovery actions. See [Desktop app](docs/DESKTOP_APP.md) for workspace storage, protected-tool setup and signing limits.

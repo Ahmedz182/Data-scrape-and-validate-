@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "status": "current-provisional-baseline",
   "sources": [
     {
@@ -79,6 +79,10 @@
     {
       "id": "domain.missing-spec",
       "rule": "Exact per-field crawl validation and current Povio conformance remain provisional until crawl_database_json_schema.md and the actual live OpenAPI specification are available."
+    },
+    {
+      "id": "domain.current-sessions",
+      "rule": "Show only current and upcoming sessions in default catalog views and exports. A fixed session expires when its verified published end_date is before today in the app local calendar; include sessions ending today. Automatic extraction must not create past sessions or offerings whose verified sessions have all ended. Existing expired records remain available with history through the Expired filter. Exclude expired sessions from offering price minima. Never infer an end date from a past start date, missing dates, or an ongoing schedule."
     }
   ]
 }

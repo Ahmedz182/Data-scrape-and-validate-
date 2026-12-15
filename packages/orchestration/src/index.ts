@@ -1,3 +1,4 @@
+import { parseExtractionTarget, type ExtractionTarget, type CatalogMapping } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import { parseHtml } from '../../crawler/src/html.js';
@@ -13,12 +14,10 @@ import { createProviderAdapter, providerReadiness } from '../../providers/src/in
 type Storage = ReturnType<typeof openStorage>;
 type Queue = Pick<Storage, 'getPageObservation' | 'saveConfiguration' | 'getConfiguration' | 'enqueueExtractionJob' | 'claimExtractionJob' | 'failExtractionJob' | 'publishExtractionJob' | 'resolveEntity'>;
 
-export function scheduleExtraction(queue: Queue, input: {
-  id: string; providerId: string; recordKey?: string; adapterId: string;
-  schema: unknown; rules: readonly ExtractionRule[]; pageVersionIds: readonly string[];
-  timeoutMs?: number; maxHtmlBytes?: number; maxAttempts?: number; generation?: number; now?: number;
-  context?: ContextPolicy;
-  identity?: EntityIdentity;
+/** Prepare an immutable plan without queueing work or calling a model. */
+export function prepareExtractionPlan(queue: Pick<Queue, 'getPageObservation'>, input: {
+ providerId: string; pageVersionIds: readonly string[]; schema: unknown; rules: readonly ExtractionRule[];
+ timeoutMs?: number; maxHtmlBytes?: number; generation?: number; target?: ExtractionTarget; catalogMapping?: CatalogMapping; context?: ContextPolicy;
 }) {
   if (input.pageVersionIds.length < 1 || input.pageVersionIds.length > 20 ||
       new Set(input.pageVersionIds).size !== input.pageVersionIds.length) throw new Error('Invalid extraction page versions');
@@ -27,11 +26,25 @@ export function scheduleExtraction(queue: Queue, input: {
     if (!page) throw new Error('Missing or cross-provider source page');
     return page;
   }).sort((a, b) => a.pageVersionId.localeCompare(b.pageVersionId));
-  const plan = parseExtractionPlan(JSON.stringify({
+  return parseExtractionPlan(JSON.stringify({
     formatVersion: 1, generation: input.generation ?? 1, schema: input.schema, rules: input.rules, sources,
     timeoutMs: input.timeoutMs ?? 30_000, maxHtmlBytes: input.maxHtmlBytes ?? 1_000_000,
+    ...(input.target ? { target: parseExtractionTarget(input.target, input.providerId) } : {}),
+    ...(input.catalogMapping ? { catalogMapping: input.catalogMapping } : {}),
     ...(input.context ? { context: input.context } : {})
   }));
+}
+
+export function scheduleExtraction(queue: Queue, input: {
+  id: string; providerId: string; recordKey?: string; adapterId: string;
+  schema: unknown; rules: readonly ExtractionRule[]; pageVersionIds: readonly string[];
+  timeoutMs?: number; maxHtmlBytes?: number; maxAttempts?: number; generation?: number; now?: number;
+  target?: ExtractionTarget;
+  catalogMapping?: CatalogMapping;
+  context?: ContextPolicy;
+  identity?: EntityIdentity;
+}) {
+  const plan = prepareExtractionPlan(queue, input);
   const snapshot = createConfigurationSnapshot(JSON.parse(JSON.stringify(plan)));
   let recordKey = input.recordKey;
   if (input.identity) {
@@ -40,6 +53,7 @@ export function scheduleExtraction(queue: Queue, input: {
     recordKey = identity.recordKey;
   }
   if (!recordKey) throw new Error('Record key or strong entity identity required');
+  if (plan.target) parseExtractionTarget(plan.target, input.providerId, recordKey);
   queue.saveConfiguration(snapshot);
   const inserted = queue.enqueueExtractionJob({ id: input.id, providerId: input.providerId, recordKey,
     adapterId: input.adapterId, configurationHash: snapshot.hash, maxAttempts: input.maxAttempts ?? 3, now: input.now ?? Date.now() });
@@ -79,6 +93,8 @@ export async function processNextExtraction(queue: Queue, snapshots: { read(hash
     const signal = AbortSignal.any([AbortSignal.timeout(Math.min(remainingLeaseMs, plan.timeoutMs)), ...(options.signal ? [options.signal] : [])]);
     code = 'extraction_failed';
     const result = await extractRecord({ providerId: job.providerId, recordKey: job.recordKey, schema: plan.schema,
+      ...(plan.target ? { target: plan.target } : {}),
+      ...(plan.catalogMapping ? { catalogMapping: plan.catalogMapping } : {}),
       rules: plan.rules, sources, timeoutMs: plan.timeoutMs, signal, ...(plan.context ? { context: plan.context } : {}) }, adapter);
     code = 'publication_failed';
     const published = queue.publishExtractionJob(job.id, token, now(), result.snapshot);
