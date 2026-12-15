@@ -184,7 +184,7 @@ function crawlStarted(run){const n=el('div',undefined,'crawl-timestamp');n.appen
 function crawlState(run){
  if(run.operationStatus==='extracting')return 'Building catalog drafts';
  if(run.state==='failed'&&run.recovered===run.failed&&run.failed>0)return 'Earlier gaps recovered';
- if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return 'Stopped by robots check';
+ if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return run.done>0?'Saved with gaps · robots restricted':'Stopped by robots check';
  if(run.needsBrowser)return run.state==='completed'?'HTML saved · JavaScript rendering needed':run.state+' · JavaScript rendering needed';
  return run.state==='failed'&&run.done>0?'Saved with gaps':run.state;
 }
@@ -363,7 +363,7 @@ function overview(root) {
   note.append(
     el(
       'p',
-      'All catalog records start on hold. No jobs start automatically. Exports are local files; there is no Povio publishing connection. Extraction supports bounded lists and closed structured fields, including session schedules. Quality checks cover the supplied rules; complete taxonomy validation remains pending.'
+      'All catalog records start on hold. URL crawls automatically run saved-page extraction and quality checks for supported layouts. AI extraction jobs require a configured connection and explicit start. Exports are local files; there is no Povio publishing connection. Extraction supports bounded lists and closed structured fields, including session schedules. Quality checks cover the supplied rules; complete taxonomy validation remains pending.'
     )
   );
 }
@@ -411,6 +411,7 @@ function sources(root) {
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
+  limits.append(el('p','The default budget is 500 pages. You can choose up to 1,000 across the website and linked portals.','field-note'));
   const imageDocuments=check(c,'Read linked and embedded images with OCR','includeImageDocuments',sourceDraft.includeImageDocuments??false);
   imageDocuments.disabled=!state.documents?.configured;
   imageDocuments.addEventListener('change',()=>{sourceDraft.includeImageDocuments=imageDocuments.checked;});
@@ -419,12 +420,12 @@ function sources(root) {
     limits,
     'Maximum pages (website + booking portals)',
     'pages',
-    sourceDraft.pages ?? 20,
+    sourceDraft.pages ?? state.collectionLimits?.defaultPages ?? 500,
     'number',
     true
   );
   max.min = 1;
-  max.max = 100;
+  max.max = state.collectionLimits?.maxPages ?? 1000;
   const depth = field(
     limits,
     'Link depth',
@@ -485,8 +486,9 @@ function sources(root) {
   }
   const draftCatalog = panel('Catalog extraction',root);
   const report=state.automaticCatalog;
-  const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction needs configuration',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction ran · mapping required',failed:'Extraction failed',cancelled:'Extraction cancelled'};
   draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?({extracting:'Extracting saved pages…',building_catalog:'Creating catalog drafts…',geocoding:'Looking up missing coordinates…',checking_quality:'Checking catalog quality…'}[report.stage]??'Building held drafts…'):'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  if(report){draftCatalog.append(el('p','Started '+new Date(report.startedAt).toLocaleString()+(report.finishedAt?' · Finished '+new Date(report.finishedAt).toLocaleString():report.quality?.checkedAt?' · Quality checked '+new Date(report.quality.checkedAt).toLocaleString():''),'field-note'));if(typeof report.sourcesRead==='number')draftCatalog.append(el('p',report.sourcesRead+' saved pages read for extraction.','field-note'));if(report.state==='needs_configuration')draftCatalog.append(el('p',report.reasonCode==='no_readable_sources'?'Automatic extraction ran but had no readable pages. Check the failed crawl requests.':'Automatic extraction ran, but these saved pages need a supported layout or extraction recipe before catalog records can be created.','catalog-notice'));}
   if(report?.expiredSessionsSkipped)draftCatalog.append(el('p',report.expiredSessionsSkipped+' past sessions and '+report.expiredOfferingsSkipped+' past-only offerings excluded from new drafts. Current date: '+report.asOfDate+'.','catalog-notice'));
   if(report?.geocoding){const g=report.geocoding;draftCatalog.append(el('p','Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.review+' need review · '+g.calls+' API requests','catalog-notice'));}
   if(report?.quality){const q=report.quality;draftCatalog.append(el('p',q.state==='completed'?'Quality checked automatically · '+q.records+' records · '+q.errors+' errors · '+q.reviewItems+' items to review':'Quality check: '+q.state,'catalog-notice'));if(q.state==='completed')draftCatalog.append(button('View quality results',()=>{location.hash='#quality';}));}
@@ -631,6 +633,7 @@ function sources(root) {
     );
   }
   const pages = panel('Saved pages', root);
+  pages.append(el('p','Showing '+state.sources.length+' recent saved sources (up to '+(state.collectionLimits?.savedSources??1000)+').','field-note'));
   table(
     ['URL', 'Source', 'Content', 'Observed', 'Actions'],
     state.sources.map((s) => [

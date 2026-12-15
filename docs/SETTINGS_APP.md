@@ -215,3 +215,7 @@ Crawl history retains its original outcome. The progress screen reports aggregat
 Sources & crawls shows each run's start and end date/time in the browser's local timezone, plus active crawling duration. The clock updates while collection runs. Pauses and automatic catalog/quality work are excluded. Details shows the created/start/end times and run ID. Interrupted app sessions display only known duration as a lower bound. Database schema 18 adds these nullable timing fields; older runs keep their original results and show Not recorded rather than invented timestamps.
 
 A robots check is displayed explicitly in the progress table and per-page details. A website can disallow the requested path even when its homepage is public. The crawler and optional fallback retain these restrictions. Repeated attempts preserve separate run history.
+
+## Crawl capacity
+
+New URL collections default to 500 pages, configurable up to 1,000 across the website and linked booking portals. Smaller explicit budgets remain available. Saved-source and job views expose up to 1,000 recent entries. Automatic extraction can examine 1,000 saved sources within a 60 MB total read budget and create up to 1,000 held records. Read/record limits produce explicit review warnings; saved captures are retained. A page budget does not guarantee complete website coverage: robots restrictions, unreadable pages, link depth and published data still affect collection.

@@ -1,4 +1,4 @@
-import { catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
+import { collectionLimits,catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import {
@@ -184,7 +184,7 @@ export function workspaceStorage(db: DatabaseSync) {
         .prepare(
           `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,p.raw_hash AS rawHash,p.document_json AS documentJson,c.kind AS classification,
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
-      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT 500`
+      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ${collectionLimits.savedSources}`
         )
         .all(providerId);
     },
@@ -268,9 +268,9 @@ export function workspaceStorage(db: DatabaseSync) {
     listCrawlJobs(runId: string) {
       return db
         .prepare(
-          'SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth,failure_code AS failureCode FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT 500'
+          'SELECT id,url,state,attempts,max_attempts AS maxAttempts,depth,failure_code AS failureCode FROM crawl_jobs WHERE run_id=? ORDER BY rowid LIMIT ?'
         )
-        .all(runId);
+        .all(runId,collectionLimits.maxPages);
     },
     listExtractionJobs(providerId: string) {
       return db

@@ -1,3 +1,4 @@
+import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
 import {createFirecrawlService,type FirecrawlFetch} from './firecrawl.js';
@@ -321,6 +322,7 @@ export function createWorkspaceService(options: {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          collectionLimits,
           asOfDate:localCalendarDate(),
           defaults:{hash:appDefaults.hash,rulesVersion:defaultDomainRules.version,skills:builtInSkills,automaticCatalog:true,automaticQuality:true},
           documents:{configured:!!options.documentRuntime},
@@ -522,7 +524,7 @@ export function createWorkspaceService(options: {
         const input = z
           .strictObject({
             url: z.string().trim().min(1).max(2048),
-            maxPages: z.number().int().min(1).max(100).default(20),
+            maxPages: z.number().int().min(1).max(collectionLimits.maxPages).default(collectionLimits.defaultPages),
             maxDepth: z.number().int().min(0).max(5).default(2),
             renderJavascript: z.boolean().default(false),
             includeImageDocuments:z.boolean().default(false),
@@ -617,7 +619,7 @@ export function createWorkspaceService(options: {
           .strictObject({
             providerId: id,
             seedUrl: z.url(),
-            maxPages: z.number().int().min(1).max(100),
+            maxPages: z.number().int().min(1).max(collectionLimits.maxPages),
             maxDepth: z.number().int().min(0).max(5),
             consent: z.literal(true)
           })
@@ -771,7 +773,7 @@ export function createWorkspaceService(options: {
               claimJob: (now: number, leaseMs: number) =>
                 db.claimJob(now, leaseMs, input.id)
             };
-            for (let n = 0; n < 200; n++) {
+            for (let n = 0; n < Math.min(collectionLimits.maxPages*2,(policy.discovery?.maxPages??collectionLimits.defaultPages)*2); n++) {
               if (
                 controller.signal.aborted ||
                 db

@@ -34,3 +34,5 @@ export * from './extraction-target.js';
 export * from './structured-values.js';
 
 export * from './catalog-lifecycle.js';
+
+export * from './collection-limits.js';

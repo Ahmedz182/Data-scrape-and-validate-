@@ -1,3 +1,4 @@
+import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {GeocodingReport} from './geocoding.js';
 import {auditCatalog} from './catalog-quality.js';
@@ -14,7 +15,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,startedAt:Date.now(),stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -23,19 +24,21 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    signal?.throwIfAborted();
    const u=new URL(String(page.finalUrl));u.hash='';u.pathname=u.pathname.replace(/\/$/,'')||'/';const key=u.href;
    if(seen.has(key))continue;seen.add(key);
-   if(captures.length>=100){report.warnings.push('Source limit reached (100 pages).');break;}
+   if(captures.length>=collectionLimits.savedSources){report.warnings.push('Source limit reached ('+collectionLimits.savedSources+' pages). Remaining sources are retained for review.');break;}
+   if(total>=collectionLimits.sourceBytes){report.warnings.push('Source byte limit reached (60 MB). Remaining sources are retained for review.');break;}
    let bytes:Buffer;
-   try{bytes=await snapshots.read(String(page.hash),Math.min(5_000_000,30_000_000-total));}catch{report.skipped++;report.warnings.push('A saved source exceeded the read budget or failed integrity validation.');continue;}
-   total+=bytes.length;if(total>=30_000_000){report.warnings.push('Source byte limit reached.');break;}
+   try{bytes=await snapshots.read(String(page.hash),Math.min(5_000_000,collectionLimits.sourceBytes-total));}catch{report.skipped++;report.warnings.push('A saved source exceeded the read budget or failed integrity validation.');continue;}
+   total+=bytes.length;
    const html=bytes.toString('utf8');if(!/^\s*(?:<!doctype|<html|<head|<body|<main|<div|<h[1-6]|<script|<article|<section)/i.test(html)||bytes.includes(0)){report.skipped++;continue;}
    captures.push({pageVersionId:String(page.id),sourceUrl:String(page.finalUrl),snapshotHash:String(page.hash),observedAt:Number(page.observedAt),html,document:JSON.parse(String(page.documentJson??'null'))});
   }
+  report.sourcesRead=captures.length;
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
   const plan=buildAutomaticCatalog(captures,report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
-  if(plan.proposals.length>250)throw Error('Automatic catalog record limit exceeded');
+  if(plan.proposals.length>collectionLimits.automaticRecords)throw Error('Automatic catalog record limit exceeded ('+collectionLimits.automaticRecords+'); review the saved sources in batches');
   const keys=new Set<string>(),evidenceBodies=new Map<string,string>();
   for(const p of plan.proposals){
    if(keys.has(p.key)||!p.sources.length||typeof p.fields.name!=='string'||!p.fields.name.trim())throw Error('Invalid automatic proposal');
@@ -48,7 +51,9 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   }
   report.stage='building_catalog';onStage?.(report.stage);save();
   const parents=new Map<string,string>();
+  let written=0;
   for(const p of plan.proposals){
+   if(written++%25===0)await new Promise<void>(resolve=>setImmediate(resolve));
    signal?.throwIfAborted();
    const locationId=p.parentLocation?parents.get(p.parentLocation)??null:null,offeringId=p.parentOffering?parents.get(p.parentOffering)??null:null;
    const fields=proposalFields(p,plan.method),candidateKey=createHash('sha256').update(JSON.stringify(['auto-catalog-v1',providerId,p.kind,p.key])).digest('hex');
@@ -61,6 +66,8 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    if(!result.created&&Object.entries(p.fields).some(([key,value])=>JSON.stringify(result.record.fields[key])!==JSON.stringify(value)))report.warnings.push('Existing '+p.kind+' “'+String(p.fields.name)+'” was preserved; compare the current source before editing.');
   }
   report.warnings=[...new Set(report.warnings)].slice(0,100);
+  report.reasonCode=plan.proposals.length?null:captures.length?'mapping_required':'no_readable_sources';
+  if(!captures.length)report.warnings.push('Automatic extraction ran, but there were no readable saved pages to map. Check crawl failures or import an authorized saved source.');
   report.state=plan.proposals.length?'review_needed':'needs_configuration';
  }catch(error){report.state=signal?.aborted?'cancelled':'failed';report.warnings.push(error instanceof Error?error.message:'Automatic extraction failed');}
  const extractionOutcome=report.state;
@@ -78,5 +85,6 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   }catch(error){report.quality.state=signal?.aborted?'cancelled':'failed';report.state=signal?.aborted?'cancelled':'failed';report.warnings.push('Automatic quality check did not finish: '+(error instanceof Error?error.message:'Unknown error'));}
  }else report.quality.state='cancelled';
  report.stage=signal?.aborted?'cancelled':report.state==='failed'?'failed':'complete';onStage?.(report.stage);
+ report.finishedAt=Date.now();
  const reportHash=save();return {...report,reportHash};
 }

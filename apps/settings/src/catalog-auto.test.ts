@@ -34,7 +34,7 @@ it('automatically extracts after a URL-only crawl and reports unsupported source
  let state:any;for(let n=0;n<150;n++){state=(await env.call('state?providerId='+c.data.providerId)).data;if(state.automaticCatalog&&state.runs.every((r:any)=>!r.active))break;await new Promise(r=>setTimeout(r,20));}
  expect(state.automaticCatalog.state).toBe('review_needed');expect(state.automaticCatalog.created).toBe(3);expect(state.automaticCatalog.quality).toMatchObject({state:'completed',records:4,errors:0});expect(state.automaticCatalog.quality.reviewItems).toBeGreaterThan(0);const quality=(await env.call('catalog/quality/latest?providerId='+c.data.providerId)).data;expect(quality.stale).toBe(false);expect(quality.extractionId).toBe(state.automaticCatalog.id);expect(quality.recordVersions).toHaveLength(4);expect(env.calls()).toBe(0);
  const other=(await env.call('catalog','POST',{kind:'provider',fields:{name:'Other',website_url:'https://other.example'},expectedVersion:null})).data;
- const result=await env.call('catalog/extract','POST',{providerId:other.id,consent:true});expect(result.data.state).toBe('needs_configuration');expect(result.data.created).toBe(0);
+ const result=await env.call('catalog/extract','POST',{providerId:other.id,consent:true});expect(result.data.state).toBe('needs_configuration');expect(result.data.created).toBe(0);expect(result.data.reasonCode).toBe('no_readable_sources');expect(result.data.finishedAt).toBeGreaterThanOrEqual(result.data.startedAt);
  }finally{await env.close();}
 });
 it('does not let repeated navigation consume the remaining crawl budget',async()=>{
