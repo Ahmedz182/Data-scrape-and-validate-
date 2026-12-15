@@ -44,10 +44,9 @@ it.skipIf(!enabled)(
         .getByRole('heading', { name: 'Overview', exact: true })
         .waitFor();
       const nav = async (name: string) => {
-        await page
-          .locator('#workspace-nav')
-          .getByRole('link', { name, exact: true })
-          .click();
+        const chooser=page.getByRole('combobox',{name:'Workspace screen',exact:true});
+        if(await chooser.isVisible())await chooser.selectOption({label:name});
+        else await page.locator('#workspace-nav').getByRole('link',{name,exact:true}).click();
         await page
           .getByRole('heading', {
             name:

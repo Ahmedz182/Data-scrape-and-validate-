@@ -1,3 +1,5 @@
+import {readableCatalogValue} from './catalog-values.js';
+import {renderRecordOverview} from './catalog-overview.js';
 import {lowestSessionPrices} from './catalog-pricing.js';
 // Catalog routes are independent screens. Browsing never modifies a record.
 export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
@@ -150,6 +152,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       return el('span', 'Not provided (null)', 'catalog-missing');
     if (value === '') return el('span', 'Empty text', 'catalog-missing');
     if (typeof value === 'boolean') return el('span', value ? 'Yes' : 'No');
+    const readable=readableCatalogValue(value,key,{el,valueNode,formatLabel});if(readable)return readable;
     if (Array.isArray(value)) {
       if (!value.length) return el('span', 'Empty list', 'catalog-missing');
       const list = el('ul', undefined, 'catalog-value-list');
@@ -231,6 +234,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       }
       return wrapper;
     };
+    const readerTools=el('div',undefined,'details-reader-tools'),readerSearchLabel=el('label','Find a field'),readerSearch=el('input'),jumpLabel=el('label','Jump to section'),jump=el('select');jump.setAttribute('aria-label','Jump to section');readerSearch.type='search';readerSearch.placeholder='Search field names and captured values';readerSearchLabel.append(readerSearch);jumpLabel.append(jump);readerTools.append(readerSearchLabel,jumpLabel);root.append(readerTools);
     const essentials = panel('At a glance', root);
     essentials.classList.add('catalog-priority');
     const priceEntry = resolved.get('pricing');
@@ -300,13 +304,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       const selected = keys.filter(key => expected.has(key) || Object.hasOwn(record.fields,key));
       if (!selected.length) continue;
       let section;
-      if (title === 'Sources & evidence') {
-        section = el('details', undefined, 'catalog-advanced catalog-source-details');
-        section.append(el('summary',title));root.append(section);
-      } else section = panel(title,root);
+      section = panel(title,root);
+      if(title==='Sources & evidence')section.classList.add('catalog-source-details');
       facts(section, selected.map(key => {
         displayed.add(key);
-        return [formatLabel(key), valueNode(record.fields[key],key)];
+        return [formatLabel(key), effectiveNode(key==='contact_override'?'contact':key)];
       }));
     }
     const remaining = Object.keys(record.fields).filter(key => !displayed.has(key));
@@ -319,6 +321,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       ['Own hold setting', record.onHold], ['Archived directly', record.discarded]
     ]);
     meta.append(pre(record));root.append(meta);
+    const detailSections=[...root.children].filter(node=>node.classList.contains('work-panel')||node===meta);
+    const placeholder=el('option','Choose a section');placeholder.value='';jump.append(placeholder);
+    detailSections.forEach((node,i)=>{const title=node.querySelector('h2,summary')?.textContent??'Record fields';const option=el('option',title);option.value=String(i);jump.append(option);});
+    const noResults=el('p','No matching field or value. Clear the search to see every field.','record-no-results');noResults.hidden=true;root.append(noResults);
+    const filterDetails=()=>{const term=readerSearch.value.trim().toLowerCase();let count=0;for(const node of detailSections){const fields=[...(node.querySelector(':scope > .catalog-facts')?.children??[])];if(fields.length){for(const field of fields)field.hidden=!!term&&!field.textContent.toLowerCase().includes(term);node.hidden=fields.every(field=>field.hidden);}else node.hidden=!!term&&!node.textContent.toLowerCase().includes(term);if(!node.hidden)count++;if(term&&!node.hidden&&node.tagName==='DETAILS')node.open=true;}noResults.hidden=count>0;};readerSearch.addEventListener('input',filterDetails);jump.addEventListener('change',()=>{if(jump.value==='')return;readerSearch.value='';filterDetails();const node=detailSections[Number(jump.value)];node.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});node.tabIndex=-1;node.focus({preventScroll:true});});
   }
   function dateRange(record) {
     const f = record.fields;
@@ -536,17 +543,22 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     list(root, entries, 'provider');
   }
   async function historyScreen(record) {
+    const currentRender=renderVersion;
     const section = panel('Change history', root);
+    section.classList.add('catalog-history');
     section.append(el('p', 'Loading history…', 'muted'));
     const history = await api(
       'catalog/history?id=' + encodeURIComponent(record.id)
     );
+    if(currentRender!==renderVersion||!section.isConnected)return;
     section.replaceChildren(el('h2', 'Change history'));
+    section.append(el('p','Review what changed, when it changed, and the before and after values.','muted'));
+    const tools=el('div',undefined,'history-tools');tools.append(button('Expand all versions',()=>section.querySelectorAll('.catalog-history-item').forEach(item=>item.open=true)),button('Collapse all versions',()=>section.querySelectorAll('.catalog-history-item').forEach(item=>item.open=false)));section.append(tools);
+    if(!history.length)section.append(el('p','No saved changes yet.'));
     for (const revision of history) {
       const item = el('details', undefined, 'catalog-history-item');
-      item.append(
-        el('summary', 'Version ' + revision.version + ' · ' + revision.reason)
-      );
+      item.open=revision===history[0];
+      const title=el('summary');title.append(el('span','Version '+revision.version+' · '+revision.reason),el('small',revision===history[0]?'Latest version':'Earlier version','history-version-label'));item.append(title);
       item.append(
         el('p', new Date(revision.changedAt).toLocaleString(), 'muted')
       );
@@ -599,7 +611,8 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           display(current[key])
         ]);
       }
-      table(['Field', 'Before', 'After'], rows, item);
+      const comparison=el('div',undefined,'history-comparison');if(previous)table(['Field','Before','After'],rows,comparison);else{comparison.classList.add('history-created');comparison.append(el('p','Record created with '+Object.keys(current.fields).length+' saved fields.'),el('p','Saved name: '+current.fields.name));}item.append(comparison);
+      comparison.querySelectorAll('tr').forEach((row,i)=>{if(i)row.querySelectorAll('td').forEach((cell,n)=>cell.dataset.label=['Field','Before','After'][n]);});
       const raw = el('details');
       raw.append(el('summary', 'Full saved record'), pre(current));
       item.append(raw);
@@ -667,12 +680,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
               ? r.locationId === record.id || r.satelliteIds.includes(record.id)
               : true)
       );
-    const defaultTab =
-      record.kind === 'offering'
-        ? 'sessions'
-        : record.kind === 'session'
-          ? 'details'
-          : 'overview';
+    const defaultTab = 'overview';
     const tab = route.searchParams.get('tab') ?? defaultTab;
     const sections =
       record.kind === 'provider'
@@ -696,12 +704,14 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
             ]
           : record.kind === 'offering'
             ? [
+                ['overview', 'Overview'],
                 ['sessions', 'Sessions · ' + sessions.length],
                 ['details', 'Details'],
                 ['effective', 'Effective values'],
                 ['history', 'History']
               ]
             : [
+                ['overview', 'Overview'],
                 ['details', 'Details'],
                 ['effective', 'Effective values'],
                 ['history', 'History']
@@ -731,16 +741,17 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       )
         return;
       const section = panel('Effective values', root);
+      section.classList.add('effective-values');
       section.append(
         el(
           'p',
-          'Inspect inherited values and the catalog record that supplies each one. Stored fields stay unchanged.'
+          'See the value used by this record and exactly where it comes from.'
         )
       );
       section.append(
         el(
           'p',
-          'Null or missing fields fall back to the parent. Explicit empty values, false and zero stop inheritance. Objects and lists are inherited as a whole; their contents are not merged.'
+          'Missing values can come from the program, location or provider. Explicit empty lists, zero and false are kept. Objects and lists are used as a whole.'
         )
       );
       const chain = el('p', undefined, 'muted');
@@ -754,10 +765,13 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           )
         );
       });
-      section.append(chain);
+      chain.classList.add('effective-lineage');section.append(chain);
+      const tools=el('div',undefined,'effective-tools'),searchLabel=el('label','Find a field'),search=el('input');search.type='search';search.placeholder='Search field or value';searchLabel.append(search);const filterLabel=el('label','Value source'),filter=el('select');filter.setAttribute('aria-label','Value source');for(const [value,label]of [['all','All values'],['inherited','Inherited from parent'],['own','Set on this record'],['missing','Not captured']]){const o=el('option',label);o.value=value;filter.append(o);}filterLabel.append(filter);tools.append(searchLabel,filterLabel);section.append(tools);
+      const count=el('p',effective.fields.filter(e=>e.inherited).length+' inherited · '+effective.fields.filter(e=>e.source&&!e.inherited).length+' set here · '+effective.fields.filter(e=>!e.effective.present).length+' not captured','effective-count');section.append(count);
+      const displayedFields=effective.fields.slice().sort((a,b)=>Number(b.effective.present)-Number(a.effective.present));
       table(
         ['Field', 'Stored here', 'Effective value', 'Value comes from'],
-        effective.fields.map((entry) => {
+        displayedFields.map((entry) => {
           const source = el('span');
           if (entry.source) {
             source.append(
@@ -789,6 +803,9 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         }),
         section
       );
+      const valueRows=[...section.querySelectorAll('table tr')].slice(1);
+      valueRows.forEach((row,i)=>{row.dataset.valueSource=displayedFields[i].inherited?'inherited':displayedFields[i].source?'own':'missing';row.querySelectorAll('td').forEach((cell,n)=>cell.dataset.label=['Field','Stored here','Effective value','Value comes from'][n]);});
+      const applyFilter=()=>{let shown=0;for(const row of valueRows){row.hidden=!(row.textContent.toLowerCase().includes(search.value.trim().toLowerCase())&&(filter.value==='all'||row.dataset.valueSource===filter.value));if(!row.hidden)shown++;}count.textContent=shown+' of '+valueRows.length+' fields shown';};search.addEventListener('input',applyFilter);filter.addEventListener('change',applyFilter);
       section.append(
         el(
           'p',
@@ -803,7 +820,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       return;
     }
     if (record.kind === 'offering' || record.kind === 'session') {
-      const context = el('section', undefined, 'catalog-context');
+      const context = el('section', undefined, 'catalog-context'+(tab==='overview'?' record-context':''));
       const entries = [
         ['Provider', link(name(owner), href(owner))],
         ['Venue', venue ? link(name(venue), href(venue)) : 'Not provided']
@@ -813,7 +830,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           'Offering',
           link(name(parentOffering), href(parentOffering))
         ]);
-      if (record.kind === 'offering')
+      if (record.kind === 'offering' && tab!=='overview')
         entries.push(
           ['Age range', record.fields.age_range ?? null],
           ['Price', price(record)]
@@ -828,68 +845,11 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       details(record, effective);
       return;
     }
-    if (tab === 'overview') {
-      metrics(
-        record.kind === 'provider'
-          ? [
-              ['Locations', locations.length, href(record, 'locations')],
-              ['Offerings', offerings.length, href(record, 'offerings')],
-              ['Sessions', sessions.length, href(record, 'sessions')]
-            ]
-          : [
-              ['Offerings', offerings.length, href(record, 'offerings')],
-              ['Sessions', sessions.length, href(record, 'sessions')]
-            ]
-      );
-      const section = panel(
-        record.kind === 'provider'
-          ? 'About this provider'
-          : 'About this location',
-        root
-      );
-      const description = record.fields.description ?? record.fields.notes;
-      if (description) section.append(valueNode(description, 'description'));
-      else section.append(el('p', 'No description has been added.', 'muted'));
-      const fields =
-        record.kind === 'provider'
-          ? ['activities', 'contact', 'platform']
-          : ['type', 'kind', 'msa', 'contact_override', 'accessibility'];
-      facts(
-        section,
-        fields
-          .filter((key) => Object.hasOwn(record.fields, key))
-          .map((key) => [formatLabel(key), valueNode(record.fields[key], key)])
-      );
-      const browse = panel('Browse this ' + record.kind, root),
-        links = el('div', undefined, 'catalog-browse-links');
-      for (const [kind, count] of [
-        ...(record.kind === 'provider' ? [['location', locations.length]] : []),
-        ['offering', offerings.length],
-        ['session', sessions.length]
-      ]) {
-        const a = link('', href(record, titles[kind].toLowerCase()));
-        a.append(
-          el('strong', titles[kind]),
-          el('span', count + ' records'),
-          el('span', 'View →')
-        );
-        links.append(a);
-      }
-      browse.append(links);
-      if (record.kind === 'provider') {
-        const tools = el('details', undefined, 'catalog-advanced');
-        tools.append(el('summary', 'Collection & exports'));
-        tools.append(link('Open sources & crawls', '#sources', 'secondary'));
-        tools.append(
-          button('Download hierarchy', async () =>
-            download(
-              await api('export?providerId=' + record.id + '&kind=catalog'),
-              'gaggle-catalog.json'
-            )
-          )
-        );
-        root.append(tools);
-      }
+    if(tab==='overview'){
+      const currentRender=renderVersion,requestedHash=location.hash;
+      const effective=await api('catalog/effective?providerId='+encodeURIComponent(record.providerId)+'&id='+encodeURIComponent(record.id));
+      if(currentRender!==renderVersion||requestedHash!==location.hash||!root.isConnected)return;
+      renderRecordOverview({root,record,effective,records,price,helpers:{el,link,panel,facts,valueNode,formatLabel,href,button,downloadHierarchy:async()=>download(await api('export?providerId='+record.providerId+'&kind=catalog'),'gaggle-catalog.json')},addSession:()=>link('Add session',createLink('session',record),'secondary'),renderSessions:target=>list(target,sessions,'session',{base:href(record,'overview'),emptyText:'No dated sessions have been captured. Check the provider source for a published schedule.'})});
       return;
     }
     const kind = {

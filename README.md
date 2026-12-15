@@ -64,6 +64,8 @@ erDiagram
 
 This is the current target Gaggle hierarchy from the [supplied model baseline](docs/CURRENT_DOMAIN_MODEL.md). The local UUID catalog stores providers, locations, offerings and sessions with scoped relationships, history, hold and archive controls. Recipes map evidence-checked scalar fields, bounded lists, fees, discounts and weekly/continuous schedules into supported fields of an existing record. A read-only Effective values tab shows supported inherited values and their supplying records without modifying stored fields or exports. The batch planner previews and atomically queues up to 25 existing records, with separate source selections and explicit per-job AI starts. Discover records inspects saved JSON-LD or operator-selected HTML listings and supports explicit on-hold creation of candidate locations, offerings and sessions. Quality checks report supplied domain constraints, inherited values and missing information for investigation without changing records. Full taxonomy conformance and Povio mapping remain pending. Database constraints prevent cross-provider associations.
 
+Provider, offering and session screens open on a business overview with visible dates, eligibility, readable schedules, booking links, review items and source links. Detail search and section shortcuts keep long records navigable; the complete Details view includes missing fields and expanded evidence. Inherited prices and requirements are labeled with their program source. Mobile navigation uses a screen chooser. Details, Effective values and History share readable schedule, price, age and evidence displays. Field search, source filters and version comparisons remain available on phone layouts.
+
 Offering screens and lists show the lowest known session amount as a **From** price. Archived sessions are excluded; currencies and billing units are compared separately. Session prices inherit offering pricing only when the whole session pricing object is absent. This display does not change stored amounts.
 
 ## Automatic draft catalog
@@ -185,3 +187,7 @@ Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retriev
 ## Acceptance follow-up
 
 CI #139 passed typecheck and unit tests; browser installation failed on Ubuntu 26.04. Browser CI now targets Ubuntu 24.04. Managed workers reject missing or mismatched immutable HTTP, discovery and browser-limit policies before fetching. Trusted platform digests, complete policy binding (including browser digest and pacing), OS-level egress isolation and successful real Chromium CI remain acceptance blockers. Browser rendering remains experimental.
+
+## Installable macOS app
+
+`npm run desktop:build` creates a native Mac app and drag-to-install disk image with Node 24, the Gaggle rules and extraction playbooks included. Installed users open the app without npm or a terminal. URL crawling automatically builds held catalog records and runs quality checks; older-source retries are secondary recovery actions. See [Desktop app](docs/DESKTOP_APP.md) for workspace storage, protected-tool setup and signing limits.

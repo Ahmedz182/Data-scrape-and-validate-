@@ -159,6 +159,9 @@ it.skipIf(!enabled)(
       expect(await page.locator('.catalog-context').textContent()).toContain(
         'Downtown studio'
       );
+      await page.getByRole('region',{name:'Record summary'}).waitFor();
+      expect(await page.getByRole('region',{name:'Record summary'}).innerText()).toContain('$25.00');
+      await page.getByRole('navigation',{name:'Record sections'}).getByRole('link',{name:'Details',exact:true}).click();
       await page.getByRole('heading', {name:'At a glance',exact:true}).waitFor();
       expect(await page.locator('.catalog-priority').textContent()).toContain('25');
       expect(await page.locator('.catalog-priority').textContent()).toContain('Not captured');
@@ -171,10 +174,10 @@ it.skipIf(!enabled)(
       const labels=await page.locator('#workbench dt').allTextContents();
       expect(labels).toContain('Staff-to-child ratio');
       expect(labels).toContain('Enrollment deadline');
-      expect(await page.locator('.catalog-source-details').getAttribute('open')).toBeNull();
+      expect(await page.locator('.catalog-source-details').isVisible()).toBe(true);
 
       expect(await page.locator('.catalog-facts').allTextContents()).toEqual(
-        expect.arrayContaining([expect.stringContaining('Not provided (null)')])
+        expect.arrayContaining([expect.stringContaining('Not captured')])
       );
       expect(await page.locator('#workbench').textContent()).toContain(
         'Empty list'
@@ -245,7 +248,8 @@ it.skipIf(!enabled)(
         .click();
       await page
         .getByText('Version 2 · Corrected session name', { exact: true })
-        .click();
+        .waitFor();
+      expect(await page.getByText('Version 2 · Corrected session name',{exact:true}).evaluate(node=>node.closest('details')!.open)).toBe(true);
       await page
         .getByRole('cell', { name: 'Updated Saturday movement', exact: true })
         .waitFor();

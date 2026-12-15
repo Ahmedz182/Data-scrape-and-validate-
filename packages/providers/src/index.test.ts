@@ -143,3 +143,12 @@ it('runs a local fixture process with stdin and bounded stdout/stderr, without a
     await expect(runCli({ ...invocation, signal: AbortSignal.timeout(20) })).rejects.toThrow('timed out');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+it.each(['openai','anthropic','gemini'] as const)('uses the %s CLI default model without removing execution restrictions',async provider=>{
+ const adapter=createProviderAdapter({...cliProfile,provider,model:'default'},{runCli:async invocation=>{
+  expect(invocation.args).not.toContain('--model');
+  if(provider==='openai'){expect(invocation.args).toContain('read-only');expect(invocation.args).toContain('--ignore-user-config');return JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(facts)}})+'\n'+JSON.stringify({type:'turn.completed'});}
+  if(provider==='anthropic'){expect(invocation.args).toContain('--restricted');return JSON.stringify({result:JSON.stringify(facts),is_error:false});}
+  expect(invocation.args).toContain('--sandbox');expect(invocation.args).toContain('--policy');return JSON.stringify({response:JSON.stringify(facts),stats:{tools:{totalCalls:0}}});
+ }});expect((await extractRecord(input,adapter)).data.price).toBe(40);
+});

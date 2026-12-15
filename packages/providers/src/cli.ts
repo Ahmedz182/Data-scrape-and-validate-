@@ -74,20 +74,21 @@ export function cliAdapter(profile: Extract<ProviderProfile, { kind: 'cli' }>, i
     const directory = await mkdtemp(join(tmpdir(), 'extraction-cli-'));
     try {
       const env = cliEnvironment(environment);
+      const modelArgs=profile.model==='default'?[]:['--model',profile.model];
       let args: string[];
       if (profile.provider === 'openai') {
         args = ['exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only',
           '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'code_mode_host', '--disable', 'multi_agent',
           '--disable', 'apps', '--disable', 'plugins', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}',
-          '--model', profile.model, '--json', '-'];
+          ...modelArgs, '--json', '-'];
       } else if (profile.provider === 'anthropic') {
-        args = ['--restricted', '--print', '--output-format', 'json', '--model', profile.model,
+        args = ['--restricted', '--print', '--output-format', 'json', ...modelArgs,
           '--tools', '', '--disallowedTools', 'mcp__*', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
           '--settings', '{"disableAllHooks":true}', '--no-session-persistence', '--max-turns', '1'];
       } else {
         const policy = join(directory, 'deny-tools.toml');
         await writeFile(policy, '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n\n[[rule]]\ntoolName = "*"\nmcpName = "*"\ndecision = "deny"\npriority = 999\n', { mode: 0o600 });
-        args = ['--sandbox', '--policy', policy, '--model', profile.model, '--output-format', 'json',
+        args = ['--sandbox', '--policy', policy, ...modelArgs, '--output-format', 'json',
           '--prompt', 'Extract candidate facts from the JSON supplied on stdin. Return only the requested JSON. Do not use tools.'];
       }
       const stdout = await runner({ executable: profile.executable, args, input, cwd: directory, env,

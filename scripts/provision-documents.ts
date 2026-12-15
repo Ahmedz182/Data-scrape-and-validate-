@@ -24,6 +24,7 @@ const runtime = createDocumentRuntime(config, docker, resolve('packages/crawler/
 const check = await runtime.reader.read(textPdf('Document reader self check ready'), 'pdf', AbortSignal.timeout(60000));
 if (!check.pages[0]?.text.includes('self check ready'))
     throw Error('Document reader acceptance failed');
-await mkdir('data/settings', { recursive: true, mode: 0o700 });
-await writeFile('data/settings/document-runtime.json', JSON.stringify(config, null, 2), { mode: 0o600 });
+const dataDirectory=resolve(process.env.SCRAPER_DATA_DIRECTORY??'data/settings');
+await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+await writeFile(resolve(dataDirectory,'document-runtime.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
 console.log('Document extraction image pinned. Run document acceptance checks before relying on OCR.');

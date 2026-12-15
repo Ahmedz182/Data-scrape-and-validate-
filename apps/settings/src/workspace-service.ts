@@ -1,3 +1,4 @@
+import {appDefaults,defaultDomainRules,builtInSkills} from './app-defaults.js';
 import {extractAutomaticCatalog} from './catalog-auto.js';
 import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
 import {auditCatalog} from './catalog-quality.js';
@@ -63,6 +64,7 @@ export function createWorkspaceService(options: {
 }) {
   const db = options.storage;
   db.recoverWorkspaceRuns();
+  db.saveConfiguration(appDefaults);
   const crawls = new Map<string, Task>();
   const catalogBusy = new Map<string,Task>();
   const runAutomatic = async(providerId:string,parentSignal?:AbortSignal)=>{
@@ -71,7 +73,7 @@ export function createWorkspaceService(options: {
     const operation:Task={controller,task:Promise.resolve(),status:'extracting'};
     catalogBusy.set(providerId,operation);
     let result:Awaited<ReturnType<typeof extractAutomaticCatalog>>|undefined;
-    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal);})();
+    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;});})();
     try{await operation.task;return result!;}finally{catalogBusy.delete(providerId);}
   };
   const extractions = new Map<string, Task>();
@@ -277,6 +279,15 @@ export function createWorkspaceService(options: {
         });
         return respond(result, result.created ? 201 : 200);
       }
+      if(method==='GET'&&path==='/api/workspace/catalog/quality/latest'){
+        const providerId=z.uuid().parse(search.get('providerId'));provider(providerId);
+        const latest=db.latestCatalogExtraction(providerId),hash=latest?.quality?.reportHash;
+        if(!hash)return respond({error:'No automatic quality report yet'},404);
+        const saved=db.getConfiguration(hash);if(!saved)return respond({error:'Quality snapshot unavailable'},404);
+        const report=JSON.parse(saved.json);if(report.type!=='automatic-catalog-quality-v1'||report.providerId!==providerId)throw Error('Quality report ownership mismatch');
+        const current=db.listCatalogRecords(providerId),versions=new Map(current.map(r=>[r.id,r.version]));
+        return respond({...report,reportHash:hash,stale:current.length!==report.recordVersions.length||report.recordVersions.some((r:{id:string;version:number})=>versions.get(r.id)!==r.version)});
+      }
       if (method === 'GET' && path === '/api/workspace/catalog/quality') {
         const providerId = z.uuid().parse(search.get('providerId'));
         provider(providerId);
@@ -293,6 +304,7 @@ export function createWorkspaceService(options: {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
         return respond({
+          defaults:{hash:appDefaults.hash,rulesVersion:defaultDomainRules.version,skills:builtInSkills,automaticCatalog:true,automaticQuality:true},
           documents:{configured:!!options.documentRuntime},
           browser: {
             configured: !!options.browserRuntime,
@@ -392,7 +404,7 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/domain')
         return respond({
-          baseline: options.domainBaseline ?? null,
+          baseline: options.domainBaseline ?? defaultDomainRules,
           example: options.referenceHierarchy ?? null,
           limitations: [
             'Bounded list and structured schedule extraction is supported. Full taxonomy validation and Povio payload conformance remain pending.',
@@ -494,7 +506,7 @@ export function createWorkspaceService(options: {
             maxDepth: z.number().int().min(0).max(5).default(2),
             renderJavascript: z.boolean().default(false),
             includeImageDocuments:z.boolean().default(false),
-            autoExtract:z.boolean().default(true),
+            autoExtract:z.literal(true).default(true),
             consent: z.literal(true)
           })
           .parse(body);
