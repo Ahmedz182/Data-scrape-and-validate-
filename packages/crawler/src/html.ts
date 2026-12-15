@@ -8,8 +8,8 @@ export function parseHtml(html: string, url: string, allowedOrigins: readonly st
   const scoped=collectUrls(links,url,allowedOrigins);
   // Keep the linked season and fee table together even on navigation-heavy school pages.
   if (/^(www\.)?nps-dc\.org$/.test(new URL(url).hostname)) {
-    const priority = new Set(['/summer/npssummer','/summer/camp-information/fees','/summer/policies']);
-    const rank = (href:string) => Number(priority.has(new URL(href).pathname.replace(/\/$/,'')));
+    const priority = ['/summer/policies','/summer/our-programs/instructional-swimming','/summer/camp-information/fees','/summer/npssummer'];
+    const rank = (href:string) => priority.indexOf(new URL(href).pathname.replace(/\/$/,''));
     scoped.accepted.sort((a,b)=>rank(b)-rank(a));
   }
   // Media links must not consume the document crawl budget or become HTML evidence.

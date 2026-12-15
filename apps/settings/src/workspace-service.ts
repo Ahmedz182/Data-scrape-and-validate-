@@ -1,5 +1,5 @@
 import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
-import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
+import {localCalendarDate,creationDateBlock,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
 import {createFirecrawlService,type FirecrawlFetch} from './firecrawl.js';
 import {appDefaults,defaultDomainRules,builtInSkills} from './app-defaults.js';
@@ -262,7 +262,13 @@ export function createWorkspaceService(options: {
           throw new Error('Choose an activity for this offering');
         if (candidate.kind !== 'offering' && input.activity)
           throw new Error('Unexpected activity selection');
-        if(candidate.kind==='session'&&sessionExpiry({...candidate.fields,end_date:candidate.fields.end_date??publishedCalendarDate(candidate.observations?.endDate)}).expired)throw Error('session_expired');
+        if (candidate.kind === 'offering' && candidate.identityUri) {
+          const children = report.candidates.filter((child: {kind:string;observations?:{offeringId?:string}}) =>
+            child.kind === 'session' && child.observations?.offeringId === candidate.identityUri);
+          const today = localCalendarDate();
+          if (children.length && children.every((child: {fields: Record<string,unknown>; observations: Record<string,unknown>}) =>
+            creationDateBlock(child.fields, today, child.observations))) throw Error('offering_expired');
+        }
         const fields = {
           ...candidate.fields,
           ...(candidate.kind==='session'?Object.fromEntries([['startDate','start_date'],['endDate','end_date']].flatMap(([from,to])=>{const date=publishedCalendarDate(candidate.observations?.[from!]);return date?[[to!,date]]:[];})):{}),

@@ -28,9 +28,10 @@ const plan = (pages = [home, fees], date = '2026-12-15') =>
   buildAutomaticCatalog(pages, date);
 it('prioritizes only linked, in-scope NPS season pages', () => {
   const html =
-    '<a href="/other"></a><a href="https://other.org/summer/policies"></a><a href="/summer/camp-information/fees"></a>';
+    '<a href="/summer/our-programs/instructional-swimming"></a><a href="/other"></a><a href="https://other.org/summer/policies"></a><a href="/summer/camp-information/fees"></a>';
   expect(parseHtml(html, origin, [origin]).accepted).toEqual([
     fees.sourceUrl,
+    origin + '/summer/our-programs/instructional-swimming',
     origin + '/other'
   ]);
 });
@@ -131,3 +132,32 @@ it('automatically builds and audits the linked fee table on a two-page crawl', a
     await env.close();
   }
 }, 10000);
+it('maps only confirmed swim weeks and keeps Jr. Counselors separate from CIT', () => {
+  const linked = {
+    ...home,
+    html:
+      home.html +
+      '<a href="/summer/our-programs/jrcounselor">Jr. Counselors</a>'
+  };
+  const swim = page(
+    'our-programs/instructional-swimming',
+    '<main><h1>Instructional Swimming</h1> NPS offers optional lessons during sessions one through seven. Swimming is not offered during Session 7. Swim is a 4 day program. The cost is $150, except for Session 2, which is prorated at $115.</main>'
+  );
+  const captures = [linked, fees, swim];
+  const { proposals } = plan(captures);
+  const lessons = proposals.filter((p) =>
+    p.parentOffering?.endsWith(':Instructional Swimming')
+  );
+  expect(lessons.map((p) => p.fields.pricing)).toEqual([
+    { baseCost: 150, unit: 'PER_SESSION' },
+    { baseCost: 115, unit: 'PER_SESSION' }
+  ]);
+  expect(lessons.every((p) => p.fields.timeslots === null)).toBe(true);
+  expect(proposals.some((p) => p.fields.name === 'Jr. Counselors')).toBe(true);
+  expect(
+    proposals.some((p) => p.parentOffering?.endsWith(':Jr. Counselors'))
+  ).toBe(false);
+  expect(plan(captures, '2027-09-01').proposals.map((p) => p.kind)).toEqual([
+    'location'
+  ]);
+});

@@ -1,11 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
   "skills": [
     {
       "id": "provider-catalog",
       "name": "Provider catalog",
       "automatic": true,
-      "description": "Build held locations, offerings and sessions from supported layouts and explicitly linked structured records. Preserve source evidence and operator edits. Skip verified past sessions and past-only offerings; keep existing expired records available for history."
+      "description": "Build held locations, offerings and sessions from supported layouts and explicitly linked structured records. Preserve source evidence and operator edits. Skip past camps, offerings and sessions. Require confirmation for a past start with no end date. Keep mixed offerings with their current and upcoming sessions, and retain existing history."
     },
     {
       "id": "booking-portals",

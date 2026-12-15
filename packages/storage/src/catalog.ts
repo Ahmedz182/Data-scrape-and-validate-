@@ -1,4 +1,4 @@
-import {localCalendarDate,sessionExpiry} from '../../contracts/src/catalog-lifecycle.js';
+import {creationDateBlock,localCalendarDate,sessionExpiry} from '../../contracts/src/catalog-lifecycle.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -73,6 +73,13 @@ export function catalogStorage(db: DatabaseSync) {
         const existing = db.prepare('SELECT * FROM catalog_records WHERE id=?').get(id);
         if ((existing ? Number(existing.version) : null) !== input.expectedVersion)
             throw new Error('Catalog record changed; refresh before saving');
+        if (!existing && (input.kind === 'offering' || input.kind === 'session')) {
+            const raw = input.fields.raw_extraction;
+            const observations = isObject(raw) && isObject(raw.observations) ? raw.observations : {};
+            const block = creationDateBlock(input.fields, localCalendarDate(new Date(now)), observations);
+            if (block === 'unconfirmed') throw Error('past_start_unconfirmed');
+            if (block) throw Error(input.kind + '_expired');
+        }
         if (existing && (existing.kind !== input.kind || existing.provider_id !== providerId))
             throw new Error('Catalog identity cannot change');
         const parent = (target: string, kind: string) => {
@@ -151,7 +158,6 @@ export function catalogStorage(db: DatabaseSync) {
                 }
                 const existing=db.prepare('SELECT * FROM catalog_records WHERE id=? OR (provider_id=? AND kind=? AND identity_scope=? AND source_identity=?) LIMIT 1').get(id,input.providerId,input.kind,scope,sourceIdentity);
                 if(existing){const record=read(existing);if(record.providerId!==input.providerId||record.kind!==input.kind)throw new Error('Discovery identity conflict');db.exec('COMMIT');return {record,created:false};}
-                if(input.kind==='session'&&sessionExpiry(input.fields,localCalendarDate(new Date(now))).expired)throw Error('session_expired');
                 const record=write({id,kind:input.kind,providerId:input.providerId,locationId:input.locationId,offeringId:input.offeringId,fields:{...input.fields,...(sourceIdentity?{source_identity:sourceIdentity}:{})},onHold:true,discarded:false,expectedVersion:null,reason:input.reason},now);
                 db.exec('COMMIT');return {record,created:true};
             }catch(error){db.exec('ROLLBACK');throw error;}

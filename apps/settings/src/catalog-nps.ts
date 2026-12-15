@@ -41,7 +41,10 @@ function weekFrom(label: string, year: string): Week | undefined {
   return { number: Number(m[1]), start, end, quote: label };
 }
 
-export function npsPlan(captures: CatalogCapture[]): CatalogPlan | undefined {
+export function npsPlan(
+  captures: CatalogCapture[],
+  asOfDate: string
+): CatalogPlan | undefined {
   const find = (path: string) =>
     captures.find((c) => {
       const url = new URL(c.sourceUrl);
@@ -352,6 +355,107 @@ export function npsPlan(captures: CatalogCapture[]): CatalogPlan | undefined {
         excluded
       );
     }
+  }
+  const swimming = find('our-programs/instructional-swimming');
+  if (swimming) {
+    const $swim = load(swimming.html);
+    const text = clean($swim('main').text());
+    const heading = clean($swim('main h1').first().text());
+    const intro = text.match(
+      /NPS offers optional [^.]+during sessions one through seven[^.]*\./i
+    )?.[0];
+    const exclusion = text.match(
+      /Swimming is not offered during Session 7[^.]*\./i
+    )?.[0];
+    const prices = text.match(
+      /Swim is a 4 day program\. The cost is \$(\d+), except for Session 2, which is prorated at \$(\d+)\./i
+    );
+    const venue = text.match(/Lessons take place at [^.]+\./i)?.[0];
+    if (heading === 'Instructional Swimming' && intro && exclusion && prices) {
+      const evidence = [
+        intro,
+        exclusion,
+        prices[0],
+        ...(venue ? [venue] : [])
+      ].map((snippet) => ({
+        field: 'description/pricing/eligibility',
+        source: swimming,
+        snippet
+      }));
+      for (const week of weeks.values()) {
+        if (week.number < 1 || week.number > 6) continue;
+        const parent = offer(heading, swimming, intro, {
+          program_url: swimming.sourceUrl,
+          camp_logistics: {
+            notes: [venue, exclusion, prices[0]].filter(Boolean).join(' ')
+          }
+        });
+        const program = offerings.get(parent)!;
+        if (!program.sources.includes(fees)) {
+          program.sources.push(fees);
+          program.evidence.push(...evidence);
+          program.gaps.push(
+            'Optional add-on. Verify the off-site pool address and daily lesson times.'
+          );
+        }
+        proposals.push({
+          kind: 'session',
+          key: parent + ':' + week.start,
+          parentLocation: location,
+          parentOffering: parent,
+          fields: {
+            name: 'Session ' + week.number + ' · ' + heading,
+            start_date: week.start,
+            end_date: week.end,
+            is_perpetual: false,
+            timeslots: null,
+            description: prices[0],
+            pricing: {
+              baseCost: Number(prices[week.number === 2 ? 2 : 1]),
+              unit: 'PER_SESSION'
+            }
+          },
+          sources: [swimming, fees, overview],
+          evidence: [
+            ...evidence,
+            { field: 'start_date/end_date', source: fees, snippet: week.quote },
+            { field: 'season', source: overview, snippet: registration[0] }
+          ],
+          gaps: [
+            'Four swim days within this session window. Exact days and times are not confirmed.'
+          ]
+        });
+      }
+    } else
+      warnings.push(
+        'Review swimming dates and prices. The saved page did not verify the expected schedule.'
+      );
+  } else if (
+    $home('a[href="/summer/our-programs/instructional-swimming"]').length
+  ) {
+    warnings.push(
+      'Instructional Swimming is linked but its program page was not captured.'
+    );
+  }
+  const junior = $home('a[href="/summer/our-programs/jrcounselor"]').first();
+  if (
+    clean(junior.text()) === 'Jr. Counselors' &&
+    [...weeks.values()].some((w) => w.end >= asOfDate)
+  ) {
+    const name = clean(junior.text());
+    const key = offer(name, overview, name, {
+      program_url: new URL(junior.attr('href')!, overview.sourceUrl).href
+    });
+    const program = offerings.get(key)!;
+    delete program.fields.registration;
+    delete program.fields.booking_url;
+    delete program.fields.description;
+    program.gaps = [
+      'Listed in the summer program menu only. Confirm participation requirements, registration, prices and dates before publishing.'
+    ];
+    warnings.push(
+      'Jr. Counselors is listed separately from CIT. No verified junior counselor session dates were found.'
+    );
   }
   if (!seen.size)
     warnings.push(

@@ -36,6 +36,6 @@ In AI Connections, use **Geocoding API** to add a Google Places key and enable l
 
 ## Current sessions and expired history
 
-The default catalog shows current and upcoming sessions. Automatic extraction skips verified past sessions and past-only offerings. Existing records are marked Expired when their published end date is before the computer's current date. Choose **Expired** or **All records** to inspect them. Ongoing, unknown-end and ending-today sessions remain available. Current prices, counts and catalog exports exclude expired data; historical data and edits are retained.
+The default catalog shows current and upcoming sessions. Creation skips past camps, offerings and sessions. A past start without a confirmed end requires verification before creating a new record. Existing records are marked Expired when their published end date is before the computer's current date. Choose **Expired** or **All records** to inspect them. Ongoing, unknown-end and ending-today sessions remain available. Current prices, counts and catalog exports exclude expired data; historical data and edits are retained.
 
 If macOS reports that Apple could not verify this ad-hoc signed preview, verify the DMG checksum, then follow [Apple's app-specific Open Anyway steps](https://support.apple.com/en-us/102445#openanyway) in Privacy & Security. Developer ID signing and notarization have not been configured.

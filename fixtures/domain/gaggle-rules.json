@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "status": "current-provisional-baseline",
   "sources": [
     {
@@ -82,7 +82,7 @@
     },
     {
       "id": "domain.current-sessions",
-      "rule": "Show only current and upcoming sessions in default catalog views and exports. A fixed session expires when its verified published end_date is before today in the app local calendar; include sessions ending today. Automatic extraction must not create past sessions or offerings whose verified sessions have all ended. Existing expired records remain available with history through the Expired filter. Exclude expired sessions from offering price minima. Never infer an end date from a past start date, missing dates, or an ongoing schedule."
+      "rule": "Show only current and upcoming sessions in default catalog views and exports. A fixed session expires when its verified published end_date is before today in the app local calendar; include sessions ending today. Do not create past camps, offerings or sessions through automatic extraction, discovery or manual entry. Skip past end dates, explicit prior-year camp seasons and offerings with only excluded sessions. A past start without a verified end requires confirmation before creation. Keep current and future sessions under mixed-date offerings. Existing expired records remain available with history through the Expired filter. Exclude expired sessions from offering price minima. Never infer an end date from a past start date, missing dates, or an ongoing schedule."
     }
   ]
 }
