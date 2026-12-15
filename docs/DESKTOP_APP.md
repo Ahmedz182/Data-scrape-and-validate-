@@ -33,3 +33,9 @@ The default URL workflow is crawl → extract → create held catalog drafts →
 ## Location coordinates
 
 In AI Connections, use **Geocoding API** to add an OpenCage key and enable automatic lookup. Missing coordinates are filled from matching published street addresses before quality checks. Existing coordinates and edits are preserved. You can also reprocess saved locations from this section. See [setup, limits and privacy](GEOCODING.md).
+
+## Current sessions and expired history
+
+The default catalog shows current and upcoming sessions. Automatic extraction skips verified past sessions and past-only offerings. Existing records are marked Expired when their published end date is before the computer's current date. Choose **Expired** or **All records** to inspect them. Ongoing, unknown-end and ending-today sessions remain available. Current prices, counts and catalog exports exclude expired data; historical data and edits are retained.
+
+If macOS reports that Apple could not verify this ad-hoc signed preview, verify the DMG checksum, then follow [Apple's app-specific Open Anyway steps](https://support.apple.com/en-us/102445#openanyway) in Privacy & Security. Developer ID signing and notarization have not been configured.

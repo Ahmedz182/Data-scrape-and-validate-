@@ -1,3 +1,4 @@
+import {localCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {GeocodingReport} from './geocoding.js';
 import {auditCatalog} from './catalog-quality.js';
 import {appDefaults} from './app-defaults.js';
@@ -13,7 +14,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,startedAt:Date.now(),stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,startedAt:Date.now(),stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -31,7 +32,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   }
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
-  const plan=buildAutomaticCatalog(captures);report.method=plan.method;report.warnings.push(...plan.warnings);
+  const plan=buildAutomaticCatalog(captures,report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   if(plan.proposals.length>250)throw Error('Automatic catalog record limit exceeded');
@@ -69,8 +70,8 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    if(geocode){report.stage='geocoding';onStage?.(report.stage);save();report.geocoding=await geocode(signal);report.warnings.push(...report.geocoding.warnings);}
    report.stage='checking_quality';report.quality.state='running';onStage?.(report.stage);save();
    await new Promise<void>(resolve=>setImmediate(resolve));signal?.throwIfAborted();
-   const records=db.listCatalogRecords(providerId),result=auditCatalog(records),checkedAt=Date.now();
-   const qualitySnapshot=createConfigurationSnapshot({type:'automatic-catalog-quality-v1',providerId,extractionId:report.id,defaultsHash:appDefaults.hash,checkedAt,recordVersions:records.map(r=>({id:r.id,version:r.version})),...result});
+   const records=db.listCatalogRecords(providerId,report.asOfDate),result=auditCatalog(records,report.asOfDate),checkedAt=Date.now();
+   const qualitySnapshot=createConfigurationSnapshot({type:'automatic-catalog-quality-v1',providerId,extractionId:report.id,defaultsHash:appDefaults.hash,asOfDate:report.asOfDate,checkedAt,recordVersions:records.map(r=>({id:r.id,version:r.version})),...result});
    db.saveConfiguration(qualitySnapshot);
    report.state=extractionOutcome;
    report.quality={state:'completed',reportHash:qualitySnapshot.hash,checkedAt,records:result.records,errors:result.errors,reviewItems:result.reviewItems};

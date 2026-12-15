@@ -22,7 +22,7 @@ try{
  assert.equal((await fetch(origin+'/api/workspace/state')).status,401);
  const connected=await fetch(link,{redirect:'manual'});assert.equal(connected.status,303);const cookie=connected.headers.get('set-cookie').split(';')[0];
  const state=await (await fetch(origin+'/api/workspace/state',{headers:{cookie}})).json();
- assert.equal(state.defaults.automaticCatalog,true);assert.equal(state.defaults.automaticQuality,true);assert.equal(state.defaults.rulesVersion,1);assert.equal(state.defaults.skills.length,5);assert.equal(state.providers.length,0);
+ assert.equal(state.defaults.automaticCatalog,true);assert.equal(state.defaults.automaticQuality,true);assert.equal(state.defaults.rulesVersion,2);assert.equal(state.defaults.skills.length,5);assert.equal(state.providers.length,0);
  const geocoding=await (await fetch(origin+'/api/workspace/geocoding',{headers:{cookie}})).json();assert.equal(geocoding.config.provider,'opencage');assert.equal(geocoding.config.enabled,false);assert.equal(geocoding.credentialReady,false);
  const domain=await (await fetch(origin+'/api/workspace/domain',{headers:{cookie}})).json();assert.ok(domain.baseline.rules.some(r=>r.id==='domain.unknowns'));
  assert.equal((await fetch(origin+'/catalog-overview.js')).status,200);

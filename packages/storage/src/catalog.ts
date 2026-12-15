@@ -1,3 +1,4 @@
+import {localCalendarDate,sessionExpiry} from '../../contracts/src/catalog-lifecycle.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -141,19 +142,26 @@ export function catalogStorage(db: DatabaseSync) {
                 }
                 const existing=db.prepare('SELECT * FROM catalog_records WHERE id=? OR (provider_id=? AND kind=? AND identity_scope=? AND source_identity=?) LIMIT 1').get(id,input.providerId,input.kind,scope,sourceIdentity);
                 if(existing){const record=read(existing);if(record.providerId!==input.providerId||record.kind!==input.kind)throw new Error('Discovery identity conflict');db.exec('COMMIT');return {record,created:false};}
+                if(input.kind==='session'&&sessionExpiry(input.fields,localCalendarDate(new Date(now))).expired)throw Error('session_expired');
                 const record=write({id,kind:input.kind,providerId:input.providerId,locationId:input.locationId,offeringId:input.offeringId,fields:{...input.fields,...(sourceIdentity?{source_identity:sourceIdentity}:{})},onHold:true,discarded:false,expectedVersion:null,reason:input.reason},now);
                 db.exec('COMMIT');return {record,created:true};
             }catch(error){db.exec('ROLLBACK');throw error;}
         },
-        listCatalogRecords(providerId?: string) {
+        listCatalogRecords(providerId?: string,asOfDate=localCalendarDate()) {
             const records = db.prepare('SELECT * FROM catalog_records WHERE (? IS NULL OR provider_id=?) ORDER BY kind,updated_at DESC,id').all(providerId ?? null, providerId ?? null).map(read);
             const all = new Map(db.prepare('SELECT * FROM catalog_records').all().map(row => [String(row.id), read(row)]));
+            const lifecycle=new Map(records.filter(r=>r.kind==='session').map(r=>[r.id,sessionExpiry(r.fields,asOfDate)]));
             return records.map(record => {
                 const ancestors = [record, all.get(record.providerId), record.locationId ? all.get(record.locationId) : null, record.offeringId ? all.get(record.offeringId) : null];
                 const offering = record.offeringId ? all.get(record.offeringId) : null;
                 if (offering?.locationId)
                     ancestors.push(all.get(offering.locationId));
-                return { ...record, effectiveHold: ancestors.some(item => item?.onHold || item?.discarded), effectiveDiscarded: ancestors.some(item => item?.discarded) };
+                const dates=record.kind==='session'?lifecycle.get(record.id)!:{expired:false,expiryDate:null as string|null,asOfDate};
+                if(record.kind==='offering'){
+                    const children=records.filter(r=>r.kind==='session'&&r.offeringId===record.id&&!r.discarded);
+                    if(children.length&&children.every(r=>lifecycle.get(r.id)!.expired)){dates.expired=true;dates.expiryDate=children.map(r=>lifecycle.get(r.id)!.expiryDate!).sort().at(-1)!;}
+                }
+                return { ...record, ...dates, effectiveHold: ancestors.some(item => item?.onHold || item?.discarded), effectiveDiscarded: ancestors.some(item => item?.discarded) };
             });
         },
         catalogHistory(id: string) {

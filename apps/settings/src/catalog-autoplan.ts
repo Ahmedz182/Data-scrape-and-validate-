@@ -1,8 +1,9 @@
+import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {load} from 'cheerio';
 import {discoverStructuredData} from '../../../packages/crawler/src/structured-discovery.js';
 export interface CatalogCapture {pageVersionId:string;sourceUrl:string;snapshotHash:string;observedAt:number;html:string;document?:unknown;}
 export interface CatalogProposal {key:string;kind:'location'|'offering'|'session';parentLocation?:string;parentOffering?:string;fields:Record<string,unknown>;sources:CatalogCapture[];evidence:{field:string;source:CatalogCapture;snippet:string}[];gaps:string[];observations?:Record<string,string>;}
-export interface CatalogPlan {method:string;proposals:CatalogProposal[];warnings:string[];providerName?:string;}
+export interface CatalogPlan {method:string;proposals:CatalogProposal[];warnings:string[];providerName?:string;expiredSessionsSkipped?:number;expiredOfferingsSkipped?:number;}
 const normalize=(s:string)=>s.replace(/\s+/g,' ').trim();
 const money=(s:string)=>{const m=s.match(/\$([\d,]+(?:\.\d{2})?)/);return m?Number(m[1]!.replaceAll(',','')):/^free!?$/i.test(s.trim())?0:null;};
 const text=(capture:CatalogCapture)=>{const $=load(capture.html);$('script,style,nav,header,footer,noscript,template').remove();return normalize($('body').text());};
@@ -10,13 +11,14 @@ const safeLink=(href:string|undefined,base:string)=>{if(!href?.trim())return nul
 function root(c:CatalogCapture){const $=load(c.html);$('script,style,nav,header,footer,noscript,template').remove();return $;}
 const ref=(c:CatalogCapture)=>({pageVersionId:c.pageVersionId,sourceUrl:c.sourceUrl,snapshotHash:c.snapshotHash,observedAt:c.observedAt});
 export function proposalFields(p:CatalogProposal,method:string):Record<string,unknown>{return {...p.fields,source_url:p.sources[0]!.sourceUrl,raw_extraction:{method,sources:p.sources.map(ref),evidence:p.evidence.map(e=>({field:e.field,...ref(e.source),snippet:e.snippet})),gaps:p.gaps,observations:p.observations??{}}};}
-export function buildAutomaticCatalog(captures:CatalogCapture[]):CatalogPlan{
+export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCalendarDate()):CatalogPlan{
  const host=captures[0]?new URL(captures[0].sourceUrl).hostname.replace(/^www\./,''):'';
- if(host==='summeratsandyspring.org')return sandyPlan(captures);
- if(host==='ticcamp.com')return ticPlan(captures);
- if(host==='abracadabraalex.com')return alexPlan(captures);
- return structuredPlan(captures);
+ const plan=host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
+ const expiredSessions=new Set(plan.proposals.filter(p=>p.kind==='session'&&sessionExpiry(p.fields,asOfDate).expired).map(p=>p.key));
+ const expiredOfferings=new Set(plan.proposals.filter(p=>{if(p.kind!=='offering')return false;const children=plan.proposals.filter(c=>c.kind==='session'&&c.parentOffering===p.key);return children.length>0&&children.every(c=>expiredSessions.has(c.key));}).map(p=>p.key));
+ return {...plan,proposals:plan.proposals.filter(p=>!expiredSessions.has(p.key)&&!expiredOfferings.has(p.key)),expiredSessionsSkipped:expiredSessions.size,expiredOfferingsSkipped:expiredOfferings.size,warnings:[...plan.warnings,...(expiredSessions.size?[expiredSessions.size+' past sessions and '+expiredOfferings.size+' past-only offerings skipped (published end date before '+asOfDate+').']:[])]};
 }
+
 function sandyPlan(captures:CatalogCapture[]):CatalogPlan{
  const find=(path:string)=>captures.find(c=>new URL(c.sourceUrl).pathname.replace(/\/$/,'')===path.replace(/\/$/,''));
  const rates=find('/camp-experience/dates-rates/'),campus=find('/camp-experience/campus/');
@@ -98,7 +100,7 @@ function structuredPlan(captures:CatalogCapture[]):CatalogPlan{
   if(!activity){warnings.push('Activity classification is missing for '+c.name+'; configure it before creating the offering.');continue;}
   proposals.push({key:'jsonld:'+identity(entry),kind:'offering',parentLocation:location,fields:{...c.fields,activity,category:null},sources:[entry.page],evidence:[{field:'name',source:entry.page,snippet:c.name}],gaps:['Activity classification and category require review.','No complete price/schedule mapping was inferred from generic structured data.']});
  }
- for(const entry of entries.filter(e=>e.candidate.kind==='session')){const c=entry.candidate,offering=typeof c.observations.offeringId==='string'?proposals.find(p=>p.key==='jsonld:'+c.observations.offeringId&&p.kind==='offering'):undefined;if(!offering){warnings.push('Unresolved offering for '+c.name+'; no session parent was guessed.');continue;}const fields:Record<string,unknown>={...c.fields};for(const [from,to]of [['startDate','start_date'],['endDate','end_date']]as const){const value=c.observations[from];if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value))fields[to]=value;}proposals.push({key:'jsonld:'+identity(entry),kind:'session',parentLocation:offering.parentLocation!,parentOffering:offering.key,fields,sources:[entry.page],evidence:[{field:'name',source:entry.page,snippet:c.name}],gaps:['Times, availability and inherited eligibility need review.']});}
+ for(const entry of entries.filter(e=>e.candidate.kind==='session')){const c=entry.candidate,offering=typeof c.observations.offeringId==='string'?proposals.find(p=>p.key==='jsonld:'+c.observations.offeringId&&p.kind==='offering'):undefined;if(!offering){warnings.push('Unresolved offering for '+c.name+'; no session parent was guessed.');continue;}const fields:Record<string,unknown>={...c.fields};for(const [from,to]of [['startDate','start_date'],['endDate','end_date']]as const){const value=c.observations[from];const date=publishedCalendarDate(value);if(date)fields[to]=date;}proposals.push({key:'jsonld:'+identity(entry),kind:'session',parentLocation:offering.parentLocation!,parentOffering:offering.key,fields,sources:[entry.page],evidence:[{field:'name',source:entry.page,snippet:c.name}],gaps:['Times, availability and inherited eligibility need review.']});}
  if(!proposals.length)warnings.push('No supported automatic layout or linked structured records found. Review discovery or configure a recipe/connection; no facts were invented.');
  return{method:'structured-auto-v1',proposals:[...new Map(proposals.map(p=>[p.key,p])).values()],warnings};
 }

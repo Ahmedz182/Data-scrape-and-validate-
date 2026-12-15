@@ -58,3 +58,11 @@ New workspace plans carry minimal frozen UUID/name/version references for the se
 ## Reviewed structured-data discovery
 
 The workspace can inspect saved HTML for supported named JSON-LD nodes and review candidates before adding catalog records. Locations, offerings and sessions are added individually with explicit parent selection and start on hold. The source snapshot, page version, JSON-LD block/pointer, observed identity and unmapped observations are retained. This deterministic path is separate from AI fact drafts and does not imply complete Gaggle validation or provider completeness. See [the discovery workflow](SETTINGS_APP.md#discover-records-from-saved-pages).
+
+## Current and upcoming sessions
+
+Built-in rule baseline version 2 adds the operator's current-only session policy. A fixed session is expired only when a valid, published `end_date` is before today's date on the app's computer. Sessions ending today remain current. A past start with no verified end, undated sessions and ongoing sessions require investigation rather than an invented expiry. ISO date/time observations use their explicitly published calendar date.
+
+Automatic extraction skips past sessions and programs whose verified sessions are all past. Existing sessions and past-only offerings receive computed `expired`, `expiryDate` and `asOfDate` metadata, without a data migration, archive action or history rewrite. The default catalog filters, counts and offering price minima exclude expired records. Use **Expired** or **All records** to browse retained history. Editing a verified end date updates the derived status on the next read.
+
+Catalog snapshots omit expired sessions and past-only offerings by default. An explicit `includeExpired=true` on the catalog export includes history and its expiry metadata. The separate immutable approved-fact export retains its existing contract. Extraction and quality snapshots record the cutoff date; a saved quality report is stale after a date or rule-baseline change. No remote publishing is enabled by this rule.

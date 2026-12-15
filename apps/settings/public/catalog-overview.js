@@ -30,7 +30,7 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
     const source=resolved.get(key);if(source?.inherited)box.append(el('small','From '+source.source.name,'catalog-value-origin'));
     return box;
   };
-  const active=records.filter(r=>r.providerId===record.providerId&&!r.effectiveDiscarded);
+  const active=records.filter(r=>r.providerId===record.providerId&&!r.effectiveDiscarded&&!r.expired);
   const sessions=active.filter(r=>r.kind==='session'&&(record.kind==='offering'?r.offeringId===record.id:record.kind==='location'?r.locationId===record.id||r.satelliteIds.includes(record.id):true));
   const friendlyDate=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return s??'Not captured';return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(s+'T12:00:00Z'));};
   const dateWindow=()=>{if(record.kind==='session')return record.fields.is_perpetual?'Ongoing':[record.fields.start_date,record.fields.end_date].filter(Boolean).map(friendlyDate).join(' – ')||'Dates not captured';const dates=sessions.flatMap(s=>[s.fields.start_date,s.fields.end_date]).filter(Boolean).sort();return dates.length?[dates[0],dates.at(-1)].map(friendlyDate).join(' – '):'No dated sessions captured';};
