@@ -114,7 +114,7 @@ const rendered = await renderer.render('https://renderer-fixture.invalid/', {
 });
 if (!rendered.html.includes('Isolated renderer ready</div>'))
   throw new Error('Isolated JavaScript fixture failed');
-const directory = resolve('data/settings');
+const directory = resolve(process.env.SCRAPER_DATA_DIRECTORY??'data/settings');
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const temp = resolve(directory, '.browser-runtime-' + randomUUID() + '.tmp');
 try {

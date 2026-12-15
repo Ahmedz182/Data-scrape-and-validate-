@@ -9,10 +9,11 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  await env.call('sources','POST',{providerId:p.id,url:'https://example.com/',html:'<script type="application/ld+json">'+JSON.stringify(data)+'</script>'});
  const context=await browser.newContext();await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);
  const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(env.address.origin+'/#sources');await page.getByRole('button',{name:'Extract saved sources',exact:true}).waitFor();
- expect(await page.getByLabel('Build draft catalog after crawling').isChecked()).toBe(true);
+ await page.goto(env.address.origin+'/#sources');await page.getByText('Retry or recover older saved sources',{exact:true}).click();await page.getByRole('button',{name:'Extract saved sources',exact:true}).waitFor();
+ expect(await page.getByText('After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.',{exact:true}).isVisible()).toBe(true);
  await page.getByRole('button',{name:'Extract saved sources',exact:true}).click();
  await page.getByText('Drafts ready · review needed · 3 created · 0 already present · 2 need review',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'View quality results',exact:true}).click();await page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();expect(await page.locator('#workbench').innerText()).toContain('Automatic check');
  const off=env.db.listCatalogRecords(p.id).find(r=>r.kind==='offering')!,session=env.db.listCatalogRecords(p.id).find(r=>r.kind==='session')!;
  env.db.saveCatalogRecord({id:session.id,kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{...session.fields,pricing:{baseCost:300,unit:'PER_SESSION'}},expectedVersion:session.version});
  env.db.saveCatalogRecord({kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{name:'Cheaper week',pricing:{baseCost:200,unit:'PER_SESSION'}},expectedVersion:null});

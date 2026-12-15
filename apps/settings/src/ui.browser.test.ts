@@ -13,8 +13,8 @@ async function setup() {
   const directory = await mkdtemp(join(tmpdir(), 'settings-browser-'));
   const db = openStorage(join(directory, 'settings.sqlite'));
   let calls = 0;
-  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, verificationDependencies: {
-    fetch: async (_url, init) => init?.method === 'GET' ? Response.json({ id: 'fixture-model' }) : (calls++, Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] })),
+  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, connectionDiscovery:async()=>[{provider:'openai',executable:process.execPath,models:[{id:'fixture-model',label:'Fixture CLI model'}],apiModels:[{id:'fixture-model',label:'Fixture API model'}],modelSource:'Fixture discovery'}], verificationDependencies: {
+    fetch: async (_url, init) => init?.method === 'GET' ? (String(_url).endsWith('/v1/models')?Response.json({data:[{id:'gpt-account-fixture'}]}):Response.json({ id: 'fixture-model' })) : (calls++, Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] })),
     runCli: async input => input.args[0] === 'login' ? '' : (calls++, JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(facts) } }) + '\n' + JSON.stringify({ type: 'turn.completed' }))
   } });
   const address = await app.listen();
@@ -34,8 +34,8 @@ it.skipIf(!enabled)('saves a CLI connection, verifies sign-in, requires live con
     const { page } = env;
     await page.locator('input[name="kind"][value="cli"] + span').click();
     await page.locator('#profile-id').fill('codex-fixture');
-    await page.locator('#model').fill('fixture-model');
-    await page.locator('#executable').fill(process.execPath);
+    await page.locator('#model').selectOption('fixture-model');
+    expect(await page.locator('#executable').inputValue()).toBe(process.execPath);
     await page.locator('input[name="enabled"]').check();
     await page.locator('#save-profile').click();
     await page.waitForFunction(() => document.querySelector('#save-status')?.textContent?.includes('Saved.'));
@@ -64,7 +64,7 @@ it.skipIf(!enabled)('stores a session-only API key without displaying it and cle
   const env = await setup();
   try {
     const { page } = env;
-    await page.locator('#profile-id').fill('api-fixture'); await page.locator('#model').fill('fixture-model');
+    await page.locator('#profile-id').fill('api-fixture'); await page.locator('#model').selectOption('fixture-model');
     await page.locator('#api-key').fill('browser-private-fixture-key');
     await page.locator('input[name="enabled"]').check();
     await page.locator('#save-profile').click();
@@ -98,5 +98,15 @@ it.skipIf(!enabled)('runs local quality checks and downloads the report on deskt
   await env.page.setViewportSize({width:390,height:844});
   expect(await env.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(env.errors).toEqual([]);expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+},30000);
+
+it.skipIf(!enabled)('loads API models into the dropdown without generating a model response',async()=>{
+ const env=await setup();try{
+ await env.page.locator('#api-key').fill('private-model-list-fixture-key');await env.page.locator('#load-models').click();
+ await env.page.locator('#model option[value="gpt-account-fixture"]').waitFor({state:'attached'});await env.page.locator('#model').selectOption('gpt-account-fixture');
+ expect(env.calls()).toBe(0);expect(await env.page.locator('body').innerText()).not.toContain('private-model-list-fixture-key');
+ await env.page.locator('#save-profile').click();await env.page.waitForFunction(()=>document.querySelector('#save-status')?.textContent?.includes('Saved.'));
+ expect(env.db.listProviderProfiles()[0]?.profile.model).toBe('gpt-account-fixture');expect(env.errors).toEqual([]);
  }finally{await env.close();}
 },30000);

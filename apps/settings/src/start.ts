@@ -18,11 +18,12 @@ import {
 } from '../../../packages/storage/src/index.js';
 import { createSettingsServer } from './server.js';
 
+const dataDirectory = resolve(process.env.SCRAPER_DATA_DIRECTORY??'data/settings');
+const envPath=process.env.SCRAPER_DATA_DIRECTORY?resolve(dataDirectory,'.env'):resolve('.env');
 const environment = {
-  ...(existsSync('.env') ? parseEnv(readFileSync('.env', 'utf8')) : {}),
+  ...(existsSync(envPath) ? parseEnv(readFileSync(envPath, 'utf8')) : {}),
   ...process.env
 };
-const dataDirectory = resolve('data/settings');
 await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
 await chmod(dataDirectory, 0o700);
 const storage = openStorage(resolve(dataDirectory, 'settings.sqlite'));

@@ -384,7 +384,8 @@ function sources(root) {
         'field-note'
       )
     );
-  check(c,'Build draft catalog after crawling','autoExtract',true);
+  c.append(el('p','After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.','catalog-notice'));
+  const automatic=el('input');automatic.type='hidden';automatic.name='autoExtract';automatic.value='true';c.append(automatic);
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Crawl limits · optional'));
   c.append(limits);
@@ -438,7 +439,7 @@ function sources(root) {
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
         consent: true,
-        autoExtract:form.elements.autoExtract.checked,renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
+        autoExtract:true,renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
       });
       providerId = result.providerId;
       await refresh();
@@ -463,9 +464,11 @@ function sources(root) {
   const draftCatalog = panel('Catalog extraction',root);
   const report=state.automaticCatalog;
   const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction needs configuration',failed:'Extraction failed',cancelled:'Extraction cancelled'};
-  draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?'Building held drafts…':'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?({extracting:'Extracting saved pages…',building_catalog:'Creating catalog drafts…',checking_quality:'Checking catalog quality…'}[report.stage]??'Building held drafts…'):'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  if(report?.quality){const q=report.quality;draftCatalog.append(el('p',q.state==='completed'?'Quality checked automatically · '+q.records+' records · '+q.errors+' errors · '+q.reviewItems+' items to review':'Quality check: '+q.state,'catalog-notice'));if(q.state==='completed')draftCatalog.append(button('View quality results',()=>{location.hash='#quality';}));}
   for(const warning of report?.warnings??[]) draftCatalog.append(el('p',warning,'catalog-notice'));
-  draftCatalog.append(button('Extract saved sources',async()=>{
+  const recovery=el('details',undefined,'catalog-advanced');recovery.append(el('summary','Retry or recover older saved sources'));draftCatalog.append(recovery);
+  recovery.append(button('Extract saved sources',async()=>{
     notify('Building held drafts from saved sources…');
     await api('catalog/extract','POST',{providerId,consent:true});
     await refresh();
@@ -1593,6 +1596,9 @@ function review(root) {
   );
 }
 function model(root) {
+  const defaults=panel('Built-in rules & skills',root);defaults.append(el('p','Your Gaggle rules are included by default. Crawling automatically runs supported catalog extraction; all new records stay on hold for review.'));
+  for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));defaults.append(row);}
+
   const p = panel('Current model & rules', root);
   p.append(
     el(
@@ -1631,19 +1637,21 @@ setInterval(() => {
 }, 2500);
 
 function quality(root) {
-  if (needProvider(root)) return;
-  const owner=providerId;
-  const section=panel('Catalog quality', root);
-  section.append(el('p','Check stored and inherited values against the supplied domain rules. Missing information needs investigation. Checks do not change records or publish data.'));
-  section.append(button('Run quality checks',async()=>{
-    const report=await api('catalog/quality?providerId='+encodeURIComponent(owner));
-    if(providerId!==owner||route!=='quality')return;
-    const results=panel('Quality results',root);
-    results.append(el('p',`${report.records} records · ${report.errors} errors · ${report.reviewItems} items to investigate`));
+  if(needProvider(root))return;
+  const owner=providerId,section=panel('Catalog quality',root);
+  section.append(el('p','Quality runs automatically after catalog creation. It checks stored and inherited values, source gaps and supported domain rules. Drafts stay on hold for review.'));
+  let results;
+  const show=(report,automatic=false)=>{
+    if(providerId!==owner||route!=='quality'||!root.isConnected)return;
+    results?.remove();results=panel('Quality results',root);
+    if(automatic)results.append(el('p','Automatic check · '+new Date(report.checkedAt).toLocaleString()));
+    results.append(el('p',report.records+' records · '+report.errors+' errors · '+report.reviewItems+' items to investigate'));
+    if(report.stale)results.append(el('p','The catalog has changed since this check. Recheck to include your latest edits.','catalog-notice'));
     for(const limit of report.limits)results.append(el('p',limit,'notice'));
-    table(['Record','Field','Status','Finding'],report.issues.map(i=>[
-      state.records.find(r=>r.id===i.recordId)?.fields.name??i.recordId,i.field,i.severity,i.message
-    ]),results);
+    table(['Record','Field','Status','Finding'],report.issues.map(i=>[state.records.find(r=>r.id===i.recordId)?.fields.name??i.recordId,i.field,i.severity,i.message]),results);
     results.append(button('Download quality report',()=>download(report,'catalog-quality.json')));
-  }));
+  };
+  section.append(button('Run quality checks',async()=>show(await api('catalog/quality?providerId='+encodeURIComponent(owner)))));
+  if(state.automaticCatalog?.quality?.state==='completed')run(async()=>show(await api('catalog/quality/latest?providerId='+encodeURIComponent(owner)),true));
+  else section.append(el('p','The next completed crawl will create and check its catalog automatically. You can also recheck existing records here.','muted'));
 }

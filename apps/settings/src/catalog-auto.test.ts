@@ -32,7 +32,7 @@ it('automatically extracts after a URL-only crawl and reports unsupported source
  const env=await workspaceFixture(async url=>new Response(url.endsWith('robots.txt')?'User-agent: *\nAllow: /':'<html>'+structured+'</html>',{headers:{'content-type':url.endsWith('robots.txt')?'text/plain':'text/html'}}));
  try{const c=await env.call('collect','POST',{url:'https://example.com/',maxPages:1,maxDepth:0,consent:true});expect(c.status).toBe(202);
  let state:any;for(let n=0;n<150;n++){state=(await env.call('state?providerId='+c.data.providerId)).data;if(state.automaticCatalog&&state.runs.every((r:any)=>!r.active))break;await new Promise(r=>setTimeout(r,20));}
- expect(state.automaticCatalog.state).toBe('review_needed');expect(state.automaticCatalog.created).toBe(3);expect(env.calls()).toBe(0);
+ expect(state.automaticCatalog.state).toBe('review_needed');expect(state.automaticCatalog.created).toBe(3);expect(state.automaticCatalog.quality).toMatchObject({state:'completed',records:4,errors:0});expect(state.automaticCatalog.quality.reviewItems).toBeGreaterThan(0);const quality=(await env.call('catalog/quality/latest?providerId='+c.data.providerId)).data;expect(quality.stale).toBe(false);expect(quality.extractionId).toBe(state.automaticCatalog.id);expect(quality.recordVersions).toHaveLength(4);expect(env.calls()).toBe(0);
  const other=(await env.call('catalog','POST',{kind:'provider',fields:{name:'Other',website_url:'https://other.example'},expectedVersion:null})).data;
  const result=await env.call('catalog/extract','POST',{providerId:other.id,consent:true});expect(result.data.state).toBe('needs_configuration');expect(result.data.created).toBe(0);
  }finally{await env.close();}
@@ -43,9 +43,9 @@ it('does not let repeated navigation consume the remaining crawl budget',async()
   visited.push(url);if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');
   return new Response(url==='https://cedar.example/'?'<h1>Home</h1><a href="/about">About</a>':url.endsWith('/about')?'<h1>About</h1><a href="/">Home</a><a href="/about">About</a><a href="/program">Program</a>':'<h1>Program</h1>',{headers:{'content-type':'text/html'}});
  });
- try{const c=await env.call('collect','POST',{url:'https://cedar.example/',maxPages:3,maxDepth:2,autoExtract:false,consent:true});
+ try{const c=await env.call('collect','POST',{url:'https://cedar.example/',maxPages:3,maxDepth:2,consent:true});
  let state:any;for(let n=0;n<250;n++){state=(await env.call('state?providerId='+c.data.providerId)).data;if(state.runs.every((r:any)=>!r.active))break;await new Promise(r=>setTimeout(r,20));}
- expect(state.sources).toHaveLength(3);expect(visited).toContain('https://cedar.example/program');expect(state.automaticCatalog).toBeNull();
+ expect(state.sources).toHaveLength(3);expect(visited).toContain('https://cedar.example/program');expect(state.automaticCatalog.state).toBe('needs_configuration');
  }finally{await env.close();}
 });
 
@@ -53,4 +53,14 @@ it('leaves an unknown activity unresolved instead of assigning a default class',
  const html='<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Place','@id':'https://example.com/#venue',name:'Venue'},{'@type':'Course',name:'Mystery activity',location:{'@id':'https://example.com/#venue'}}]})+'</script>';
  const result=buildAutomaticCatalog([{...capture('/',html),sourceUrl:'https://example.com/'}]);
  expect(result.proposals.map(p=>p.kind)).toEqual(['location']);expect(result.warnings.join(' ')).toContain('Activity classification is missing');
+});
+it('ships the rule baseline and skills by default and records their immutable version on automatic extraction',async()=>{
+ const env=await workspaceFixture();try{
+ const disabled=await env.call('collect','POST',{url:'https://example.com',consent:true,autoExtract:false});expect(disabled.status).toBe(400);expect(env.crawls()).toBe(0);
+ const state=(await env.call('state')).data;expect(state.defaults.automaticCatalog).toBe(true);expect(state.defaults.skills.map((s:any)=>s.id)).toContain('provider-catalog');
+ const domain=(await env.call('domain')).data;expect(domain.baseline.rules.some((r:any)=>r.id==='domain.unknowns')).toBe(true);
+ const p=(await env.call('catalog','POST',{kind:'provider',fields:{name:'Default rules',website_url:'https://example.com'},expectedVersion:null})).data;
+ const report=(await env.call('catalog/extract','POST',{providerId:p.id,consent:true})).data;
+ expect(report.defaultsHash).toBe(state.defaults.hash);expect(env.db.getConfiguration(report.defaultsHash)).toBeDefined();
+ }finally{await env.close();}
 });

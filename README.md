@@ -187,3 +187,7 @@ Bounded crawl management CI passed at `fa049e0`. Added cached robots.txt retriev
 ## Acceptance follow-up
 
 CI #139 passed typecheck and unit tests; browser installation failed on Ubuntu 26.04. Browser CI now targets Ubuntu 24.04. Managed workers reject missing or mismatched immutable HTTP, discovery and browser-limit policies before fetching. Trusted platform digests, complete policy binding (including browser digest and pacing), OS-level egress isolation and successful real Chromium CI remain acceptance blockers. Browser rendering remains experimental.
+
+## Installable macOS app
+
+`npm run desktop:build` creates a native Mac app and drag-to-install disk image with Node 24, the Gaggle rules and extraction playbooks included. Installed users open the app without npm or a terminal. URL crawling automatically builds held catalog records and runs quality checks; older-source retries are secondary recovery actions. See [Desktop app](docs/DESKTOP_APP.md) for workspace storage, protected-tool setup and signing limits.
