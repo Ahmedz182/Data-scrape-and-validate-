@@ -1,0 +1,88 @@
+name: Publish macOS installer
+on:
+  push:
+    branches: [codex/structured-validation]
+    paths:
+      - .github/workflows/release-macos.yml
+      - docs/releases/v0.1.0.md
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-release-v0.1.0
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          architecture: arm64
+      - name: Confirm Apple Silicon build
+        run: node -e "if(process.arch!=='arm64')throw Error('An Apple Silicon runner is required')"
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=1
+      - run: npm run desktop:build
+      - run: node scripts/smoke-desktop.mjs
+      - name: Prepare verified release files
+        working-directory: dist/macos
+        run: |
+          shasum -a 256 Scraper-arm64.dmg > SHA256SUMS.txt
+          cp ../../docs/releases/v0.1.0.md release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer-arm64
+          path: |
+            dist/macos/Scraper-arm64.dmg
+            dist/macos/SHA256SUMS.txt
+            dist/macos/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer-arm64
+      - name: Verify installer checksum
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Wait for the source CI checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id=""
+          for attempt in 1 2 3 4 5 6; do
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$run_id" ]; then break; fi
+            sleep 5
+          done
+          test -n "$run_id"
+          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status
+      - name: Publish the public preview download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v0.1.0
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release-status.json 2>/dev/null; then
+            if [ "$(jq -r '.isDraft' release-status.json)" != "true" ]; then
+              echo "This release is already public; published assets are left unchanged."
+              exit 0
+            fi
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Scraper 0.1.0 · macOS preview" --notes-file release-notes.md --draft --prerelease
+          fi
+          gh release upload "$RELEASE_TAG" Scraper-arm64.dmg SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
