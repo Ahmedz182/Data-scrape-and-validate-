@@ -183,6 +183,7 @@ function crawlDuration(run){
 function crawlStarted(run){const n=el('div',undefined,'crawl-timestamp');n.append(crawlTime(run.startedAt,run.createdAt==null?'Not recorded':'Not started'));if(run.finishedAt!=null){const end=el('small');end.append('Ended ',crawlTime(run.finishedAt));n.append(end);}return n;}
 function crawlState(run){
  if(run.operationStatus==='extracting')return 'Building catalog drafts';
+ if(run.state==='completed'&&run.failureCodes?.includes('robots_disallowed'))return 'Completed · restricted URLs skipped';
  if(run.state==='failed'&&run.recovered===run.failed&&run.failed>0)return 'Earlier gaps recovered';
  if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return run.done>0?'Saved with gaps · robots restricted':'Stopped by robots check';
  if(run.needsBrowser)return run.state==='completed'?'HTML saved · JavaScript rendering needed':run.state+' · JavaScript rendering needed';
@@ -506,7 +507,7 @@ function sources(root) {
   crawl.classList.add('crawl-progress');
   crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts active crawling.','field-note'));
   if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older crawls have no recorded start or end time. New crawls record both.','field-note'));
-  if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','A robots check stopped a request. Check the website’s rules before starting another crawl. ','catalog-notice');const link=el('a','View robots rules');link.href=new URL('/robots.txt',provider.website).href;link.target='_blank';link.rel='noreferrer';note.append(link);crawl.append(note);}
+  if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','The site restricts some URLs. For a blocked starting page, new website crawls try the homepage if depth and page limits allow. Open Details to see skipped URLs. ','catalog-notice');const link=el('a','View robots rules');link.href=new URL('/robots.txt',provider.website).href;link.target='_blank';link.rel='noreferrer';note.append(link);crawl.append(note);}
   const needsBrowser = state.sources.filter(
     (s) => s.classification === 'dynamic_candidate'
   ).length;

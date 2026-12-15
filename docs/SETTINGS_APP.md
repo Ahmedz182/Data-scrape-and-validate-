@@ -219,3 +219,7 @@ A robots check is displayed explicitly in the progress table and per-page detail
 ## Crawl capacity
 
 New URL collections default to 500 pages, configurable up to 1,000 across the website and linked booking portals. Smaller explicit budgets remain available. Saved-source and job views expose up to 1,000 recent entries. Automatic extraction can examine 1,000 saved sources within a 60 MB total read budget and create up to 1,000 held records. Read/record limits produce explicit review warnings; saved captures are retained. A page budget does not guarantee complete website coverage: robots restrictions, unreadable pages, link depth and published data still affect collection.
+
+### Restricted starting URLs
+
+If a website crawl starts on a restricted path, the collector skips that URL and tries the same HTTPS origin’s homepage once when the page budget and discovery depth allow. The homepage and any discovered links go through the normal robots and network checks. This fallback never expands a linked booking portal’s scope. A run with saved sources and only robots exclusions shows **Completed · restricted URLs skipped**. Details retain the unread URLs. A site that permits no pages still reports a stopped crawl.

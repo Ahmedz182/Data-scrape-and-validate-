@@ -135,12 +135,28 @@ export async function collectWebsite(options: {
     // All website and portal jobs share this total page/attempt budget and one cancellation signal.
     for (let n = 0; n < Number(collection.maxPages) * 2 && running(); n++) {
       const candidates = groupIds();
-      const current = candidates.find((id) =>
+      let current = candidates.find((id) =>
         db
           .listCrawlJobs(id)
           .some((j) => j.state === 'queued' || j.state === 'leased')
       );
-      if (!current) break;
+      if (!current) {
+        // A blocked seed cannot supply discovery links. Only restart discovery at
+        // the original website root, never at a booking portal or an alternate path.
+        const jobs = db.listCrawlJobs(rootRunId);
+        const seed = jobs[0];
+        if (jobs.length !== 1 || !seed || seed.state !== 'failed' ||
+            seed.failureCode !== 'robots_disallowed' || Number(collection.maxDepth) < 1 ||
+            count() >= Number(collection.maxPages) || portals().length) break;
+        const url = new URL(String(seed.url));
+        if (url.pathname === '/' || url.protocol !== 'https:' ||
+            url.origin !== websiteOrigins[0]) break;
+        db.enqueueJob({
+          id: randomUUID(), runId: rootRunId, providerId,
+          url: url.origin + '/', maxAttempts: rootPolicy.discovery.maxAttempts, now: Date.now()
+        });
+        current = rootRunId;
+      }
       const portal = portals().find((p) => p.id === current),
         stored = db.getRun(current)!;
       const policy = JSON.parse(String(stored.json));
@@ -287,7 +303,7 @@ export async function collectWebsite(options: {
         rootRunId,
         jobs.some((j) => ['queued', 'leased'].includes(String(j.state)))
           ? 'paused'
-          : jobs.some((j) => j.state === 'failed')
+          : !jobs.some((j) => j.state === 'done') || jobs.some((j) => j.state === 'failed' && j.failureCode !== 'robots_disallowed')
             ? 'failed'
             : 'completed'
       );
