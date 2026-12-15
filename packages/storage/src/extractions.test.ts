@@ -151,6 +151,6 @@ it('upgrades a populated v6 database without losing crawler history', async () =
       expect(upgraded.saveExtractionRevision(result.snapshot).inserted).toBe(true);
     } finally { upgraded.close(); }
     const inspect = new DatabaseSync(path);
-    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(17); } finally { inspect.close(); }
+    try { expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(18); } finally { inspect.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

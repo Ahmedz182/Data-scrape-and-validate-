@@ -526,3 +526,19 @@ it.skipIf(!enabled)(
   },
   30000
 );
+it.skipIf(!enabled)('shows crawl start/end times, a live active clock and explicit robots failures on desktop and mobile',async()=>{
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ const env=await workspaceFixture(async url=>{if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');await gate;return new Response('<h1>Summer programs</h1>',{headers:{'content-type':'text/html'}});});
+ const browser=await chromium.launch({headless:true,chromiumSandbox:true});
+ try{
+ const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Summer timing',website_url:'https://example.com'},expectedVersion:null});const now=Date.now();
+ const {createConfigurationSnapshot}=await import('../../../packages/configuration/src/index.js');const hash=env.db.saveConfiguration(createConfigurationSnapshot({timingFixture:true}));
+ for(let n=0;n<2;n++){const id='failed-timing-'+n,start=now-60000-n*30000;env.db.createRun({id,providerId:p.id,configurationHash:hash});env.db.registerWorkspaceRun(id,start);env.db.enqueueJob({id:'page-timing-'+n,runId:id,providerId:p.id,url:'https://example.com/npssummer',maxAttempts:1,now:start});env.db.setWorkspaceRunState(id,'running',start);const lease=env.db.claimJob(start,10000,id)!;env.db.finishJob('page-timing-'+n,String(lease.lease_token),start+2000,false,0,'robots_disallowed');env.db.setWorkspaceRunState(id,'failed',start+2000);}
+ const fresh=(await env.call('runs','POST',{providerId:p.id,seedUrl:'https://example.com/current',maxPages:1,maxDepth:0,consent:true})).data;await env.call('run/control','POST',{providerId:p.id,id:fresh.id,action:'start',consent:true});
+ const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Karachi'});await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(env.address.origin+'/#sources');await page.getByRole('columnheader',{name:'Started / ended',exact:true}).waitFor();
+ expect(await page.getByText('Stopped by robots check',{exact:true}).count()).toBe(2);expect(await page.locator('.crawl-timestamp time').count()).toBe(5);expect(await page.getByText('Times shown in Asia/Karachi. Duration counts active crawling.',{exact:true}).isVisible()).toBe(true);
+ const clock=page.locator('[data-crawl-elapsed]');const before=await clock.innerText();await page.waitForTimeout(2100);expect(await clock.innerText()).not.toBe(before);
+ await page.getByRole('row').filter({hasText:'Stopped by robots check'}).first().getByRole('button',{name:'Details',exact:true}).click();await page.getByRole('heading',{name:'Crawl details',exact:true}).waitFor();expect(await page.locator('.crawl-run-facts').innerText()).toContain('2s');expect(await page.locator('.crawl-run-facts time').count()).toBe(3);
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);release();for(let n=0;n<100;n++){if(env.db.getWorkspaceRunState(fresh.id)==='completed')break;await new Promise(r=>setTimeout(r,20));}expect(env.db.getWorkspaceRunState(fresh.id)).toBe('completed');expect(errors).toEqual([]);
+ }finally{release();await browser.close();await env.close();}
+},30000);

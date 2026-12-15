@@ -209,3 +209,9 @@ Original files and escaped page-aware text transcripts are saved separately with
 The reader runs in a pinned Linux container with no network, no host mounts, a read-only root, non-root user, dropped capabilities, no-new-privileges, a pinned seccomp policy and cancellation cleanup. Limits are 8 MB input, 40 PDF pages, 16 megapixels per image, 250,000 text characters, 60 seconds, 512 MB RAM and bounded temporary storage. PDF scripts, links and attachments are not executed or followed. OCR wording must be checked against the preserved original, particularly for dates, prices and tables.
 
 Crawl history retains its original outcome. The progress screen reports aggregate saved coverage for requested URLs, per-run failures and later recoveries. A website's 404 file links remain unread; successful parsing cannot repair files missing from the source website.
+
+## Crawl timing and stopped requests
+
+Sources & crawls shows each run's start and end date/time in the browser's local timezone, plus active crawling duration. The clock updates while collection runs. Pauses and automatic catalog/quality work are excluded. Details shows the created/start/end times and run ID. Interrupted app sessions display only known duration as a lower bound. Database schema 18 adds these nullable timing fields; older runs keep their original results and show Not recorded rather than invented timestamps.
+
+A robots check is displayed explicitly in the progress table and per-page details. A website can disallow the requested path even when its homepage is public. The crawler and optional fallback retain these restrictions. Repeated attempts preserve separate run history.

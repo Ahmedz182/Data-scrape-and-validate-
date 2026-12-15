@@ -208,14 +208,15 @@ export function workspaceStorage(db: DatabaseSync) {
         'INSERT INTO workspace_manual_sources(page_id) VALUES (?)'
       ).run(pageId);
     },
-    registerWorkspaceRun(id: string) {
+    registerWorkspaceRun(id: string, now=Date.now()) {
       db.prepare(
-        "INSERT INTO workspace_runs(run_id,state) VALUES (?,'paused')"
-      ).run(id);
+        "INSERT INTO workspace_runs(run_id,state,created_at,elapsed_ms) VALUES (?,'paused',?,0)"
+      ).run(id,now);
     },
     setWorkspaceRunState(
       id: string,
-      state: 'running' | 'paused' | 'cancelled' | 'completed' | 'failed'
+      state: 'running' | 'paused' | 'cancelled' | 'completed' | 'failed',
+      now=Date.now()
     ) {
       if (
         !['running', 'paused', 'cancelled', 'completed', 'failed'].includes(
@@ -223,31 +224,38 @@ export function workspaceStorage(db: DatabaseSync) {
         )
       )
         throw new Error('Invalid run state');
+      if(!Number.isSafeInteger(now)||now<0)throw Error('Invalid run time');
+      const previous=db.prepare('SELECT * FROM workspace_runs WHERE run_id=?').get(id);
+      if(!previous)throw Error('Unknown workspace run');
+      if(previous.state===state)return;
       if (state === 'cancelled')
-        db.prepare(
-          "UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE run_id=? AND state IN ('queued','leased')"
-        ).run(id);
-      db.prepare('UPDATE workspace_runs SET state=? WHERE run_id=?').run(
-        state,
-        id
-      );
+        db.prepare("UPDATE crawl_jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE run_id=? AND state IN ('queued','leased')").run(id);
+      let elapsed=previous.elapsed_ms===null?0:Number(previous.elapsed_ms);
+      if(previous.state==='running'&&previous.last_started_at!==null)elapsed+=Math.max(0,now-Number(previous.last_started_at));
+      const started=previous.started_at??(state==='running'?now:null),finished=['completed','failed','cancelled'].includes(state)?now:null;
+      db.prepare('UPDATE workspace_runs SET state=?,started_at=?,finished_at=?,last_started_at=?,elapsed_ms=? WHERE run_id=?').run(state,started,finished,state==='running'?now:null,elapsed,id);
     },
     recoverWorkspaceRuns() {
-      db.prepare(
-        "UPDATE workspace_runs SET state='paused' WHERE state='running'"
-      ).run();
+      // A restart cannot establish when the previous process stopped. Keep known time as a lower bound.
+      db.prepare("UPDATE workspace_runs SET state='paused',last_started_at=NULL,timing_interrupted=1 WHERE state='running'").run();
     },
-    listWorkspaceRuns(providerId: string) {
+    listWorkspaceRuns(providerId: string,now=Date.now()) {
       return db
         .prepare(
           `SELECT r.id,r.configuration_hash AS configurationHash,w.state,
+      w.created_at AS createdAt,w.started_at AS startedAt,w.finished_at AS finishedAt,w.elapsed_ms AS elapsedMs,w.last_started_at AS lastStartedAt,w.timing_interrupted AS timingInterrupted,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id) AS total,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='done') AS done,
       (SELECT count(*) FROM crawl_jobs j WHERE j.run_id=r.id AND j.state='failed') AS failed,
       (SELECT count(*) FROM crawl_jobs j JOIN workspace_page_classifications c ON c.page_id=j.id WHERE j.run_id=r.id AND c.kind='dynamic_candidate') AS needsBrowser
       FROM crawl_runs r JOIN workspace_runs w ON w.run_id=r.id WHERE r.provider_id=? ORDER BY r.rowid DESC LIMIT 100`
         )
-        .all(providerId);
+        .all(providerId).map(row=>({
+          id:String(row.id),configurationHash:String(row.configurationHash),state:String(row.state),total:Number(row.total),done:Number(row.done),failed:Number(row.failed),needsBrowser:Number(row.needsBrowser),
+          createdAt:row.createdAt===null?null:Number(row.createdAt),startedAt:row.startedAt===null?null:Number(row.startedAt),finishedAt:row.finishedAt===null?null:Number(row.finishedAt),
+          elapsedMs:row.elapsedMs===null?null:Number(row.elapsedMs)+(row.state==='running'&&row.lastStartedAt!==null?Math.max(0,now-Number(row.lastStartedAt)):0),
+          timingAsOf:now,timingStatus:row.createdAt===null?'legacy':row.timingInterrupted?'interrupted':'recorded'
+        }));
     },
     crawlCoverage(providerId:string){
       const rows=db.prepare('SELECT url,MAX(rowid) latest FROM crawl_jobs WHERE provider_id=? GROUP BY url').all(providerId);

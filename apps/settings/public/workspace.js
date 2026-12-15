@@ -167,6 +167,28 @@ function table(headers, rows, parent) {
   wrap.append(t);
   parent.append(wrap);
 }
+function crawlTime(value,empty='Not recorded'){
+ if(typeof value!=='number'||!Number.isFinite(value))return el('span',empty,'muted');
+ const date=new Date(value),node=el('time',date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'}));node.dateTime=date.toISOString();node.title=date.toLocaleString()+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone;return node;
+}
+function crawlDurationText(ms){const seconds=Math.max(0,Math.floor(ms/1000)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);return hours?hours+'h '+minutes+'m '+seconds%60+'s':minutes?minutes+'m '+seconds%60+'s':seconds+'s';}
+function crawlDuration(run){
+ if(run.timingStatus==='legacy'||run.elapsedMs==null)return el('span','Not recorded','muted');
+ if(run.startedAt==null)return el('span','Not started','muted');
+ const n=el('span',(run.timingStatus==='interrupted'?'≥ ':'')+crawlDurationText(run.elapsedMs),'crawl-duration');
+ n.title=run.timingStatus==='interrupted'?'Known active time only; a previous app session was interrupted.':'Active crawling time; excludes pauses and catalog/quality checks.';
+ if(run.state==='running'){n.dataset.crawlElapsed=String(run.elapsedMs);n.dataset.crawlAsOf=String(run.timingAsOf);n.dataset.crawlInterrupted=String(run.timingStatus==='interrupted');}
+ return n;
+}
+function crawlStarted(run){const n=el('div',undefined,'crawl-timestamp');n.append(crawlTime(run.startedAt,run.createdAt==null?'Not recorded':'Not started'));if(run.finishedAt!=null){const end=el('small');end.append('Ended ',crawlTime(run.finishedAt));n.append(end);}return n;}
+function crawlState(run){
+ if(run.operationStatus==='extracting')return 'Building catalog drafts';
+ if(run.state==='failed'&&run.recovered===run.failed&&run.failed>0)return 'Earlier gaps recovered';
+ if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return 'Stopped by robots check';
+ if(run.needsBrowser)return run.state==='completed'?'HTML saved · JavaScript rendering needed':run.state+' · JavaScript rendering needed';
+ return run.state==='failed'&&run.done>0?'Saved with gaps':run.state;
+}
+
 function actions(...items) {
   const n = el('div', undefined, 'row-actions');
   n.append(...items);
@@ -479,6 +501,10 @@ function sources(root) {
   draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
   const crawl = panel('Crawl progress', root);
   if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested URLs have a saved source across these crawls. '+state.coverage.unread+' remain unread. This is coverage of requested URLs, not a claim that the whole website was captured.','catalog-notice'));
+  crawl.classList.add('crawl-progress');
+  crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts active crawling.','field-note'));
+  if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older crawls have no recorded start or end time. New crawls record both.','field-note'));
+  if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','A robots check stopped a request. Check the website’s rules before starting another crawl. ','catalog-notice');const link=el('a','View robots rules');link.href=new URL('/robots.txt',provider.website).href;link.target='_blank';link.rel='noreferrer';note.append(link);crawl.append(note);}
   const needsBrowser = state.sources.filter(
     (s) => s.classification === 'dynamic_candidate'
   ).length;
@@ -528,13 +554,9 @@ function sources(root) {
     notify('Source saved.');
   });
   table(
-    ['State', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
+    ['State','Started / ended','Duration', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
     state.runs.map((r) => [
-      r.operationStatus==='extracting'?'Building catalog drafts':r.needsBrowser
-        ? r.state === 'completed'
-          ? 'HTML saved · JavaScript rendering needed'
-          : r.state + ' · JavaScript rendering needed'
-        : r.state==='failed' && r.recovered===r.failed && r.failed>0?'Earlier gaps recovered':r.state==='failed' && r.done>0?'Saved with gaps':r.state,
+      crawlState(r),crawlStarted(r),crawlDuration(r),
       r.done + ' / ' + r.total,
       r.failed,
       r.recovered??0,
@@ -638,9 +660,10 @@ function sources(root) {
     pages
   );
   if (detail) {
-    const d = panel('Source details', root);
+    const d = panel(detail.jobs?'Crawl details':'Source details', root);
     if(detail.jobs) {
-      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File exceeded the byte budget',robots_disallowed:'Website robots rules do not allow this request',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
+      if(detail.run){const r=detail.run,facts=el('dl',undefined,'crawl-run-facts');for(const [label,value] of [['Created',crawlTime(r.createdAt)],['Started',crawlTime(r.startedAt)],['Ended',crawlTime(r.finishedAt,r.state==='running'?'Still running':r.state==='paused'?'Paused':'Not recorded')],['Active duration',crawlDuration(r)]]){const pair=el('div');pair.append(el('dt',label),el('dd'));pair.lastChild.append(value);facts.append(pair);}d.append(el('p','Run '+r.id,'field-note'),facts);if(r.timingStatus==='interrupted')d.append(el('p','An earlier app session was interrupted. The duration is a lower bound.','field-note'));}
+      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File exceeded the byte budget',robots_disallowed:'Stopped by the website robots rules or an unreadable robots file',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
       table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later crawl':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
     }
     d.append(
@@ -1622,6 +1645,7 @@ function model(root) {
   );
   if (detail) p.append(pre(detail));
 }
+setInterval(()=>{for(const node of document.querySelectorAll('[data-crawl-elapsed]')){const elapsed=Number(node.dataset.crawlElapsed)+Math.max(0,Date.now()-Number(node.dataset.crawlAsOf));node.textContent=(node.dataset.crawlInterrupted==='true'?'≥ ':'')+crawlDurationText(elapsed);}},1000);
 window.addEventListener('hashchange', () => run(navigate));
 await navigate();
 // Poll only while work is active, and preserve forms and detailed review state.

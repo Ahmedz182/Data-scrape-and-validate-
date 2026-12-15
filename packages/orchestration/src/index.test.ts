@@ -251,7 +251,7 @@ it('migrates a populated v8 database and protects job identity from mutation', a
     scheduleExtraction(reopened, request);
     const inspect = new DatabaseSync(env.path);
     try {
-      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(17);
+      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(18);
       expect(() => inspect.exec("UPDATE extraction_jobs SET adapter_id='other'")).toThrow('Immutable extraction job identity');
     } finally { inspect.close(); }
     expect((await processNextExtraction(reopened, env.snapshots, fixture, options)).state).toBe('done');

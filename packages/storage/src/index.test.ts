@@ -181,7 +181,7 @@ it('migrates v14 sources without changing snapshots and scopes derived page clas
     db.close();
     const old = new DatabaseSync(path);
     old.exec(
-      'DROP TABLE google_place_cache; DROP TABLE workspace_page_classifications; ALTER TABLE crawl_jobs DROP COLUMN failure_code; ALTER TABLE page_observations DROP COLUMN document_json; PRAGMA user_version=14;'
+      'ALTER TABLE workspace_runs DROP COLUMN created_at; ALTER TABLE workspace_runs DROP COLUMN started_at; ALTER TABLE workspace_runs DROP COLUMN finished_at; ALTER TABLE workspace_runs DROP COLUMN last_started_at; ALTER TABLE workspace_runs DROP COLUMN elapsed_ms; ALTER TABLE workspace_runs DROP COLUMN timing_interrupted; DROP TABLE google_place_cache; DROP TABLE workspace_page_classifications; ALTER TABLE crawl_jobs DROP COLUMN failure_code; ALTER TABLE page_observations DROP COLUMN document_json; PRAGMA user_version=14;'
     );
     old.close();
     db = openStorage(path);

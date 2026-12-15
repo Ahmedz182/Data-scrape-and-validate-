@@ -351,8 +351,10 @@ export function createWorkspaceService(options: {
                           (p) => p.id === child.id && p.rootRunId === row.id
                         )
                     );
+                  const jobs=[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id)));
                   return {
                     ...row,
+                    failureCodes:[...new Set(jobs.filter(j=>j.state==='failed'&&j.failureCode).map(j=>String(j.failureCode)))],
                     total:
                       Number(row.total) +
                       children.reduce((n, c) => n + Number(c.total), 0),
@@ -670,7 +672,7 @@ export function createWorkspaceService(options: {
         const providerId = id.parse(search.get('providerId'));
         const runId = id.parse(search.get('id'));
         run(providerId, runId);
-        return respond({ jobs: db.listCrawlJobs(runId).map(j=>({...j,recovered:j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))})) });
+        return respond({ run:db.listWorkspaceRuns(providerId).find(r=>r.id===runId),jobs: db.listCrawlJobs(runId).map(j=>({...j,recovered:j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))})) });
       }
       if (method === 'POST' && path === '/api/workspace/run/control') {
         const input = z

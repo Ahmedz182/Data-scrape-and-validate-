@@ -15,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 17) throw new Error('Unsupported database version');
+    if (version > 18) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -205,6 +205,13 @@ export function openStorage(path: string) {
       latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
       checked_at INTEGER NOT NULL,expires_at INTEGER NOT NULL CHECK(expires_at>checked_at AND expires_at<=checked_at+2505600000),attributions_json TEXT NOT NULL
     ) STRICT; PRAGMA user_version=17;`);
+    if(version < 18)db.exec(`ALTER TABLE workspace_runs ADD COLUMN created_at INTEGER;
+      ALTER TABLE workspace_runs ADD COLUMN started_at INTEGER;
+      ALTER TABLE workspace_runs ADD COLUMN finished_at INTEGER;
+      ALTER TABLE workspace_runs ADD COLUMN last_started_at INTEGER;
+      ALTER TABLE workspace_runs ADD COLUMN elapsed_ms INTEGER;
+      ALTER TABLE workspace_runs ADD COLUMN timing_interrupted INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version=18;`);
     db.exec('COMMIT');
   } catch (error) {
     db.close();
