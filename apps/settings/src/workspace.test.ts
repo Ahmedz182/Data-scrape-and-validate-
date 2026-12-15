@@ -435,6 +435,15 @@ it('handles provider www redirects while refusing redirects beyond the declared 
     )
       await new Promise((r) => setTimeout(r, 20));
     expect(env.db.getWorkspaceRunState(first.id)).toBe('completed');
+    // Collection finishes before its automatic catalog/quality stages; wait for the whole workflow.
+    let workflow:any;
+    for(let n=0;n<100;n++){
+      workflow=(await env.call('state?providerId='+first.providerId)).data;
+      if(!workflow.runs.some((r:any)=>r.active)&&!workflow.automaticCatalogActive)break;
+      await new Promise(r=>setTimeout(r,20));
+    }
+    expect(workflow.runs.some((r:any)=>r.active)).toBe(false);
+    expect(workflow.automaticCatalogActive).toBe(false);
     expect(env.db.listPages(first.providerId)[0]?.finalUrl).toBe(
       'https://www.cedar.example/'
     );
