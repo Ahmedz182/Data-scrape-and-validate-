@@ -32,7 +32,7 @@ The default URL workflow is crawl → extract → create held catalog drafts →
 
 ## Location coordinates
 
-In AI Connections, use **Geocoding API** to add an OpenCage key and enable automatic lookup. Missing coordinates are filled from matching published street addresses before quality checks. Existing coordinates and edits are preserved. You can also reprocess saved locations from this section. See [setup, limits and privacy](GEOCODING.md).
+In AI Connections, use **Geocoding API** to add a Google Places key and enable lookup. Set GOOGLE_PLACES_API_KEY in the private workspace .env for future launches. Places API (New) and billing must be enabled. Matching published addresses receive a place ID and a separate 29-day Google coordinate cache before quality checks. Google coordinates are displayed with attribution and excluded from permanent catalog history and exports. Existing coordinates and edits are preserved. You can also reprocess saved locations from this section. See [setup, limits and privacy](GEOCODING.md).
 
 ## Current sessions and expired history
 

@@ -9,6 +9,7 @@ export interface CatalogRecord extends InheritanceRecord {
     effectiveDiscarded?: boolean;
     satelliteIds: string[];
     expired?:boolean;
+    googlePlaces?:{latitude:number;longitude:number;expiresAt:number}|null;
 }
 export const categoryGroups: Record<string, string[]> = { sports: 'aquatics_swimming baseball_softball basketball football gymnastics_cheer lacrosse martial_arts outdoor_adventure racket_sports soccer other'.split(' '), classes: 'culinary_arts dance literary_arts music performing_arts visual_arts other'.split(' '), parties: ['party_venue', 'party_entertainer', 'party_rental'], camps: 'camp_traditional camp_arts camp_leadership_and_service camp_sports camp_stem_and_academic camp_outdoor_adventure'.split(' ') };
 export function auditCatalog(records: readonly CatalogRecord[],asOfDate=localCalendarDate()) {
@@ -76,7 +77,8 @@ export function auditCatalog(records: readonly CatalogRecord[],asOfDate=localCal
         }
         if(r.kind==='location'){
             const kind=f.kind as {kind?:unknown;coordinates?:{latitude?:unknown;longitude?:unknown}}|undefined;
-            const lat=f.latitude??kind?.coordinates?.latitude,lng=f.longitude??kind?.coordinates?.longitude;
+            const cached=r.googlePlaces&&r.googlePlaces.expiresAt>Date.now()?r.googlePlaces:null;
+            const lat=f.latitude??kind?.coordinates?.latitude??cached?.latitude,lng=f.longitude??kind?.coordinates?.longitude??cached?.longitude;
             if(lat!=null||lng!=null){if(!validCoordinates(lat,lng))add(r,'latitude','invalid_coordinates','Latitude and longitude must be a complete pair in valid ranges');}
             else if(kind?.kind==='PHYSICAL')add(r,'latitude','investigate_coordinates','Coordinates are missing; investigate the published address or geocoding match','review');
             if(f.geocode_precision!=null&&!['building','published','ROOFTOP'].includes(String(f.geocode_precision)))add(r,'geocode_precision','coordinate_precision','Location precision needs review','review');

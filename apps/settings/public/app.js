@@ -224,8 +224,17 @@ function geoReadiness(){
  $('#save-geocoding').disabled=geocodingRunning;
  setBadge($('#geocoding-badge'),geocodingDirty?'Unsaved':!geocodingState?.config.enabled?'Off':geocodingState?.credentialReady?'Ready':'Key needed',ready?'success':'neutral');
 }
+function geocodingProviderFields(){
+ const google=$('#geocoding-provider').value==='google_places',input=$('#geocoding-key');
+ $('#geocoding-key-label').textContent=google?'Google Places API key':'OpenCage API key';
+ $('#geocoding-env-name').textContent=google?'GOOGLE_PLACES_API_KEY':'OPENCAGE_API_KEY';
+ input.pattern=google?'[A-Za-z0-9_\\-]{20,256}':'[A-Za-z0-9]{32}';input.placeholder=google?'Paste your Google Maps Platform API key':'Paste your 32-character OpenCage key';
+ $('#geocoding-account-link').href=google?'https://console.cloud.google.com/google/maps-apis/credentials':'https://opencagedata.com/users/sign_up';
+ $('#google-geocoding-note').hidden=!google;$('#opencage-geocoding-note').hidden=google;
+}
+$('#geocoding-provider').addEventListener('change',()=>{$('#geocoding-key').value='';$('#geocoding-key-status').textContent='Save to check this provider’s key';geocodingProviderFields();});
 function renderGeocoding(saved){
- geocodingState=saved;geocodingDirty=false;
+ geocodingState=saved;geocodingDirty=false;$('#geocoding-provider').value=saved.config.provider;geocodingProviderFields();
  $('#geocoding-key').value='';$('#geocoding-enabled').checked=saved.config.enabled;$('#geocoding-limit').value=saved.config.maxCallsPerRun;
  $('#geocoding-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
  $('#geocoding-save-status').textContent=!saved.config.enabled?'Off. Enable and save to use automatic address lookups.':saved.credentialReady?'Saved. Missing coordinates will be looked up before quality checks.':'Saved. Add an API key to start looking up coordinates.';
@@ -243,7 +252,7 @@ geoForm.addEventListener('input',()=>{geocodingDirty=true;$('#geocoding-save-sta
 geoForm.addEventListener('submit',async event=>{
  event.preventDefault();if(!geoForm.reportValidity())return;
  const secret=$('#geocoding-key').value.trim();$('#geocoding-key').value='';$('#save-geocoding').disabled=true;
- try{const saved=await request('/api/workspace/geocoding','PUT',{config:{provider:'opencage',enabled:$('#geocoding-enabled').checked,maxCallsPerRun:Number($('#geocoding-limit').value)},expectedConfigurationHash:geocodingState?.configurationHash??null,...(secret?{secret}:{})});renderGeocoding(saved);notify('Geocoding connection saved on this computer.');}
+ try{const saved=await request('/api/workspace/geocoding','PUT',{config:{provider:$('#geocoding-provider').value,enabled:$('#geocoding-enabled').checked,maxCallsPerRun:Number($('#geocoding-limit').value)},expectedConfigurationHash:geocodingState?.configurationHash??null,...(secret?{secret}:{})});renderGeocoding(saved);notify('Geocoding connection saved on this computer.');}
  catch(e){$('#geocoding-save-status').textContent=e.message;notify(e.message,true);}
  finally{geoReadiness();}
 });

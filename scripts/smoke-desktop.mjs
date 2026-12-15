@@ -23,8 +23,8 @@ try{
  const connected=await fetch(link,{redirect:'manual'});assert.equal(connected.status,303);const cookie=connected.headers.get('set-cookie').split(';')[0];
  const state=await (await fetch(origin+'/api/workspace/state',{headers:{cookie}})).json();
  assert.equal(state.defaults.automaticCatalog,true);assert.equal(state.defaults.automaticQuality,true);assert.equal(state.defaults.rulesVersion,2);assert.equal(state.defaults.skills.length,5);assert.equal(state.providers.length,0);
- const geocoding=await (await fetch(origin+'/api/workspace/geocoding',{headers:{cookie}})).json();assert.equal(geocoding.config.provider,'opencage');assert.equal(geocoding.config.enabled,false);assert.equal(geocoding.credentialReady,false);
+ const geocoding=await (await fetch(origin+'/api/workspace/geocoding',{headers:{cookie}})).json();assert.equal(geocoding.config.provider,'google_places');assert.equal(geocoding.config.enabled,false);assert.equal(geocoding.credentialReady,false);
  const domain=await (await fetch(origin+'/api/workspace/domain',{headers:{cookie}})).json();assert.ok(domain.baseline.rules.some(r=>r.id==='domain.unknowns'));
- assert.equal((await fetch(origin+'/catalog-overview.js')).status,200);
+ assert.equal((await fetch(origin+'/catalog-overview.js')).status,200);assert.equal((await fetch(origin+'/google-maps-logo.svg')).status,200);
  console.log(JSON.stringify({architectureVerified:process.arch,versionVerified:expectedVersion,node24Bundled:true,signedBundleVerified:true,startsWithoutNpm:true,builtInRules:true,automaticQuality:true,geocodingSettings:true,skills:5,privateDataNotBundled:true,localSessionRequired:true,cleanWorkspace:true}));
 }finally{child.kill('SIGTERM');await Promise.race([once(child,'exit'),new Promise(r=>setTimeout(r,5000))]);if(child.exitCode===null){child.kill('SIGKILL');await once(child,'exit');}await rm(directory,{recursive:true,force:true});}

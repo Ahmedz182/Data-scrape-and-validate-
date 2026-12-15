@@ -111,7 +111,16 @@ export function catalogStorage(db: DatabaseSync) {
         db.prepare('INSERT INTO catalog_history(record_id,version,json,reason,changed_at) VALUES (?,?,?,?,?)').run(id, version, JSON.stringify(record), input.reason, now);
         return record;
     };
+    const purgeGooglePlaceCache=(now=Date.now())=>db.prepare('DELETE FROM google_place_cache WHERE expires_at<=? OR record_version != (SELECT version FROM catalog_records WHERE id=record_id)').run(now);
     const api = {
+        purgeGooglePlaceCache,
+        saveGooglePlaceCache(input:{recordId:string;recordVersion:number;placeId:string;latitude:number;longitude:number;attributions:{provider:string;providerUri:string|null}[]},now=Date.now()){
+            const value=z.strictObject({recordId:uuid,recordVersion:z.number().int().positive(),placeId:z.string().regex(/^[A-Za-z0-9_-]{1,255}$/),latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),attributions:z.array(z.strictObject({provider:z.string().max(200),providerUri:z.string().url().refine(v=>{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password;}).nullable()})).max(10)}).parse(input);
+            const record=db.prepare("SELECT version,fields FROM catalog_records WHERE id=? AND kind='location'").get(value.recordId);
+            if(!record||record.version!==value.recordVersion||JSON.parse(String(record.fields)).place_id!==value.placeId)throw Error('Catalog record changed; refresh before saving coordinates');
+            purgeGooglePlaceCache(now);
+            db.prepare('INSERT INTO google_place_cache(record_id,record_version,place_id,latitude,longitude,checked_at,expires_at,attributions_json) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(record_id) DO UPDATE SET record_version=excluded.record_version,place_id=excluded.place_id,latitude=excluded.latitude,longitude=excluded.longitude,checked_at=excluded.checked_at,expires_at=excluded.expires_at,attributions_json=excluded.attributions_json').run(value.recordId,value.recordVersion,value.placeId,value.latitude,value.longitude,now,now+29*86400000,JSON.stringify(value.attributions));
+        },
         saveCatalogRecord(input: unknown, now = Date.now()) {
             db.exec('BEGIN IMMEDIATE');
             try {
@@ -148,6 +157,8 @@ export function catalogStorage(db: DatabaseSync) {
             }catch(error){db.exec('ROLLBACK');throw error;}
         },
         listCatalogRecords(providerId?: string,asOfDate=localCalendarDate()) {
+            purgeGooglePlaceCache();
+            const googleCache=new Map(db.prepare('SELECT * FROM google_place_cache WHERE expires_at>?').all(Date.now()).map(row=>[String(row.record_id),{provider:'google_places' as const,latitude:Number(row.latitude),longitude:Number(row.longitude),placeId:String(row.place_id),checkedAt:Number(row.checked_at),expiresAt:Number(row.expires_at),attributions:JSON.parse(String(row.attributions_json)) as {provider:string;providerUri:string|null}[]}]));
             const records = db.prepare('SELECT * FROM catalog_records WHERE (? IS NULL OR provider_id=?) ORDER BY kind,updated_at DESC,id').all(providerId ?? null, providerId ?? null).map(read);
             const all = new Map(db.prepare('SELECT * FROM catalog_records').all().map(row => [String(row.id), read(row)]));
             const lifecycle=new Map(records.filter(r=>r.kind==='session').map(r=>[r.id,sessionExpiry(r.fields,asOfDate)]));
@@ -161,7 +172,7 @@ export function catalogStorage(db: DatabaseSync) {
                     const children=records.filter(r=>r.kind==='session'&&r.offeringId===record.id&&!r.discarded);
                     if(children.length&&children.every(r=>lifecycle.get(r.id)!.expired)){dates.expired=true;dates.expiryDate=children.map(r=>lifecycle.get(r.id)!.expiryDate!).sort().at(-1)!;}
                 }
-                return { ...record, ...dates, effectiveHold: ancestors.some(item => item?.onHold || item?.discarded), effectiveDiscarded: ancestors.some(item => item?.discarded) };
+                return { ...record, ...dates,googlePlaces:googleCache.get(record.id)??null, effectiveHold: ancestors.some(item => item?.onHold || item?.discarded), effectiveDiscarded: ancestors.some(item => item?.discarded) };
             });
         },
         catalogHistory(id: string) {

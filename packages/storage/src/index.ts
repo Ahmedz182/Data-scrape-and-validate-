@@ -15,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 16) throw new Error('Unsupported database version');
+    if (version > 17) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -200,6 +200,11 @@ export function openStorage(path: string) {
       PRAGMA user_version=15;`);
     }
     if(version < 16) db.exec('ALTER TABLE crawl_jobs ADD COLUMN failure_code TEXT; ALTER TABLE page_observations ADD COLUMN document_json TEXT; PRAGMA user_version=16;');
+    if(version < 17)db.exec(`CREATE TABLE google_place_cache(
+      record_id TEXT PRIMARY KEY REFERENCES catalog_records(id),record_version INTEGER NOT NULL,place_id TEXT NOT NULL,
+      latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+      checked_at INTEGER NOT NULL,expires_at INTEGER NOT NULL CHECK(expires_at>checked_at AND expires_at<=checked_at+2505600000),attributions_json TEXT NOT NULL
+    ) STRICT; PRAGMA user_version=17;`);
     db.exec('COMMIT');
   } catch (error) {
     db.close();

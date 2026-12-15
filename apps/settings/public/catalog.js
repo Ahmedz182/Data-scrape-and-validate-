@@ -670,6 +670,14 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     );
     if(record.expired)root.append(el('p','Expired · published end date '+record.expiryDate+'. Retained for history; excluded from current offers and default catalog exports.','catalog-expired-notice'));
     inheritedNote(record);
+    if(record.googlePlaces&&record.googlePlaces.expiresAt>Date.now()){
+      const g=record.googlePlaces,section=panel('Google Places coordinates',root);section.classList.add('google-place-coordinates');
+      facts(section,[['Latitude',String(g.latitude)],['Longitude',String(g.longitude)],['Available until',new Date(g.expiresAt).toLocaleDateString()]]);
+      section.append(el('p','Temporary Google coordinate cache. Permanent catalog data and exports retain the place ID.','field-note'));
+      section.append(link('View on Google Maps','https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(g.latitude+','+g.longitude)+'&query_place_id='+encodeURIComponent(g.placeId),'record-external'));
+      const attribution=el('div',undefined,'google-maps-attribution'),logo=el('img');logo.src='/google-maps-logo.svg';logo.alt='Google Maps';attribution.append(logo);
+      for(const a of g.attributions??[])attribution.append(a.providerUri?link(a.provider,a.providerUri):el('span',a.provider));section.append(attribution);
+    }
     const locations = related.filter((r) => r.kind === 'location'),
       offerings = related.filter(
         (r) =>

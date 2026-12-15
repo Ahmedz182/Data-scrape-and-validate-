@@ -1,0 +1,3 @@
+# Third-party visual assets
+
+`apps/settings/public/google-maps-logo.svg` is the unmodified dark-gray Google Maps attribution logo from Google's [official attribution assets](https://developers.google.com/static/maps/documentation/images/Google_Maps_Attribution_Assets.zip), obtained 2026-12-15. Google Maps is a trademark of Google LLC. Used only to attribute Google Places coordinates, according to the [attribution guidelines](https://developers.google.com/maps/documentation/places/web-service/policies#logo-attribution). The app preserves its aspect ratio, an 18px height and the documented clear space.
