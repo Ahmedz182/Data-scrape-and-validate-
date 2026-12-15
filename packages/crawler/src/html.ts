@@ -6,6 +6,12 @@ export function parseHtml(html: string, url: string, allowedOrigins: readonly st
   const links = $('a[href]').map((_,element) => $(element).attr('href') ?? '').get().filter(Boolean);
   if(includeImages)links.push(...$('img[src]').map((_,element)=>$(element).attr('src')??'').get());
   const scoped=collectUrls(links,url,allowedOrigins);
+  // Keep the linked season and fee table together even on navigation-heavy school pages.
+  if (/^(www\.)?nps-dc\.org$/.test(new URL(url).hostname)) {
+    const priority = new Set(['/summer/npssummer','/summer/camp-information/fees','/summer/policies']);
+    const rank = (href:string) => Number(priority.has(new URL(href).pathname.replace(/\/$/,'')));
+    scoped.accepted.sort((a,b)=>rank(b)-rank(a));
+  }
   // Media links must not consume the document crawl budget or become HTML evidence.
   const asset=(href:string)=>{try{return /\.(?:jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|mp4|mov|webm|mp3|wav|ogg|woff2?|ttf|css|js|zip)$/i.test(decodeURIComponent(new URL(href).pathname));}catch{return false;}};
   const skip=(href:string)=>asset(href)&&!(includeImages&&/\.(?:jpe?g|png|webp|gif|bmp|tiff?)(?:$)/i.test(new URL(href).pathname));

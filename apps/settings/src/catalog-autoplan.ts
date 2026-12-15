@@ -1,3 +1,4 @@
+import {npsPlan} from './catalog-nps.js';
 import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {load} from 'cheerio';
 import {discoverStructuredData} from '../../../packages/crawler/src/structured-discovery.js';
@@ -13,7 +14,7 @@ const ref=(c:CatalogCapture)=>({pageVersionId:c.pageVersionId,sourceUrl:c.source
 export function proposalFields(p:CatalogProposal,method:string):Record<string,unknown>{return {...p.fields,source_url:p.sources[0]!.sourceUrl,raw_extraction:{method,sources:p.sources.map(ref),evidence:p.evidence.map(e=>({field:e.field,...ref(e.source),snippet:e.snippet})),gaps:p.gaps,observations:p.observations??{}}};}
 export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCalendarDate()):CatalogPlan{
  const host=captures[0]?new URL(captures[0].sourceUrl).hostname.replace(/^www\./,''):'';
- const plan=host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
+ const plan=host==='nps-dc.org'?(npsPlan(captures)??structuredPlan(captures)):host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
  const expiredSessions=new Set(plan.proposals.filter(p=>p.kind==='session'&&sessionExpiry(p.fields,asOfDate).expired).map(p=>p.key));
  const expiredOfferings=new Set(plan.proposals.filter(p=>{if(p.kind!=='offering')return false;const children=plan.proposals.filter(c=>c.kind==='session'&&c.parentOffering===p.key);return children.length>0&&children.every(c=>expiredSessions.has(c.key));}).map(p=>p.key));
  return {...plan,proposals:plan.proposals.filter(p=>!expiredSessions.has(p.key)&&!expiredOfferings.has(p.key)),expiredSessionsSkipped:expiredSessions.size,expiredOfferingsSkipped:expiredOfferings.size,warnings:[...plan.warnings,...(expiredSessions.size?[expiredSessions.size+' past sessions and '+expiredOfferings.size+' past-only offerings skipped (published end date before '+asOfDate+').']:[])]};
