@@ -7,6 +7,12 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
 
+## Download for Mac
+
+[Download Scraper for Apple Silicon](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/download/v0.1.0/Scraper-arm64.dmg) · [Release notes and checksum](https://github.com/Ahmedz182/Data-scrape-and-validate-/releases/tag/v0.1.0)
+
+Requires macOS 15 or newer. This preview is ad-hoc signed and is not Apple-notarized. Open the DMG and drag Scraper into Applications; Node 24 and the default rules are included.
+
 ## What are we building?
 
 A reusable platform that turns unstructured website content into structured, validated and traceable data. Instead of building a separate scraper for every website, users define their desired output schema, extraction rules and context, and the planned engine discovers relevant pages, collects evidence and maps information into that schema.

@@ -8,7 +8,7 @@ npm run desktop:build
 node scripts/smoke-desktop.mjs
 ```
 
-The output is `dist/macos/Scraper.app` and `dist/macos/Scraper-arm64.dmg` on Apple Silicon (the build uses the current Mac architecture). Drag the app into Applications and open it. The installed app includes Node 24, production JavaScript dependencies, the Gaggle rule baseline, reference models and five built-in extraction playbooks. Users do not need Node or npm installed.
+The output is `dist/macos/Scraper.app` and `dist/macos/Scraper-arm64.dmg` on Apple Silicon (the build uses the current Mac architecture). The published preview requires macOS 15 or newer. Drag the app into Applications and open it. The installed app includes Node 24, production JavaScript dependencies, the Gaggle rule baseline, reference models and five built-in extraction playbooks. Users do not need Node or npm installed.
 
 Enter a provider URL in Sources & crawls. Collection automatically proceeds to held catalog drafts for supported provider layouts and explicitly linked structured data. There is no separate extraction start or opt-out in this flow. The backend rejects a request to disable this stage. Existing records and edits are preserved, and missing relationships, price conflicts and unsupported layouts produce review/configuration notices. Automatic local catalog building does not call a paid model or publish records. Arbitrary HTML/document mapping still requires an appropriate configured recipe/provider connection.
 
