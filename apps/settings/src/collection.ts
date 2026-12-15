@@ -97,6 +97,7 @@ export async function collectWebsite(options: {
   transport?: GuardedTransport | undefined;
   browserRuntime?: CollectionBrowserRuntime | undefined;
   documentRuntime?:DocumentRuntime|undefined;
+  fallbackFetch?:((url:string,signal?:AbortSignal)=>Promise<Uint8Array|null>)|undefined;
 }) {
   const { db, snapshots, rootRunId, providerId, signal } = options,
     collection = db.getCollection(rootRunId)!;
@@ -210,6 +211,7 @@ export async function collectWebsite(options: {
           retryDelayMs: 0,
           discovery: policy.discovery,
           signal,
+          ...(options.fallbackFetch?{fallbackFetch:options.fallbackFetch}:{}),
           ...(policy.documents&&options.documentRuntime?{documents:options.documentRuntime}:{}),
           includeImages:policy.includeImages??false,
           ...(policy.browser && options.browserRuntime

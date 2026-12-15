@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {documentKind,documentHtml,type DocumentRuntime} from './documents.js';
 import { fetchPage } from './http.js';
 import type { GuardedTransport, HttpPolicy, CacheValidators } from './http.js';
@@ -67,6 +68,8 @@ export async function processNextJob(
     };
     documents?:DocumentRuntime;
     includeImages?:boolean;
+    // Tried once when the site answers 403/429/503 or serves an access challenge; null means it could not help either.
+    fallbackFetch?:(url:string,signal?:AbortSignal)=>Promise<Uint8Array|null>;
     discovery?: { maxDepth: number; maxPages: number; maxAttempts: number };
   }
 ) {
@@ -135,7 +138,22 @@ export async function processNextJob(
       if (typeof previous.last_modified === 'string')
         validators.lastModified = previous.last_modified;
     }
-    const result = await fetchPage(url, policy, transport, validators);
+    const viaFallback=async()=>{
+      const bytes=await options.fallbackFetch?.(url,options.signal);
+      if(!bytes)return null;
+      if(bytes.byteLength>policy.maxBytes)throw new Error('response_size_limit');
+      return Buffer.from(bytes);
+    };
+    let usedFallback=false;
+    let result: Awaited<ReturnType<typeof fetchPage>>;
+    try {
+      result = await fetchPage(url, policy, transport, validators);
+    } catch (error) {
+      const body=error instanceof Error&&/^http_status_(?:403|429|503)$/.test(error.message)?await viaFallback():null;
+      if(!body)throw error;
+      usedFallback=true;
+      result={url,status:200,etag:null,lastModified:null,contentType:'text/html',notModified:false as const,body,hash:createHash('sha256').update(body).digest('hex')};
+    }
     const type=result.contentType??'';
     const kind=!result.notModified?documentKind(result.body,type):null;
     if(!kind&&!result.notModified&&options.documents&&result.body.length>1000000)throw Error('html_size_limit');
@@ -153,7 +171,7 @@ export async function processNextJob(
       if (hash !== result.hash) throw new Error('Snapshot hash mismatch');
     }
     let document:Record<string,unknown>|undefined;
-    const rawHash = hash;
+    let rawHash = hash;
     if(kind&&options.documents){
       const result=await options.documents.reader.read(body,kind,options.signal??AbortSignal.timeout(options.documents.policy.timeoutMs));
       body=Buffer.from(documentHtml(result,kind));hash=await snapshots.save(body);
@@ -162,8 +180,12 @@ export async function processNextJob(
     let finalUrl = result.url;
     let rendered = false;
     let html = Buffer.from(body).toString('utf8');
-    if (classifyPage(html).kind === 'blocked')
-      throw new Error('Access challenge');
+    if (classifyPage(html).kind === 'blocked') {
+      const replacement=usedFallback?null:await viaFallback();
+      if(!replacement)throw new Error('Access challenge');
+      rawHash=hash=await snapshots.save(replacement);
+      html=replacement.toString('utf8');
+    }
     const rawHtml = html;
     if (options.browser && !document) {
       try {

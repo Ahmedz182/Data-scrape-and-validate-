@@ -1,5 +1,6 @@
 import {localCalendarDate,sessionExpiry,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
+import {createFirecrawlService,type FirecrawlFetch} from './firecrawl.js';
 import {appDefaults,defaultDomainRules,builtInSkills} from './app-defaults.js';
 import {extractAutomaticCatalog} from './catalog-auto.js';
 import type{DocumentRuntime}from'../../../packages/crawler/src/documents.js';
@@ -62,6 +63,7 @@ export function createWorkspaceService(options: {
   browserRuntime?: CollectionBrowserRuntime | undefined;
   documentRuntime?:DocumentRuntime|undefined;
   geocodingFetch?:GeocodingFetch|undefined;
+  firecrawlFetch?:FirecrawlFetch|undefined;
   domainBaseline?: unknown;
   referenceHierarchy?: unknown;
 }) {
@@ -69,6 +71,8 @@ export function createWorkspaceService(options: {
   db.recoverWorkspaceRuns();
   db.saveConfiguration(appDefaults);
   const geocoding=createGeocodingService(db,options.environment,options.geocodingFetch);
+  const firecrawl=createFirecrawlService(options.environment,options.firecrawlFetch);
+  const fallbackFetch=(url:string,signal?:AbortSignal)=>firecrawl.fetchHtml(url,signal);
   const crawls = new Map<string, Task>();
   const catalogBusy = new Map<string,Task>();
   const runAutomatic = async(providerId:string,parentSignal?:AbortSignal)=>{
@@ -138,6 +142,9 @@ export function createWorkspaceService(options: {
       if(path==='/api/workspace/geocoding'&&method==='GET')return respond(geocoding.state());
       if(path==='/api/workspace/geocoding'&&method==='PUT')return respond(geocoding.save(body));
       if(path==='/api/workspace/geocoding/forget'&&method==='POST')return respond(geocoding.forget(body));
+      if(path==='/api/workspace/firecrawl'&&method==='GET')return respond(firecrawl.state());
+      if(path==='/api/workspace/firecrawl'&&method==='PUT')return respond(firecrawl.save(body));
+      if(path==='/api/workspace/firecrawl/forget'&&method==='POST')return respond(firecrawl.forget());
       if (method === 'POST' && path === '/api/workspace/discovery/scan') {
         const input = z
           .strictObject({
@@ -733,6 +740,7 @@ export function createWorkspaceService(options: {
                 signal: controller.signal,
                 transport: options.crawlTransport,
                 documentRuntime:options.documentRuntime,
+                fallbackFetch,
                 browserRuntime: policy.browser
                   ? options.browserRuntime
                   : undefined
@@ -780,7 +788,8 @@ export function createWorkspaceService(options: {
                   intervalMs: policy.intervalMs,
                   leaseMs: policy.leaseMs,
                   retryDelayMs: policy.retryDelayMs,
-                  discovery: policy.discovery
+                  discovery: policy.discovery,
+                  fallbackFetch
                 }
               );
               if (result.state === 'idle') {

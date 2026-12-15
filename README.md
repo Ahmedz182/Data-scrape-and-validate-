@@ -88,6 +88,8 @@ Current automatic layouts cover Summer at Sandy Spring, TIC Camp and Abracadabra
 
 Optional [address geocoding](docs/GEOCODING.md) is configured under **AI Connections → Geocoding API**. When enabled with GOOGLE_PLACES_API_KEY, it matches addresses through Places API (New), retains place IDs and displays coordinates from an expiring cache before automatic quality checks. Existing values are preserved and uncertain matches require review.
 
+Optional Firecrawl fallback: add a Firecrawl API key under **AI Connections → Firecrawl fallback**, or set `FIRECRAWL_API_KEY` in the private workspace `.env`. When a website answers a crawl with a 403, 429, 503 or an access-challenge page, that page is retried once through Firecrawl's default proxy. It does not try to defeat bot checks; a site that blocks Firecrawl too stays blocked and can be added with a manual upload. Each retry uses Firecrawl credits.
+
 Past sessions are excluded from new automatic drafts. Existing sessions with a verified end date before today are marked **Expired** and omitted from default views, current price minima and catalog exports; history remains available through **Expired** or **All records**. Sessions ending today, ongoing sessions and unknown end dates are preserved. See [the current-session rule](docs/CURRENT_DOMAIN_MODEL.md#current-and-upcoming-sessions).
 
 ## Technology stack

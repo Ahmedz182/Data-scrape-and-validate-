@@ -92,3 +92,29 @@ it('keeps original PDF bytes and a separate escaped, page-aware text snapshot',a
   expect(page.hash).not.toBe(page.raw_hash);expect((await snapshots.read(String(page.raw_hash))).toString()).toBe('%PDF-original-bytes');expect((await snapshots.read(String(page.hash))).toString()).toContain('&lt;script&gt;');expect(JSON.parse(String(page.document_json))).toMatchObject({kind:'pdf',pages:[{page:1,method:'pdf-text'}]});
  }finally{db.close();await rm(dir,{recursive:true,force:true});}
 });
+
+it('retries a blocked page once through the fallback and leaves failures unchanged without one', async () => {
+  const dir = await mkdtemp(join(tmpdir(),'fallback-'));
+  const queue = openStorage(':memory:');
+  try {
+    const snapshots = openSnapshots(dir);
+    const url = 'https://example.com/';
+    queue.addProvider({id:'p',name:'Provider',website:url});
+    const policy = {allowedOrigins:[url],timeoutMs:1000,maxBytes:1000,maxRedirects:0};
+    const options = {leaseMs:2000,retryDelayMs:0,now:()=>100};
+    const challenge = '<html><head><title>Just a moment...</title></head><body></body></html>';
+    const calls: string[] = [];
+    const fallbackFetch = async (target: string) => { calls.push(target); return Buffer.from('<a href="/camp">Camp</a>'); };
+    queue.enqueueJob({id:'j1',runId:'r1',providerId:'p',url,maxAttempts:1,now:100});
+    expect((await processNextJob(queue,snapshots,policy,async()=>new Response('blocked',{status:403}),options)).state).toBe('attempt_failed');
+    expect(calls).toEqual([]);
+    queue.enqueueJob({id:'j2',runId:'r2',providerId:'p',url,maxAttempts:1,now:100});
+    expect((await processNextJob(queue,snapshots,policy,async()=>new Response('blocked',{status:403}),{...options,fallbackFetch})).state).toBe('done');
+    expect(Buffer.from(await snapshots.read(String(queue.latestPage('p',url)?.hash))).toString()).toContain('Camp');
+    queue.enqueueJob({id:'j3',runId:'r3',providerId:'p',url,maxAttempts:1,now:100});
+    expect((await processNextJob(queue,snapshots,policy,async()=>new Response(challenge),{...options,fallbackFetch})).state).toBe('done');
+    queue.enqueueJob({id:'j4',runId:'r4',providerId:'p',url,maxAttempts:1,now:100});
+    expect((await processNextJob(queue,snapshots,policy,async()=>new Response('blocked',{status:403}),{...options,fallbackFetch:async()=>null})).state).toBe('attempt_failed');
+    expect(calls).toEqual([url,url]);
+  } finally { queue.close(); await rm(dir,{recursive:true,force:true}); }
+});

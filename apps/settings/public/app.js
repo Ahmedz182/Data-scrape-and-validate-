@@ -209,7 +209,7 @@ $('#live-dialog').addEventListener('close', () => { if ($('#live-dialog').return
 $('#cancel-check').addEventListener('click', async event => { try { await request('/api/verifications/' + event.target.dataset.operation + '/cancel', 'POST', {}); notify('Cancelling the running check…'); } catch (error) { notify(error.message, true); } });
 $('#retry-session').addEventListener('click', () => initialize());
 async function initialize() {
-  try { await refresh(); selectProfile(state.profiles[0] ?? null); await loadGeocoding(); }
+  try { await refresh(); selectProfile(state.profiles[0] ?? null); await loadGeocoding(); await loadFirecrawl(); }
   catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
 }
 export { request, notify, initialize as initializeConnections };
@@ -265,3 +265,18 @@ $('#run-geocoding').addEventListener('click',async()=>{
  catch(e){$('#geocoding-run-status').textContent=e.message;notify(e.message,true);}
  finally{geocodingRunning=false;geoReadiness();}
 });
+function renderFirecrawl(saved){
+ setBadge($('#firecrawl-badge'),saved.credentialReady?'Ready':'Off',saved.credentialReady?'success':'neutral');
+ $('#firecrawl-key').value='';$('#forget-firecrawl').hidden=saved.credentialSource!=='session';
+ $('#firecrawl-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
+ $('#firecrawl-save-status').textContent=saved.credentialReady?'On. Blocked pages will be retried through Firecrawl.':'Off. Add a key to retry blocked pages through Firecrawl.';
+}
+async function loadFirecrawl(){try{renderFirecrawl(await request('/api/workspace/firecrawl'));}catch(e){notify(e.message,true);}}
+$('#firecrawl-form').addEventListener('submit',async event=>{
+ event.preventDefault();const secret=$('#firecrawl-key').value.trim();if(!secret){notify('Paste a Firecrawl API key first.',true);return;}
+ $('#firecrawl-key').value='';$('#save-firecrawl').disabled=true;
+ try{renderFirecrawl(await request('/api/workspace/firecrawl','PUT',{secret}));notify('Firecrawl key added for this session.');}
+ catch(e){$('#firecrawl-save-status').textContent=e.message;notify(e.message,true);}
+ finally{$('#save-firecrawl').disabled=false;}
+});
+$('#forget-firecrawl').addEventListener('click',async()=>{try{renderFirecrawl(await request('/api/workspace/firecrawl/forget','POST',{}));notify('The session key was removed.');}catch(e){notify(e.message,true);}});

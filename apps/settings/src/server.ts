@@ -24,6 +24,7 @@ export function createSettingsServer(options: {
   browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];
   documentRuntime?:Parameters<typeof createWorkspaceService>[0]['documentRuntime'];
   geocodingFetch?:Parameters<typeof createWorkspaceService>[0]['geocodingFetch'];
+  firecrawlFetch?:Parameters<typeof createWorkspaceService>[0]['firecrawlFetch'];
   domainBaseline?: unknown; referenceHierarchy?: unknown;
   verificationDependencies?: Omit<VerificationDependencies, 'environment' | 'signal'>;
   connectionDiscovery?:()=>Promise<ConnectionDiscovery[]>;

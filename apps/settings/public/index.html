@@ -69,6 +69,17 @@
         <p id="google-geocoding-note" class="field-note">Enable Places API (New) and billing for your Google Cloud key. Text Search requests use paid account quota. Google place IDs stay with the record; coordinates are cached separately for up to 29 days, then deleted. Google coordinates are shown in the app and excluded from permanent catalog history and exports. <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy</a> · <a href="https://cloud.google.com/maps-platform/terms" target="_blank" rel="noreferrer">Google terms</a>.</p>
         <p id="opencage-geocoding-note" class="field-note" hidden>Geocoding by <a href="https://opencagedata.com/" target="_blank" rel="noreferrer">OpenCage</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. <a href="https://opencagedata.com/credits" target="_blank" rel="noreferrer">Data credits</a>. Results can be stored locally. An OpenCage plan is required for ongoing use.</p>
       </section>
+      <section class="editor geocoding-editor" aria-labelledby="firecrawl-title">
+        <div class="editor-heading"><div><p class="eyebrow">BLOCKED WEBSITES</p><h2 id="firecrawl-title">Firecrawl fallback</h2><p class="field-note">When a website answers a crawl with an access block (403, 429, 503 or a challenge page), the page is fetched once through Firecrawl instead.</p></div><span id="firecrawl-badge" class="badge neutral">Off</span></div>
+        <form id="firecrawl-form" class="profile-form">
+          <label for="firecrawl-key"><span>Firecrawl API key</span> <span id="firecrawl-key-status" class="muted">Not added</span></label>
+          <input id="firecrawl-key" type="password" autocomplete="new-password" spellcheck="false" pattern="[A-Za-z0-9_\-]{16,256}" placeholder="Paste your Firecrawl API key">
+          <p class="field-note">The key stays in memory until the app closes. For future launches, set <strong>FIRECRAWL_API_KEY</strong> in your private workspace .env file. <a href="https://www.firecrawl.dev/app/api-keys" target="_blank" rel="noreferrer">Manage API key ↗</a></p>
+          <div class="form-actions"><button id="save-firecrawl" type="submit" class="primary">Save Firecrawl key</button><button id="forget-firecrawl" type="button" class="text-button" hidden>Forget session key</button></div>
+          <p id="firecrawl-save-status" role="status" class="field-note">Loading saved settings…</p>
+        </form>
+        <p class="field-note">Only blocked pages are sent, and each send uses Firecrawl credits. It uses the standard Firecrawl fetch and does not try to defeat bot checks, so a site that blocks Firecrawl as well stays blocked and can be added with a manual upload.</p>
+      </section>
     </div>
     <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
   </main>
