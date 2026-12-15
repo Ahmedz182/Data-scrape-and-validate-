@@ -1,3 +1,4 @@
+import type {GeocodingReport} from './geocoding.js';
 import {auditCatalog} from './catalog-quality.js';
 import {appDefaults} from './app-defaults.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -8,11 +9,11 @@ import type {openStorage,openSnapshots} from '../../../packages/storage/src/inde
 import {buildAutomaticCatalog,proposalFields,type CatalogCapture} from './catalog-autoplan.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
-export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void){
+export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>){
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,startedAt:Date.now(),stage:'extracting',quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,startedAt:Date.now(),stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -65,6 +66,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
  if(!signal?.aborted){
   try{
    report.state='running';
+   if(geocode){report.stage='geocoding';onStage?.(report.stage);save();report.geocoding=await geocode(signal);report.warnings.push(...report.geocoding.warnings);}
    report.stage='checking_quality';report.quality.state='running';onStage?.(report.stage);save();
    await new Promise<void>(resolve=>setImmediate(resolve));signal?.throwIfAborted();
    const records=db.listCatalogRecords(providerId),result=auditCatalog(records),checkedAt=Date.now();

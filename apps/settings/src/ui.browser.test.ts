@@ -110,3 +110,18 @@ it.skipIf(!enabled)('loads API models into the dropdown without generating a mod
  expect(env.db.listProviderProfiles()[0]?.profile.model).toBe('gpt-account-fixture');expect(env.errors).toEqual([]);
  }finally{await env.close();}
 },30000);
+it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('configures optional geocoding, clears the key, updates saved locations and fits on mobile',async()=>{
+ const {workspaceFixture}=await import('./workspace-fixture.js');
+ const env=await workspaceFixture(undefined,undefined,undefined,async()=>Response.json({status:{code:200},total_results:1,results:[{geometry:{lat:39.1,lng:-77.2},confidence:10,formatted:'18 Garden Road, Bethesda MD 20814',components:{_type:'building',house_number:'18',road:'Garden Road',city:'Bethesda',state_code:'MD',postcode:'20814'}}]}));
+ const browser=await chromium.launch({headless:true,chromiumSandbox:true});
+ try{
+ const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Geocoding camp',website_url:'https://example.com'},expectedVersion:null});
+ env.db.saveCatalogRecord({kind:'location',providerId:p.id,fields:{name:'Garden venue',kind:{kind:'PHYSICAL',address:{line1:'18 Garden Road',city:'Bethesda',state:'MD',zip:'20814'}}},expectedVersion:null});
+ const context=await browser.newContext();await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(env.address.origin+'/#connections');await page.getByRole('heading',{name:'Geocoding API',exact:true}).waitFor();await page.getByText('Off. Enable and save to use automatic address lookups.',{exact:true}).waitFor();
+ await page.locator('#geocoding-key').fill('a'.repeat(32));await page.locator('#geocoding-enabled').check();await page.getByRole('button',{name:'Save geocoding connection',exact:true}).click();await page.getByText('Saved. Missing coordinates will be looked up before quality checks.',{exact:true}).waitFor();expect(await page.locator('#geocoding-key').inputValue()).toBe('');
+ await page.locator('#geocoding-catalog-provider').selectOption(p.id);await page.getByRole('button',{name:'Fill coordinates & check quality',exact:true}).click();await page.getByText('Coordinate lookup: completed · 1 updated · 0 preserved · 0 need review · 1 API requests. Quality: completed.',{exact:true}).waitFor();
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.getByRole('button',{name:'Forget session key',exact:true}).last().click();await page.getByText('Saved. Add an API key to start looking up coordinates.',{exact:true}).waitFor();expect(await page.getByRole('button',{name:'Fill coordinates & check quality',exact:true}).isDisabled()).toBe(true);expect(errors).toEqual([]);
+ }finally{await browser.close();await env.close();}
+},30000);

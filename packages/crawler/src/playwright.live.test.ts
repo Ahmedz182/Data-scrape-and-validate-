@@ -11,7 +11,7 @@ it.skipIf(process.env.RUN_BROWSER_TESTS!=='1')('renders JavaScript in a real Chr
   expect(requests).toEqual(['https://example.com/']);
 },30000);
 
-it.skipIf(process.env.RUN_BROWSER_TESTS!=='1')('renders through a verified executable in an isolated namespace',async()=>{
+it.skipIf(process.env.RUN_BROWSER_TESTS!=='1'||process.platform!=='linux')('renders through a verified executable in an isolated namespace',async()=>{
   const {chromium}=await import('playwright');
   const {createHash}=await import('node:crypto');
   const {readFile}=await import('node:fs/promises');

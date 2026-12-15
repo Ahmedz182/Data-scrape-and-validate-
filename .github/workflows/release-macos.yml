@@ -4,16 +4,25 @@ on:
     branches: [codex/structured-validation]
     paths:
       - .github/workflows/release-macos.yml
-      - docs/releases/v0.1.0.md
+      - docs/releases/v0.1.1.md
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: macos-release-v0.1.0
+  group: macos-release-v0.1.1
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: macos-15
+    name: Build ${{ matrix.arch }} installer
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -22,9 +31,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          architecture: arm64
-      - name: Confirm Apple Silicon build
-        run: node -e "if(process.arch!=='arm64')throw Error('An Apple Silicon runner is required')"
+          architecture: ${{ matrix.arch }}
+      - name: Confirm matching architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: node -e "if(process.arch!==process.env.EXPECTED_ARCH)throw Error('The runner and runtime architectures must match')"
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=1
@@ -33,14 +44,14 @@ jobs:
       - name: Prepare verified release files
         working-directory: dist/macos
         run: |
-          shasum -a 256 Scraper-arm64.dmg > SHA256SUMS.txt
-          cp ../../docs/releases/v0.1.0.md release-notes.md
+          shasum -a 256 Scraper-${{ matrix.arch }}.dmg > SHA256SUMS-${{ matrix.arch }}.txt
+          cp ../../docs/releases/v0.1.1.md release-notes.md
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-installer-arm64
+          name: macos-installer-${{ matrix.arch }}
           path: |
-            dist/macos/Scraper-arm64.dmg
-            dist/macos/SHA256SUMS.txt
+            dist/macos/Scraper-${{ matrix.arch }}.dmg
+            dist/macos/SHA256SUMS-${{ matrix.arch }}.txt
             dist/macos/release-notes.md
           if-no-files-found: error
           retention-days: 7
@@ -54,9 +65,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: macos-installer-arm64
-      - name: Verify installer checksum
-        run: sha256sum -c SHA256SUMS.txt
+          pattern: macos-installer-*
+          merge-multiple: true
+      - name: Verify both installer checksums
+        run: |
+          cat SHA256SUMS-arm64.txt SHA256SUMS-x64.txt > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - name: Wait for the source CI checks
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +87,7 @@ jobs:
       - name: Publish the public preview download
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: v0.1.0
+          RELEASE_TAG: v0.1.1
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release-status.json 2>/dev/null; then
@@ -82,7 +96,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Scraper 0.1.0 · macOS preview" --notes-file release-notes.md --draft --prerelease
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Scraper 0.1.1 · Intel and Apple Silicon preview" --notes-file release-notes.md --draft --prerelease
           fi
-          gh release upload "$RELEASE_TAG" Scraper-arm64.dmg SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" Scraper-arm64.dmg Scraper-x64.dmg SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

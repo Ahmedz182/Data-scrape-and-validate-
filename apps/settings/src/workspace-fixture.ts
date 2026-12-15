@@ -12,7 +12,8 @@ import { createSettingsServer } from './server.js';
 export async function workspaceFixture(
   transport?: GuardedTransport,
   browserRuntime?: CollectionBrowserRuntime,
-  documentRuntime?: Parameters<typeof createSettingsServer>[0]['documentRuntime']
+  documentRuntime?: Parameters<typeof createSettingsServer>[0]['documentRuntime'],
+  geocodingFetch?: Parameters<typeof createSettingsServer>[0]['geocodingFetch']
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'scraper-workspace-')),
     db = openStorage(join(directory, 'settings.sqlite'));
@@ -22,6 +23,7 @@ export async function workspaceFixture(
   const app = createSettingsServer({
     storage: db,
     documentRuntime,
+    geocodingFetch,
     ...(browserRuntime ? { browserRuntime } : {}),
     snapshots: openSnapshots(join(directory, 'snapshots')),
     staticDirectory: resolve('apps/settings/public'),
