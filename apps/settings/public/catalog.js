@@ -205,11 +205,27 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         : String(value);
     return el('span', text);
   }
+  // Review order only. These labels never change validation or inheritance.
+  const essentialFields = new Set('name website_url contact contact_override kind type activity activities category pricing location_pricing grades age_range availability booking_url registration start_date end_date timeslots is_perpetual enrollment_deadline locationId offeringId'.split(' '));
+  const supportingFields = new Set('raw_extraction scraped_at source_identity program_identity place_id geocode_precision platform platform_slug parent_company_name parent_company_url editorial tag_names logo_url msa'.split(' '));
+  function priorityOf(key) {
+    const field = key.split('.')[0];
+    return essentialFields.has(field) ? 1 : supportingFields.has(field) ? 3 : 2;
+  }
+  function labeledField(key, label = formatLabel(key)) {
+    const priority = priorityOf(key);
+    const wrapper = el('span', undefined, 'catalog-field-label');
+    const badge = el('span', ['','P1 Essential','P2 Important','P3 Supporting'][priority], 'field-priority priority-' + priority);
+    wrapper.append(el('span', label), badge);
+    return wrapper;
+  }
   function facts(parent, entries) {
     const dl = el('dl', undefined, 'catalog-facts');
-    for (const [label, value] of entries) {
+    for (const [label, value, fieldKey] of entries) {
       const item = el('div');
-      item.append(el('dt', label));
+      const term = el('dt');
+      term.append(fieldKey ? labeledField(fieldKey, label) : label);
+      item.append(term);
       const dd = el('dd');
       dd.append(value instanceof Node ? value : valueNode(value));
       item.append(dd);
@@ -260,25 +276,25 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     }
 
     if (record.kind === 'session') facts(essentials, [
-      ['Start date', valueNode(record.fields.start_date)],
-      ['End date', valueNode(record.fields.end_date)],
-      ['Price', priceValue],
-      ['Daily schedule', effectiveNode('timeslots')],
-      ['Availability', effectiveNode('availability')],
-      ['Age range', effectiveNode('age_range')],
-      ['Grades', effectiveNode('grades')],
-      ['Booking', effectiveNode('booking_url')]
+      ['Start date', valueNode(record.fields.start_date), 'start_date'],
+      ['End date', valueNode(record.fields.end_date), 'end_date'],
+      ['Price', priceValue, 'pricing'],
+      ['Daily schedule', effectiveNode('timeslots'), 'timeslots'],
+      ['Availability', effectiveNode('availability'), 'availability'],
+      ['Age range', effectiveNode('age_range'), 'age_range'],
+      ['Grades', effectiveNode('grades'), 'grades'],
+      ['Booking', effectiveNode('booking_url'), 'booking_url']
     ]);
     else if (record.kind === 'offering') facts(essentials, [
-      ['Activity', effectiveNode('activity')], ['Category', effectiveNode('category')],
-      ['Price', priceValue],
-      ['Age range', effectiveNode('age_range')], ['Grades', effectiveNode('grades')],
-      ['Booking', effectiveNode('booking_url')]
+      ['Activity', effectiveNode('activity'), 'activity'], ['Category', effectiveNode('category'), 'category'],
+      ['Price', priceValue, 'pricing'],
+      ['Age range', effectiveNode('age_range'), 'age_range'], ['Grades', effectiveNode('grades'), 'grades'],
+      ['Booking', effectiveNode('booking_url'), 'booking_url']
     ]);
     else facts(essentials, (record.kind === 'provider'
       ? ['website_url','activities','contact'] : ['kind','type','contact_override','accessibility'])
-      .map(key => [formatLabel(key), effectiveNode(key === 'contact_override' ? 'contact' : key)]));
-    essentials.append(el('p', 'Missing values need investigation. Inherited values name the record they come from.', 'muted'));
+      .map(key => [formatLabel(key), effectiveNode(key === 'contact_override' ? 'contact' : key), key]));
+    essentials.append(el('p', 'Review P1 fields first. Search for P1, P2 or P3 to narrow the list. Inherited values show their source.', 'muted'));
     const observations=record.fields.raw_extraction?.observations;
     if(observations && typeof observations==='object' && !Array.isArray(observations)){
       const published=[['durationText','Published duration'],['audienceText','Published audience'],['inclusionsText','Package inclusions'],['bookingMethod','How to book'],['serviceAreaText','Service area'],['logisticsText','Setup & arrangements'],['careAndTransportText','Care & transport options'],['paymentAndRefundText','Payment & refunds'],['discountText','Published discounts']]
@@ -305,18 +321,18 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     ];
     const displayed = new Set();
     for (const [title, keys] of groups) {
-      const selected = keys.filter(key => expected.has(key) || Object.hasOwn(record.fields,key));
+      const selected = keys.filter(key => expected.has(key) || Object.hasOwn(record.fields,key)).sort((a,b)=>priorityOf(a)-priorityOf(b));
       if (!selected.length) continue;
       let section;
       section = panel(title,root);
       if(title==='Sources & evidence')section.classList.add('catalog-source-details');
       facts(section, selected.map(key => {
         displayed.add(key);
-        return [formatLabel(key), effectiveNode(key==='contact_override'?'contact':key)];
+        return [formatLabel(key), effectiveNode(key==='contact_override'?'contact':key),key];
       }));
     }
     const remaining = Object.keys(record.fields).filter(key => !displayed.has(key));
-    if (remaining.length) facts(panel('Additional fields',root),remaining.map(key => [formatLabel(key),valueNode(record.fields[key],key)]));
+    if (remaining.length) facts(panel('Additional fields',root),remaining.map(key => [formatLabel(key),valueNode(record.fields[key],key),key]));
     const meta = el('details', undefined, 'catalog-advanced');
     meta.append(el('summary', 'Record metadata & raw JSON'));
     facts(meta, [
@@ -586,7 +602,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           JSON.stringify(current.fields[key])
       );
       const rows = changes.map((key) => [
-        formatLabel(key),
+        labeledField(key),
         previous && Object.hasOwn(previous.fields, key)
           ? valueNode(previous.fields[key], key)
           : 'Not set',
@@ -612,7 +628,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
               ? valueNode((value ?? []).map((id) => name(find(id))))
               : valueNode(value);
         rows.push([
-          formatLabel(key),
+          labeledField(key),
           previous ? display(previous[key]) : 'Not set',
           display(current[key])
         ]);
@@ -783,7 +799,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
       chain.classList.add('effective-lineage');section.append(chain);
       const tools=el('div',undefined,'effective-tools'),searchLabel=el('label','Find a field'),search=el('input');search.type='search';search.placeholder='Search field or value';searchLabel.append(search);const filterLabel=el('label','Value source'),filter=el('select');filter.setAttribute('aria-label','Value source');for(const [value,label]of [['all','All values'],['inherited','Inherited from parent'],['own','Set on this record'],['missing','Not captured']]){const o=el('option',label);o.value=value;filter.append(o);}filterLabel.append(filter);tools.append(searchLabel,filterLabel);section.append(tools);
       const count=el('p',effective.fields.filter(e=>e.inherited).length+' inherited · '+effective.fields.filter(e=>e.source&&!e.inherited).length+' set here · '+effective.fields.filter(e=>!e.effective.present).length+' not captured','effective-count');section.append(count);
-      const displayedFields=effective.fields.slice().sort((a,b)=>Number(b.effective.present)-Number(a.effective.present));
+      const displayedFields=effective.fields.slice().sort((a,b)=>priorityOf(a.path)-priorityOf(b.path) || Number(b.effective.present)-Number(a.effective.present));
       table(
         ['Field', 'Stored here', 'Effective value', 'Value comes from'],
         displayedFields.map((entry) => {
@@ -806,7 +822,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
             );
           } else source.append('Not provided in this chain');
           return [
-            formatLabel(entry.path),
+            labeledField(entry.path),
             entry.stored.present
               ? valueNode(entry.stored.value, entry.path)
               : 'Missing (inherit)',

@@ -53,16 +53,16 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
   if(available(overview)){const about=section(record.kind==='provider'?'About this provider':record.kind==='location'?'About this location':record.kind==='session'?'About this session':'About this program');if(overview&&typeof overview==='object'&&typeof overview.overview==='string'){about.append(el('p',prose(overview.overview)));const extra=Object.entries(overview).filter(([k])=>k!=='overview');if(extra.length)facts(about,extra.map(([k,v])=>[formatLabel(k),valueNode(v,k)]));}else about.append(typeof overview==='string'?el('p',prose(overview)):valueNode(overview,'description'));if(record.kind==='session'&&!record.fields.description&&offering)about.append(el('small','Program description from '+offering.fields.name,'catalog-value-origin'));}
   const schedule=value('timeslots');
   if(record.kind==='session'||available(schedule)){
-    const s=section('Dates & schedule');main.prepend(s);facts(s,[['Dates',dateWindow()],...(record.fields.duration_minutes!=null?[['Duration',record.fields.duration_minutes+' minutes']]:[])]);
+    const s=section('Dates & schedule');main.prepend(s);facts(s,[['Dates',dateWindow(),'start_date'],...(record.fields.duration_minutes!=null?[['Duration',record.fields.duration_minutes+' minutes','duration_minutes']]:[])]);
     if(schedule?.kind==='WEEKLY'&&Array.isArray(schedule.slots)){
       const list=el('div',undefined,'record-schedule');for(const slot of schedule.slots){const row=el('div');const time=t=>{if(typeof t!=='string')return 'Not captured';const [h,m]=t.split(':');const hour=Number(h);return (hour%12||12)+':'+m+' '+(hour>=12?'pm':'am');};row.append(el('strong',String(slot.dayOfWeek).toLowerCase().replace(/^./,s=>s.toUpperCase())),el('span',time(slot.startTime)+' – '+time(slot.endTime)));list.append(row);}s.append(list);if(schedule.attendance)s.append(el('p',({ALL:'Attend all listed days',ANY:'Choose any listed day',CHOOSE_ONE:'Choose one listed day',CHOOSE_M:'Choose '+schedule.attendance.m+' listed days'})[schedule.attendance.kind]??'Attendance needs confirmation','record-note'));
     }else if(available(schedule))s.append(valueNode(schedule,'timeslots'));else s.append(el('p','Daily times have not been captured. Check the saved source or add verified times.','record-note'));
-    if(available(record.fields.availability))facts(s,[['Availability',valueNode(record.fields.availability)]]);
+    if(available(record.fields.availability))facts(s,[['Availability',valueNode(record.fields.availability),'availability']]);
   }
   if(record.kind==='offering'){
     const s=section('Sessions');const heading=el('div',undefined,'record-section-actions');heading.append(el('p',sessions.length+' active sessions · open a session for its dates, schedule and price'),addSession());s.append(heading);renderSessions(s);
   }
-  if(record.kind==='session'&&offering){const keys=['prerequisites','prerequisites_requirements','required_equipment','camp_logistics','party_details'].filter(key=>available(offering.fields[key]));if(keys.length){const info=section('Program requirements & arrangements');info.append(el('p','Published for '+offering.fields.name+'. Verify any session-specific exceptions.','record-note'));facts(info,keys.map(key=>[formatLabel(key),valueNode(offering.fields[key],key)]));}}
+  if(record.kind==='session'&&offering){const keys=['prerequisites','prerequisites_requirements','required_equipment','camp_logistics','party_details'].filter(key=>available(offering.fields[key]));if(keys.length){const info=section('Program requirements & arrangements');info.append(el('p','Published for '+offering.fields.name+'. Verify any session-specific exceptions.','record-note'));facts(info,keys.map(key=>[formatLabel(key),valueNode(offering.fields[key],key),key]));}}
   const groups=[
     ['Price & registration',['pricing','location_pricing','registration','enrollment_deadline']],
     ['Eligibility & requirements',['age_range','grades','level_as_described','level_normalized','class_size_max','staff_child_ratio','prerequisites','prerequisites_requirements','required_equipment','accessibility']],
@@ -70,7 +70,7 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
     ['Location & contact',['kind','type','msa','contact','contact_override','notes','latitude','longitude']],
     ['Organization',['website_url','parent_company_name','parent_company_url','platform','platform_slug']]
   ];
-  for(const [title,keys] of groups){const captured=keys.filter(key=>available(value(key)));if(captured.length)facts(section(title),captured.map(key=>[formatLabel(key),originNode(key)]));}
+  for(const [title,keys] of groups){const captured=keys.filter(key=>available(value(key)));if(captured.length)facts(section(title),captured.map(key=>[formatLabel(key),originNode(key),key]));}
   const observationLabels={durationText:'Published duration',audienceText:'Published audience',inclusionsText:'What’s included',bookingMethod:'Booking information',serviceAreaText:'Service area',logisticsText:'Setup & arrangements',careAndTransportText:'Care & transport',paymentAndRefundText:'Payment & refunds',discountText:'Discounts'};
   const observations=Object.assign({},...rawOwners.slice().reverse().map(r=>r.fields.raw_extraction?.observations??{}));
   const observed=Object.entries(observationLabels).filter(([key])=>typeof observations[key]==='string'&&observations[key].trim());if(observed.length)facts(section('Published program details'),observed.map(([key,label])=>[label,el('span',prose(observations[key]))]));
