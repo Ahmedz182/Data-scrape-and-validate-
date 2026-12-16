@@ -2,7 +2,7 @@ import {readableCatalogValue} from './catalog-values.js';
 import {renderRecordOverview} from './catalog-overview.js';
 import {lowestSessionPrices} from './catalog-pricing.js';
 // Catalog routes are independent screens. Browsing never modifies a record.
-export function createCatalogUI({ defaults, api, notify, helpers, onProvider, onDirty }) {
+export function createCatalogUI({ defaults, startProvider, api, notify, helpers, onProvider, onDirty }) {
   const {
     el,
     button,
@@ -582,7 +582,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
     );
     if(currentRender!==renderVersion||!section.isConnected)return;
     section.replaceChildren(el('h2', 'Change history'));
-    section.append(el('p','Review what changed, when it changed, and the before and after values.','muted'));
+    section.append(el('p','Open a version to compare changes.','muted'));
     const tools=el('div',undefined,'history-tools');tools.append(button('Expand all versions',()=>section.querySelectorAll('.catalog-history-item').forEach(item=>item.open=true)),button('Collapse all versions',()=>section.querySelectorAll('.catalog-history-item').forEach(item=>item.open=false)));section.append(tools);
     if(!history.length)section.append(el('p','No saved changes yet.'));
     for (const revision of history) {
@@ -729,7 +729,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
             ['offerings', 'Offerings · ' + offerings.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
             ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
             ['details', 'Details'],
-            ['effective', 'Effective values'],
+            ['effective', 'Value sources'],
             ['history', 'History']
           ]
         : record.kind === 'location'
@@ -738,7 +738,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
               ['offerings', 'Offerings · ' + offerings.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
               ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
               ['details', 'Details'],
-              ['effective', 'Effective values'],
+              ['effective', 'Value sources'],
               ['history', 'History']
             ]
           : record.kind === 'offering'
@@ -746,13 +746,13 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
                 ['overview', 'Overview'],
                 ['sessions', 'Sessions · ' + sessions.filter(r=>!r.expired&&!r.effectiveDiscarded).length],
                 ['details', 'Details'],
-                ['effective', 'Effective values'],
+                ['effective', 'Value sources'],
                 ['history', 'History']
               ]
             : [
                 ['overview', 'Overview'],
                 ['details', 'Details'],
-                ['effective', 'Effective values'],
+                ['effective', 'Value sources'],
                 ['history', 'History']
               ];
     tabs(
@@ -802,22 +802,22 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
         !root.isConnected
       )
         return;
-      const section = panel('Effective values', root);
+      const section = panel('Value sources', root);
       section.classList.add('effective-values');
       section.append(
         el(
           'p',
-          'See the value used by this record and exactly where it comes from.'
+          'See which details came from the provider, location or program.'
         )
       );
       section.append(
         el(
           'p',
-          'Missing values can come from the program, location or provider. Explicit empty lists, zero and false are kept. Objects and lists are used as a whole.'
+          'A saved value takes priority, including zero or an empty list.'
         )
       );
       const chain = el('p', undefined, 'muted');
-      chain.append('Lookup order: ');
+      chain.append('Source order · ');
       effective.lineage.forEach((entry, i) => {
         if (i) chain.append(' → ');
         chain.append(
@@ -911,7 +911,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
       const currentRender=renderVersion,requestedHash=location.hash;
       const effective=await api('catalog/effective?providerId='+encodeURIComponent(record.providerId)+'&id='+encodeURIComponent(record.id));
       if(currentRender!==renderVersion||requestedHash!==location.hash||!root.isConnected)return;
-      renderRecordOverview({root,record,effective,records,price,helpers:{el,link,panel,facts,valueNode,formatLabel,href,button,downloadHierarchy:async()=>download(await api('export?providerId='+record.providerId+'&kind=catalog'),'gaggle-catalog.json')},addSession:()=>link('Add session',createLink('session',record),'secondary'),renderSessions:target=>list(target,sessions,'session',{base:href(record,'overview'),emptyText:'No dated sessions have been captured. Check the provider source for a published schedule.'})});
+      renderRecordOverview({root,record,effective,records,price,helpers:{el,link,panel,facts,valueNode,formatLabel,href,button,reviewButton:helpers.reviewButton,downloadHierarchy:async()=>download(await api('export?providerId='+record.providerId+'&kind=catalog'),'gaggle-catalog.json')},addSession:()=>link('Add session',createLink('session',record),'secondary'),renderSessions:target=>list(target,sessions,'session',{base:href(record,'overview'),emptyText:'No dated sessions have been captured. Check the provider source for a published schedule.'})});
       return;
     }
     const kind = {
@@ -1017,7 +1017,32 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
         if(!Object.hasOwn(target,key) && Object.hasOwn(fields,key)) target[key]=fields[key];
     };
   }
+  function addProvider() {
+    heading('NEW PROVIDER','Add provider','Enter the name and website. We’ll collect public pages, build catalog drafts and check their quality.');
+    const form=el('form',undefined,'work-form catalog-editor');
+    const name=field(form,'Provider name','name','','text',true);
+    name.maxLength=255;
+    const url=field(form,'Provider website URL','url','','text',true);
+    url.placeholder='https://provider.com/camps';
+    url.autocomplete='url';
+    form.append(el('p','We’ll check linked booking pages and use any enabled address lookup. Drafts stay private. If this site is already saved, we’ll scan it again.','field-note'));
+    form.addEventListener('input',()=>onDirty(true));
+    submit(form,'Add provider & start scan',async values=>{
+      const button=form.querySelector('button[type=submit]');
+      if(button.disabled)return;
+      button.disabled=true;
+      try {
+        const result=await startProvider(values.name.trim(),values.url.trim());
+        onDirty(false);
+        onProvider(result.providerId);
+        locationHash('#sources');
+      } finally {button.disabled=false;}
+    });
+    form.append(link('Enter records manually','#catalog/new/provider?manual=1','secondary'),link('Cancel','#catalog','secondary'));
+    root.append(form);
+  }
   function editor(existing, kind) {
+    if(!existing && kind==='provider' && !route.searchParams.has('manual'))return addProvider();
     const provider = existing
       ? providerFor(existing)
       : find(route.searchParams.get('provider'));
@@ -1044,7 +1069,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
     heading(
       existing ? 'EDIT ' + kind.toUpperCase() : 'NEW ' + kind.toUpperCase(),
       existing ? 'Edit ' + name(existing) : 'Add ' + kind,
-      'Changes are saved with a reason and retained in version history.'
+      'Tell us what changed so your team can follow the history.'
     );
     const f = el('form', undefined, 'work-form catalog-editor');
     root.append(f);

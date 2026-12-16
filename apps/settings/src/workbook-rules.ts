@@ -186,7 +186,7 @@ export function prepareCatalog(plan:CatalogPlan,asOf:string):CatalogPlan{
    f.duration_minutes=Math.min(...minutes);
    for(const slot of slots.data.slots){
     if(slot.startTime>='12:00:00')tags.push('Half Day: PM');
-    else if(slot.endTime<='12:00:00')tags.push('Half Day: AM');
+    else if(slot.endTime<='12:00:00'||slot.endTime<='13:00:00'&&duration(slot)<=240)tags.push('Half Day: AM');
     else if(duration(slot)>=300)tags.push('Full Day');
    }
   }
@@ -224,7 +224,13 @@ export function prepareCatalog(plan:CatalogPlan,asOf:string):CatalogPlan{
    if(classified.subcategory&&f.category===classified.category&&!f.subcategories)f.subcategories=[classified.subcategory];
   }
   const periods=sessions.flatMap(s=>s.observations?.sessionPeriods?.split('|').filter(Boolean)??[]);
-  if(!f.tag_names)f.tag_names=tagsFor(activity,text,periods);
+  if(!f.tag_names){
+   const pricing=object(f.pricing);
+   const cues=[text,object(f.camp_logistics).afterCareDetails?'After care':'',
+     Array.isArray(pricing.discounts)&&pricing.discounts.some(d=>object(d).type==='SIBLINGS')?'Sibling discount':'',
+     Array.isArray(pricing.packages)&&pricing.packages.some(b=>Array.isArray(object(b).rates))?'Single day registration':''];
+   f.tag_names=tagsFor(activity,cues.join('\n'),periods);
+  }
   if(activity==='camps' && periods.includes('Full Day') && periods.some(t=>t.startsWith('Half Day')))
    p.gaps.push('Check separate full-day and half-day offerings before approval.');
   f.offering_url??=p.sources[0]?.sourceUrl??null;f.booking_url??=f.offering_url;

@@ -26,7 +26,7 @@ it.skipIf(!enabled)(
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(env.address.origin + '/#discovery');
       await page
-        .getByRole('heading', { name: 'Discover records', exact: true })
+        .getByRole('heading', { name: 'Find missing records', exact: true })
         .waitFor();
       await page.locator('.discovery-scan-form input[type=checkbox]').check();
       await page

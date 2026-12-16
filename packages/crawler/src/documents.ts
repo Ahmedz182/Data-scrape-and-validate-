@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
@@ -52,14 +53,14 @@ export function createDocumentRuntime(input: unknown, docker: string, profilePat
                 if (createHash('sha256').update(profile).digest('hex') !== config.seccompSha256)
                     throw Error('Document security profile changed');
                 const folder = await mkdtemp(join(tmpdir(), 'scraper-document-')), copy = join(folder, 'seccomp.json'), name = 'scraper-document-' + randomUUID();
-                let child: ReturnType<typeof spawn> | undefined;
+                let child: ReturnType<typeof spawn> | undefined, interrupted=false;
                 try {
                     await writeFile(copy, profile, { mode: 0o600 });
                     const output = await new Promise<string>((resolve, reject) => {
                         child = spawn(docker, documentArguments(config.imageId, name, copy), { stdio: ['pipe', 'pipe', 'pipe'], env: dockerEnvironment() });
                         let size = 0;
                         const chunks: Buffer[] = [];
-                        const stop = (error: Error) => { child?.kill('SIGTERM'); reject(error); };
+                        const stop = (error: Error) => { interrupted=true; child?.kill('SIGTERM'); reject(error); };
                         const timeout = setTimeout(() => stop(Error('document_timeout')), 60000), abort = () => stop(Error('document_cancelled'));
                         signal.addEventListener('abort', abort, { once: true });
                         if (signal.aborted)
@@ -92,7 +93,15 @@ export function createDocumentRuntime(input: unknown, docker: string, profilePat
                 }
                 finally {
                     child?.kill('SIGTERM');
-                    await exec(docker, ['rm', '--force', name], { env: dockerEnvironment(), timeout: 5000, maxBuffer: 32768 }).catch(() => { });
+                    // An interrupted Docker client can exit before the daemon finishes
+                    // creating the container. Retry only our per-read random name.
+                    for (const wait of interrupted ? [0, 150, 350, 750] : [0]) {
+                        if (wait) await delay(wait);
+                        try {
+                            await exec(docker, ['rm', '--force', name], { env: dockerEnvironment(), timeout: 5000, maxBuffer: 32768 });
+                            break;
+                        } catch { /* Already auto-removed or still being created. */ }
+                    }
                     await rm(folder, { recursive: true, force: true });
                 }
             } } };

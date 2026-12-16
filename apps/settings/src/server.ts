@@ -88,6 +88,11 @@ export function createSettingsServer(options: {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
       }
       const result = await workspace.handle(url.pathname, req.method ?? 'GET', url.searchParams, body);
+      if (result && Buffer.isBuffer(result.data)) {
+        res.writeHead(result.status,{'content-type':'application/zip','content-disposition':'attachment; filename="provider-review.zip"'});
+        res.end(result.data);
+        return;
+      }
       if (result) { send(result.status, result.data); return; }
       if(req.method==='GET'&&url.pathname==='/api/discovery'){send(200,await discover(true));return;}
       if(req.method==='POST'&&url.pathname==='/api/models'){

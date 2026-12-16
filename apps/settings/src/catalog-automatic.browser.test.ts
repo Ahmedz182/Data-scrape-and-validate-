@@ -15,7 +15,7 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  await page.getByLabel('Search this worksheet').fill('newborn');
  await page.getByText('2 of 33 rows',{exact:true}).waitFor();
  await page.goto(env.address.origin+'/#sources');await page.getByText('Retry or recover older saved sources',{exact:true}).click();await page.getByRole('button',{name:'Extract saved sources',exact:true}).waitFor();
- expect(await page.getByText('After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.',{exact:true}).isVisible()).toBe(true);
+ expect(await page.getByText('Locations, offerings and sessions are saved as drafts and checked automatically.',{exact:true}).isVisible()).toBe(true);
  await page.getByRole('button',{name:'Extract saved sources',exact:true}).click();
  await page.getByText('Drafts ready · review needed · 3 created · 0 already present · 2 need review',{exact:true}).waitFor();
  await page.getByRole('button',{name:'View quality results',exact:true}).click();await page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();expect(await page.locator('#workbench').innerText()).toContain('Automatic check');
@@ -53,7 +53,7 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('shows program informati
  await page.getByRole('link',{name:'View every field, including missing values',exact:true}).click();await page.getByRole('heading',{name:'At a glance',exact:true}).waitFor();expect(await page.locator('.catalog-source-details').isVisible()).toBe(true);expect(await page.locator('.catalog-facts').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Materials fee')]));
  expect(await page.locator('.catalog-schedule-readable').first().innerText()).toContain('9:00 am – 3:30 pm');
  await page.getByLabel('Find a field',{exact:true}).fill('Materials fee');expect(await page.getByRole('heading',{name:'Price & registration',exact:true}).isVisible()).toBe(true);await page.getByLabel('Find a field',{exact:true}).fill('');
- await page.getByRole('navigation',{name:'Record sections'}).getByRole('link',{name:'Effective values',exact:true}).click();await page.getByRole('heading',{name:'Effective values',exact:true}).waitFor();
+ await page.getByRole('navigation',{name:'Record sections'}).getByRole('link',{name:'Value sources',exact:true}).click();await page.getByRole('heading',{name:'Value sources',exact:true}).waitFor();
  await page.getByLabel('Find a field',{exact:true}).fill('pricing');await page.getByLabel('Value source',{exact:true}).selectOption('inherited');expect(await page.getByRole('row').filter({has:page.getByRole('cell',{name:'Pricing P1 Essential',exact:true})}).innerText()).toContain('Materials fee');
  await page.getByLabel('Value source',{exact:true}).selectOption('own');expect(await page.locator('.effective-count').innerText()).toMatch(/^0 of \d+ fields shown$/);expect(await page.getByRole('row').filter({has:page.getByRole('cell',{name:'Pricing P1 Essential',exact:true})}).count()).toBe(0);
  await page.setViewportSize({width:390,height:844});await page.getByLabel('Value source',{exact:true}).selectOption('inherited');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

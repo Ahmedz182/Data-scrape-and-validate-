@@ -92,3 +92,32 @@ it('automatically extracts yearless forms after a URL crawl and runs quality wit
   expect(env.calls()).toBe(0);
  }finally{await env.close();}
 },12000);
+
+it('separates published age prices and protects human corrections when a scan is repeated',async()=>{
+ const env=await workspaceFixture();
+ try{
+  const providerId=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Local bees',website_url:'https://dcbusybees.co'},expectedVersion:null}).id;
+  const updated=summer.html.replace('Half day $85<br>Full day $140','Full Day Ages 2-4 years 1-day week – $140 2-day week – $265 Ages 5-8 years 1-day week – $135 Aftercare')
+    .replace('Pricing:', 'Busy Bees for ages 24-48 months, Buzzing Bees for ages 4-5.5 years, and Bumbling Bees for ages 5.5-7 years. Pricing:');
+  const save=(html:string)=>env.call('sources','POST',{providerId,url:summer.sourceUrl,html});
+  await env.call('sources','POST',{providerId,url:contact.sourceUrl,html:contact.html});
+  await save(summer.html);
+  const run=async()=> (await env.call('catalog/extract','POST',{providerId,consent:true})).data;
+  expect(await run()).toMatchObject({created:5});
+  const records=()=>env.db.listCatalogRecords(providerId);
+  const manual=records().find(r=>r.kind==='session'&&String(r.fields.name).includes('Half Day'))!;
+  env.db.saveCatalogRecord({id:manual.id,kind:"session",providerId,locationId:manual.locationId,offeringId:manual.offeringId,fields:{...manual.fields,name:'Confirmed half day'},expectedVersion:manual.version,reason:'Checked with staff'});
+  await save(updated);
+  const report=await run();
+  expect(report.created).toBe(2);
+  expect(report.updated).toBeGreaterThan(0);
+  const full=records().filter(r=>r.kind==='session'&&String(r.fields.name).includes('Full Day'));
+  expect(full.map(r=>r.fields)).toEqual(expect.arrayContaining([
+    expect.objectContaining({age_range:{minMonths:24,maxMonths:59},pricing:expect.objectContaining({baseCost:140})}),
+    expect.objectContaining({age_range:{minMonths:60,maxMonths:84},pricing:expect.objectContaining({baseCost:135})})
+  ]));
+  expect(records().find(r=>r.id===manual.id)?.fields.name).toBe('Confirmed half day');
+  expect(await run()).toMatchObject({created:0,updated:0});
+  expect(records().filter(r=>r.kind==='session')).toHaveLength(4);
+ }finally{await env.close();}
+});

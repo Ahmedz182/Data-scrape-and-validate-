@@ -58,3 +58,30 @@ main{padding-top:28px}#workspace-nav{flex-wrap:wrap;overflow:visible;gap:4px;pad
 .field-priority.priority-1 {color:#115844;background:#dcf4e9}
 .field-priority.priority-2 {color:#28527e;background:#e7f0fc}
 .field-priority.priority-3 {color:#505962;background:#eef0f3}
+
+/* Keep everyday screens visible and optional tools within reach. */
+#workspace-nav{align-items:center;position:relative;z-index:5}
+#workspace-nav .more-screens{position:relative;margin-left:auto}
+.more-screens summary{cursor:pointer;font-size:14px;font-weight:600;padding:10px 14px;color:var(--accent);border-radius:8px}
+.more-screens[open] summary,.more-screens summary:hover{background:#edf4ef}
+.more-screens>div{position:absolute;right:0;top:calc(100% + 6px);display:grid;background:white;min-width:220px;padding:8px;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 24px #192e2520}
+#workspace-nav .more-screens a{padding:12px;text-align:left}
+#workbench>.page-heading{align-items:center;gap:14px;margin-bottom:18px}
+#workbench>.page-heading .primary{display:inline-flex;align-items:center;min-height:42px}
+#workbench .quality-filters{display:flex;flex-wrap:wrap;gap:14px;margin:20px 0}
+.quality-filters label{display:grid;gap:6px;font-size:14px;font-weight:600;min-width:0}
+.quality-filters label:last-child{flex:1 1 220px}
+.quality-filters input,.quality-filters select{border:1px solid #cad4ce;border-radius:8px;padding:10px;background:white;min-width:0;max-width:100%;font:inherit}
+.quality-record{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.work-panel>p,.catalog-intro,.field-note{max-width:76ch;line-height:1.55;text-wrap:pretty}
+#workbench .metric strong,.table-wrap td{font-variant-numeric:tabular-nums}
+#workbench :is(a,button,summary,select):focus-visible{outline:3px solid #277254;outline-offset:3px}
+#workbench .catalog-editor>label{max-width:640px}
+@media(max-width:700px){#workspace-nav .more-screens{display:none}#workbench>.page-heading{align-items:flex-start;flex-wrap:wrap}}
+
+.rescan{border-block:1px solid var(--line);padding:14px 0}
+.rescan summary{font-weight:600;color:var(--accent);cursor:pointer}
+.rescan .work-panel{border:0;padding-bottom:0}
+#workbench[data-route=sources] .work-panel>.row-actions{margin:14px 0}
+#workbench[data-route=sources] .row-actions button{font-size:14px;padding:10px 14px}
+#workbench[data-route=sources] .crawl-progress .row-actions button{font-size:12px;padding:7px 10px}

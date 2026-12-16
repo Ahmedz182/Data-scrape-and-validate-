@@ -8,16 +8,16 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
   const available=v=>v!==null&&v!==undefined&&v!=='';
   const currency=(amount,pricing={})=>{try{return new Intl.NumberFormat('en-US',{style:'currency',currency:pricing.currency??'USD',maximumFractionDigits:2}).format(amount);}catch{return String(amount)+' '+(pricing.currency??'');}};
   const prose=text=>String(text).replace(/([.!?])([A-Z])/g,'$1 $2').replace(/([a-z])([A-Z][a-z])/g,'$1 $2').replace(/([a-z])\$/g,'$1 $');
-  const businessValue=(v,key)=>{
+  const businessValue=(v,key,termsOnly=false)=>{
     if(key==='age_range'&&v&&typeof v==='object'){const years=m=>Number.isInteger(m/12)?m/12+' years':m+' months';const rows=[];if(v.minMonths!=null)rows.push(['Minimum age',years(v.minMonths)]);if(v.maxMonths!=null)rows.push(['Maximum age',years(v.maxMonths)]);const box=el('div');facts(box,rows);return box;}
     if(key==='grades'&&v&&typeof v==='object')return el('span',[v.min,v.max].filter((x,i,a)=>x!=null&&a.indexOf(x)===i).join(' – '));
     if(key==='pricing'&&v&&typeof v==='object'){
       const box=el('div',undefined,'record-price-breakdown'),rows=[];
-      rows.push(['Base price',v.baseCost!=null?currency(v.baseCost,v)+(v.unit&&v.unit!=='NONE'?' '+String(v.unit).toLowerCase().replaceAll('_',' '):''):'Needs confirmation']);
+      if(!termsOnly)rows.push(['Base price',v.baseCost!=null?currency(v.baseCost,v)+(v.unit&&v.unit!=='NONE'?' '+String(v.unit).toLowerCase().replaceAll('_',' '):''):'Needs confirmation']);
       if(v.registrationDeposit!=null)rows.push(['Registration deposit',currency(v.registrationDeposit,v)]);
       if(v.registrationDepositDescription)rows.push(['Deposit terms',prose(v.registrationDepositDescription)]);
       if(v.includes)rows.push(['Included in the price',prose(v.includes)]);
-      facts(box,rows);
+      if(rows.length)facts(box,rows);
       for(const fee of Array.isArray(v.fees)?v.fees.filter(f=>f&&typeof f==='object'):[]){const row=el('div',undefined,'record-charge');row.append(el('strong',fee.title??'Additional fee'),el('span',fee.amount!=null?currency(fee.amount,v):fee.is_inquire?'Ask provider':'Amount not captured'));const notes=[fee.required?'Required':fee.required===false?'Optional':null,fee.recurrence?String(fee.recurrence).toLowerCase().replaceAll('_',' '):null,fee.description?prose(fee.description):null].filter(Boolean);if(notes.length)row.append(el('p',notes.join(' · ')));box.append(row);}
       if(Array.isArray(v.discounts)&&v.discounts.length){const discount=el('div');discount.append(el('h3','Discounts'),valueNode(v.discounts,'discounts'));box.append(discount);}
       const known=new Set(['baseCost','currency','unit','registrationDeposit','registrationDepositDescription','includes','fees','discounts']);const extra=Object.entries(v).filter(([k])=>!known.has(k));if(extra.length)facts(box,extra.map(([k,v])=>[formatLabel(k),valueNode(v,k)]));return box;
@@ -28,6 +28,16 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
   const originNode=key=>{
     const box=el('div');box.append(businessValue(value(key),key));
     const source=resolved.get(key);if(source?.inherited)box.append(el('small','From '+source.source.name,'catalog-value-origin'));
+    if(key==='pricing' && record.kind==='session' && record.fields.pricing && offering?.fields.pricing){
+      const {baseCost,unit,currency,...terms}=offering.fields.pricing;
+      const extras=Object.entries(terms).filter(([key,v])=>!(key in record.fields.pricing) && available(v) && (!Array.isArray(v)||v.length));
+      if(extras.length){
+        const details=el('details',undefined,'catalog-advanced');
+        details.append(el('summary','Program fees, discounts and payment options'),
+          businessValue({currency,...Object.fromEntries(extras)},'pricing',true));
+        box.append(details);
+      }
+    }
     return box;
   };
   const active=records.filter(r=>r.providerId===record.providerId&&!r.effectiveDiscarded&&!r.expired);
@@ -40,7 +50,7 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
     return 'Not captured';
   };
   const summary=el('section',undefined,'record-summary');summary.setAttribute('aria-label','Record summary');
-  const summaryItems=['offering','session'].includes(record.kind)?[['Price',price(record)],['Dates',dateWindow()],['Who it’s for',audience()],[record.kind==='offering'?'Sessions':'Availability',record.kind==='offering'?sessions.length:typeof record.fields.availability==='string'?record.fields.availability:'Needs confirmation']]:[['Locations',record.kind==='provider'?active.filter(r=>r.kind==='location').length:'This location'],['Offerings',active.filter(r=>r.kind==='offering'&&(record.kind!=='location'||r.locationId===record.id||r.satelliteIds.includes(record.id))).length],['Sessions',sessions.length]];
+  const summaryItems=['offering','session'].includes(record.kind)?[['Price',price(record)],['Dates',dateWindow()],['Who it’s for',audience()],[record.kind==='offering'?'Sessions':'Availability',record.kind==='offering'?sessions.length:record.fields.raw_extraction?.observations?.availabilityBasis?'Needs confirmation':typeof record.fields.availability==='string'?record.fields.availability:({AVAILABLE:'Available',SOLD_OUT:'Sold out'})[record.fields.availability?.status]??'Needs confirmation']]:[['Locations',record.kind==='provider'?active.filter(r=>r.kind==='location').length:'This location'],['Offerings',active.filter(r=>r.kind==='offering'&&(record.kind!=='location'||r.locationId===record.id||r.satelliteIds.includes(record.id))).length],['Sessions',sessions.length]];
   for(const [label,text] of summaryItems){const item=el('div');item.append(el('span',label),el('strong',text));summary.append(item);}root.append(summary);
   const toolbar=el('div',undefined,'record-detail-tools'),searchLabel=el('label','Find a detail'),search=el('input');search.type='search';search.placeholder='Search prices, schedules, requirements…';searchLabel.append(search);toolbar.append(searchLabel,link('View every field, including missing values',href(record,'details'),'record-all-fields'));root.append(toolbar);
   const layout=el('div',undefined,'record-layout'),main=el('div',undefined,'record-main'),side=el('aside',undefined,'record-sidebar');layout.append(main,side);root.append(layout);
@@ -79,7 +89,7 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
       if(kind==='location'&&record.kind!=='provider')continue;
       const items=active.filter(r=>r.kind===kind&&(record.kind!=='location'||r.locationId===record.id||r.satelliteIds.includes(record.id)));
       const s=section(title);s.append(link('View all '+items.length+' '+title.toLowerCase(),href(record,title.toLowerCase()),'record-all-fields'));
-      const grid=el('div',undefined,'record-collection');for(const item of items.slice(0,12)){const a=link('',href(item),'record-collection-item');a.append(el('strong',item.fields.name),el('span',kind==='offering'?price(item):item.fields.kind?.address?[item.fields.kind.address.line1,item.fields.kind.address.city,item.fields.kind.address.state].filter(Boolean).join(', '):item.fields.type??'Location details'));grid.append(a);}s.append(grid);if(!items.length)s.append(el('p','No '+title.toLowerCase()+' captured yet. Use Sources & crawls to collect or extract saved pages.','record-note'));
+      const grid=el('div',undefined,'record-collection');for(const item of items.slice(0,12)){const a=link('',href(item),'record-collection-item');a.append(el('strong',item.fields.name),el('span',kind==='offering'?price(item):item.fields.kind?.address?[item.fields.kind.address.line1,item.fields.kind.address.city,item.fields.kind.address.state].filter(Boolean).join(', '):item.fields.type??'Location details'));grid.append(a);}s.append(grid);if(!items.length)s.append(el('p','No '+title.toLowerCase()+' captured yet. Use Website scans to collect or extract saved pages.','record-note'));
     }
   }
   const evidence=section('Sources & evidence'),sources=new Map();
@@ -93,7 +103,7 @@ export function renderRecordOverview({root,record,effective,records,helpers,pric
   if(venue){const s=section('Your location',side);s.append(link(venue.fields.name,href(venue),'record-location-link'));const address=venue.fields.kind?.address;if(address)s.append(el('p',[address.line1,address.line2,[address.city,address.state,address.zip].filter(Boolean).join(', ')].filter(Boolean).join('\n'),'record-address'));if(venue.fields.kind?.serviceArea)s.append(valueNode(venue.fields.kind.serviceArea));}
   if(offering&&record.kind==='session'){const s=section('Program',side);s.append(link(offering.fields.name,href(offering),'record-location-link'),link('Browse all sessions',href(offering,'sessions'),'record-external'));}
   if(provider&&record.kind!=='provider'){const s=section('Provider',side);s.append(link(provider.fields.name,href(provider),'record-location-link'));}
-  if(record.kind==='provider'){const tools=section('Collection & exports',side);tools.append(link('Open sources & crawls','#sources','record-external'),button('Download hierarchy',downloadHierarchy));}
+  if(record.kind==='provider'){const tools=section('Collection & exports',side);tools.append(helpers.reviewButton(record.id,record.fields.name),link('Open website scans','#sources','record-external'),button('Download hierarchy',downloadHierarchy));}
   const jump=el('nav',undefined,'record-jump');jump.setAttribute('aria-label','Jump to information');jump.append(el('strong','On this page'));for(const {title,node} of sections.filter(s=>s.node.parentElement===main)){const b=el('button',title);b.type='button';b.addEventListener('click',()=>{search.value='';applySearch();node.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});node.tabIndex=-1;node.focus({preventScroll:true});});jump.append(b);}side.append(jump);
   const noResults=el('p','No matching detail. Try another word, or open “View every field” above.','record-no-results');noResults.hidden=true;main.append(noResults);
   function applySearch(){const term=search.value.trim().toLowerCase();let found=0;for(const {node} of sections){const match=!term||node.textContent.toLowerCase().includes(term);node.hidden=!match;if(match)found++;}noResults.hidden=found>0;}

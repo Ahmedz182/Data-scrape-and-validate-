@@ -1,3 +1,4 @@
+import {buildReviewZip} from './review-zip.js';
 import {workbook,priorities,taxonomy,eventSlots} from './workbook-rules.js';
 import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate,creationDateBlock,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
@@ -541,6 +542,7 @@ export function createWorkspaceService(options: {
       if (method === 'POST' && path === '/api/workspace/collect') {
         const input = z
           .strictObject({
+            name: z.string().trim().min(1).max(255).optional(),
             url: z.string().trim().min(1).max(2048),
             maxPages: z.number().int().min(1).max(collectionLimits.maxPages).default(collectionLimits.defaultPages),
             maxDepth: z.number().int().min(0).max(5).default(2),
@@ -591,11 +593,11 @@ export function createWorkspaceService(options: {
           const saved = db.saveCatalogRecord({
             kind: 'provider',
             fields: {
-              name: url.hostname.replace(/^www\./, ''),
+              name: input.name ?? url.hostname.replace(/^www\./, ''),
               website_url: url.origin
             },
             expectedVersion: null,
-            reason: 'Created from website URL; name awaits review'
+            reason: input.name ? 'Created from provider name and website' : 'Created from website URL; name awaits review'
           });
           owner = {
             id: saved.id,
@@ -1370,8 +1372,11 @@ export function createWorkspaceService(options: {
         provider(providerId);
         if (search.get('kind') === 'approved')
           return respond(db.exportApprovedRecords(providerId));
-        const includeExpired=search.get('includeExpired')==='true';
-        const records = db.listCatalogRecords(providerId).filter(r=>includeExpired||!r.expired);
+        const review=search.get('kind')==='review';
+        if(review && (catalogBusy.has(providerId)||db.listWorkspaceRuns(providerId).some(row=>crawls.has(String(row.id)))))
+          return respond({error:'crawl_busy'},409);
+        const includeExpired=!review && search.get('includeExpired')==='true';
+        const records = db.listCatalogRecords(providerId).filter(r=>(includeExpired||!r.expired)&&(!review||!r.effectiveDiscarded));
         const root = records.find((row) => row.kind === 'provider');
         if (!root) throw new Error('No Gaggle catalog provider exists');
         const node = (record: typeof root) => ({
@@ -1410,17 +1415,12 @@ export function createWorkspaceService(options: {
                   }))
               }))
           }));
-        return respond(
-          createConfigurationSnapshot(
-            JSON.parse(
-              JSON.stringify({
-                _readme:
-                  'Internal Gaggle catalog snapshot; provisional field validation. Not a Povio import payload.',
-                provider: { ...node(root), locations }
-              })
-            )
-          )
-        );
+        const catalog=createConfigurationSnapshot(JSON.parse(JSON.stringify({
+          _readme:'Internal Gaggle catalog snapshot; provisional field validation. Not a Povio import payload.',
+          provider:{...node(root),locations}
+        })));
+        if(review)return respond(await buildReviewZip(db,options.snapshots,records,providerId,catalog.json));
+        return respond(catalog);
       }
       return respond({ error: 'not_found' }, 404);
     }

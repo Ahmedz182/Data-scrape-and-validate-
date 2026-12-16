@@ -100,3 +100,26 @@ it('processes saved schedules when another page in the crawl fails',async()=>{
   expect(env.calls()).toBe(0);
  }finally{await env.close();}
 },12000);
+
+it('collects self-contained program cards and leaves unrelated, ambiguous or past details out',async()=>{
+ const card=(date:string,rate:string,venue='Maple Hall')=>'<article><h2>Pottery Camp</h2><p>Venue: '+venue+
+   '</p><p>Date: '+date+'</p><p>Hours: 9 am – 1 pm</p><p>Ages 5-8</p>'+rate+'</article>';
+ const html='<html><main>'+card('June 8, 2099','<p>Cost: $90 per day</p>')+
+   card('2099-06-09','<p>Cost: $80 per day</p><p>Price: $100 per day</p>')+
+   card('June 10','')+card('2020-03-04','')+card('2099-06-11','','TBD')+
+   '</main><footer>Price: $1 per day</footer></html>';
+ const env=await workspaceFixture(async url=>url.endsWith('/robots.txt')?
+   new Response('User-agent: *\nAllow: /'):new Response(html,{headers:{'content-type':'text/html'}}));
+ try{
+  const {providerId}=(await env.call('collect','POST',{name:'Cedar',url:'cedar.example',consent:true})).data;
+  await expect.poll(()=>env.db.latestCatalogExtraction(providerId)?.quality.state,{timeout:6000}).toBe('completed');
+  const records=env.db.listCatalogRecords(providerId),sessions=records.filter(r=>r.kind==='session');
+  expect(sessions).toHaveLength(3);
+  expect(sessions.find(r=>r.fields.start_date==='2099-06-08')?.fields).toMatchObject({
+    pricing:{baseCost:90,unit:'PER_DAY'},age_range:{minMonths:60,maxMonths:96},duration_minutes:240});
+  expect(sessions.find(r=>r.fields.start_date==='2099-06-09')?.fields.pricing).toBeUndefined();
+  expect(sessions.some(r=>JSON.stringify(r.fields.raw_extraction).includes('Year inferred'))).toBe(true);
+  expect(records.filter(r=>r.kind==='offering')).toHaveLength(1);
+  expect(env.db.latestCatalogExtraction(providerId)?.expiredSessionsSkipped).toBe(1);
+ }finally{await env.close();}
+},10000);

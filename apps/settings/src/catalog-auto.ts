@@ -1,3 +1,4 @@
+import {enrichCatalog} from './catalog-enrichment.js';
 import {prepareCatalog} from './workbook-rules.js';
 import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
@@ -16,7 +17,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={scheduleReview:[] as NonNullable<CatalogPlan["scheduleReview"]>,crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={scheduleReview:[] as NonNullable<CatalogPlan["scheduleReview"]>,crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,updated:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -36,7 +37,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   report.sourcesRead=captures.length;
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
-  const plan=prepareCatalog(buildAutomaticCatalog(captures,report.asOfDate),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
+  const plan=prepareCatalog(enrichCatalog(buildAutomaticCatalog(captures,report.asOfDate)),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   if(plan.proposals.length>collectionLimits.automaticRecords)throw Error('Automatic catalog record limit exceeded ('+collectionLimits.automaticRecords+'); review the saved sources in batches');
@@ -48,18 +49,26 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    if(p.fields.timeslots!=null)checkStructuredValue('timeslots',p.fields.timeslots);
    const pricing=p.fields.pricing as Record<string,unknown>|undefined;
    for(const key of ['fees','discounts'])if(pricing?.[key]!=null)checkStructuredValue('pricing.'+key,pricing[key]);
-   for(const e of p.evidence){let body=evidenceBodies.get(e.source.pageVersionId);if(body===undefined){const $=load(e.source.html);$('style,noscript,template').remove();body=norm($.root().text());evidenceBodies.set(e.source.pageVersionId,body);}if(!norm(e.snippet)||!body.includes(norm(e.snippet)))throw Error('Automatic proposal evidence was not found in the saved source');}
+   for(const e of p.evidence){let body=evidenceBodies.get(e.source.pageVersionId);if(body===undefined){const $=load(e.source.html);$('style,noscript,template').remove();body=norm($.root().text());evidenceBodies.set(e.source.pageVersionId,body);}const attribute=e.field==='provider.logo_url'||e.field.startsWith('pricing.registrationDeposit')&&e.snippet.startsWith('data-');
+    if(!norm(e.snippet)||!(attribute?e.source.html.includes(e.snippet):body.includes(norm(e.snippet))))
+      throw Error('Missing source evidence for '+e.field+' on '+new URL(e.source.sourceUrl).pathname);}
   }
-  // Only enrich an untouched URL placeholder. A manually edited provider always wins.
+  // Fill untouched provider drafts only, preserving the name supplied in the form.
   const venue=plan.proposals.find(p=>p.kind==='location');
-  if(plan.providerContact && plan.providerName && venue && owner.version===1 && owner.onHold &&
-     owner.fields.name===host && Object.keys(owner.fields).length===2){
+  const ownerReason=db.catalogHistory(providerId)[0]?.reason;
+  const untouched=owner.version===1 && Object.keys(owner.fields).length===2 ||
+    ownerReason==='Added published name and contact details from saved provider pages';
+  if(plan.providerContact && plan.providerName && venue && untouched && owner.onHold){
    signal?.throwIfAborted();
    const reference=proposalFields(venue,plan.method);
-   db.saveCatalogRecord({id:providerId,kind:'provider',expectedVersion:owner.version,onHold:true,
-    fields:{...owner.fields,name:plan.providerName,contact:plan.providerContact,activities:['camps'],
-      source_url:reference.source_url,raw_extraction:reference.raw_extraction},
-    reason:'Added published name and contact details from saved provider pages'});
+   const fields={...owner.fields,name:owner.fields.name===host?plan.providerName:owner.fields.name,
+    contact:plan.providerContact,activities:['camps'],
+    ...(plan.providerDescription?{description:plan.providerDescription}:{}),
+    ...(plan.providerLogo?{logo_url:plan.providerLogo}:{}),
+    source_url:reference.source_url,raw_extraction:reference.raw_extraction};
+   if(JSON.stringify(owner.fields)!==JSON.stringify(fields))
+    db.saveCatalogRecord({id:providerId,kind:'provider',expectedVersion:owner.version,onHold:true,fields,
+      reason:'Added published name and contact details from saved provider pages'});
   }
   report.stage='building_catalog';onStage?.(report.stage);save();
   const parents=new Map<string,string>();
@@ -72,7 +81,24 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    const matches=db.listCatalogRecords(providerId).filter(r=>r.kind===p.kind&&r.fields.name===fields.name&&r.locationId===locationId&&r.offeringId===offeringId&&r.fields.source_url===fields.source_url);
    if(matches.length>1)throw Error('Ambiguous existing record; review duplicates before extraction');
    const matched=matches[0];if(matched?.effectiveDiscarded)throw Error('An existing matching record is archived; restore or review it first');
-   const result=matched?{record:matched,created:false}:db.createDiscoveredRecord({providerId,candidateKey,kind:p.kind,identityUri:null,fields,locationId,offeringId,reason:'Automatic draft from captured source; review required'});
+   let result=matched?{record:matched,created:false}:db.createDiscoveredRecord({providerId,candidateKey,kind:p.kind,identityUri:null,fields,locationId,offeringId,reason:'Automatic draft from captured source; review required'});
+   // Only refresh drafts written by this extractor. Never overwrite reviewed,
+   // manually edited, archived, or independently imported records.
+   const previous=result.record;
+   const previousDraft=previous.fields.raw_extraction as {method?:string;gaps?:string[]}|undefined;
+   const changed=previousDraft?.method!==plan.method ||
+     JSON.stringify(previousDraft?.gaps)!==JSON.stringify(p.gaps) ||
+     Object.entries(p.fields).some(([key,value])=>JSON.stringify(previous.fields[key])!==JSON.stringify(value));
+   if(!result.created && changed && previous.onHold && !previous.discarded &&
+      previous.locationId===locationId && previous.offeringId===offeringId && p.kind!=='location' &&
+      previous.fields.source_url===fields.source_url &&
+      ['Automatic draft from captured source; review required','Updated automatic draft from saved pages'].includes(String(db.catalogHistory(previous.id)[0]?.reason))){
+     const saved=db.saveCatalogRecord({id:previous.id,kind:p.kind,providerId,locationId,offeringId,
+       satelliteIds:previous.satelliteIds,fields,expectedVersion:previous.version,
+       onHold:true,reason:'Updated automatic draft from saved pages'});
+     result={record:saved,created:false};
+     report.updated++;
+   }
    parents.set(p.key,result.record.id);report[result.created?'created':'reused']++;report.records.push({id:result.record.id,kind:p.kind,created:result.created});
    if(p.gaps.length)report.needsReview++;
    if(!result.created&&Object.entries(p.fields).some(([key,value])=>JSON.stringify(result.record.fields[key])!==JSON.stringify(value)))report.warnings.push('Existing '+p.kind+' “'+String(p.fields.name)+'” was preserved; compare the current source before editing.');

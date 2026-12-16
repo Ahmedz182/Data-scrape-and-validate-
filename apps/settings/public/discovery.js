@@ -14,24 +14,24 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       selection.append(
         el(
           'p',
-          'Find named locations, courses and events in embedded JSON-LD or ordinary HTML listings. This reads saved captures only. It makes no website or AI requests.'
+          'Check saved pages for places or programs the automatic scan missed. This stays on your computer.'
         )
       );
       if (!state.sources.length) {
         selection.append(
           el(
             'p',
-            'No saved pages yet. Collect the provider website or import saved HTML first.'
+            'Scan the provider’s website to get started.'
           )
         );
-        const link = el('a', 'Open sources & crawls');
+        const link = el('a', 'Open website scans');
         link.href = '#sources';
         selection.append(link);
         return;
       }
       selection.append(form);
-      const mode=select(form,'Discovery method','mode',[['jsonld','Embedded JSON-LD'],['html','HTML listing selectors']]);
-      const selectors=el('fieldset');selectors.hidden=true;selectors.append(el('legend','HTML listing selectors'));
+      const mode=select(form,'Discovery method','mode',[['jsonld','Built-in page information'],['html','Custom page layout']]);
+      const selectors=el('fieldset');selectors.hidden=true;selectors.append(el('legend','Custom page layout'));
       select(selectors,'Record type','kind',[['offering','Offering'],['location','Location'],['session','Session']]);
       field(selectors,'Repeated listing container','container','','text');field(selectors,'Name within each container','nameSelector','','text');field(selectors,'Description selector (optional)','descriptionSelector','','text');field(selectors,'Link selector (optional)','linkSelector','','text');
       mode.addEventListener('change',()=>{selectors.hidden=mode.value!=='html';});form.append(selectors);
@@ -122,7 +122,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       section.append(
         el(
           'p',
-          'This is a structured-data candidate, not an approved extraction. Check the captured values and select the catalog parents before adding it.'
+          'Review these details and choose where to save this draft.'
         )
       );
       for (const warning of candidate.warnings)

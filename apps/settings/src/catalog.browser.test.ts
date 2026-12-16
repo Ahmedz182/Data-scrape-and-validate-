@@ -216,10 +216,10 @@ it.skipIf(!enabled)(
       expect(saved.fields.tag_names).toEqual([]);
       await page
         .getByRole('navigation', { name: 'Record sections' })
-        .getByRole('link', { name: 'Effective values', exact: true })
+        .getByRole('link', { name: 'Value sources', exact: true })
         .click();
       await page
-        .getByRole('heading', { name: 'Effective values', exact: true })
+        .getByRole('heading', { name: 'Value sources', exact: true })
         .waitFor();
       const pricingRow = page.getByRole('row').filter({
         has: page.getByRole('cell', { name: 'Pricing P1 Essential', exact: true })
@@ -335,7 +335,7 @@ it.skipIf(!enabled)(
         await page.locator('#workbench h1').waitFor();
         if (hash.endsWith('?tab=effective'))
           await page
-            .getByRole('heading', { name: 'Effective values', exact: true })
+            .getByRole('heading', { name: 'Value sources', exact: true })
             .waitFor();
         expect(
           await page.evaluate(

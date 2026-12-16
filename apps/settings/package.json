@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@data-platform/configuration": "0.1.0",
+    "@data-platform/contracts": "0.1.0",
+    "@data-platform/crawler": "0.1.0",
+    "@data-platform/orchestration": "0.1.0",
     "@data-platform/providers": "0.1.0",
     "@data-platform/storage": "0.1.0",
-    "zod": "^4.0.0",
-    "@data-platform/configuration": "0.1.0",
-    "@data-platform/orchestration": "0.1.0",
-    "@data-platform/crawler": "0.1.0",
-    "@data-platform/contracts": "0.1.0"
+    "fflate": "0.8.2",
+    "zod": "^4.0.0"
   }
 }

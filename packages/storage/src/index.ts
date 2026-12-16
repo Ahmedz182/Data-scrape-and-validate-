@@ -242,7 +242,7 @@ export function openStorage(path: string) {
         SELECT json_extract(json,'$.crawlRunId') AS runId,
                json_extract(json,'$.state') AS state, json_extract(json,'$.stage') AS stage,
                json_extract(json,'$.reasonCode') AS reasonCode,
-               json_extract(json,'$.created') AS created, json_extract(json,'$.reused') AS reused,
+               json_extract(json,'$.created') AS created, json_extract(json,'$.reused') AS reused, json_extract(json,'$.updated') AS updated,
                json_extract(json,'$.quality.state') AS quality
         FROM configuration_versions WHERE rowid IN (
           SELECT max(rowid) FROM configuration_versions

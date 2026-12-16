@@ -145,6 +145,33 @@ export function discoverStructuredData(html: string, sourceUrl: string) {
           else if (kind === 'location') fields.notes = node.description;
           else fields.description = node.description;
         }
+        if(kind==='offering'||kind==='session'){
+          const offers=Array.isArray(node.offers)?node.offers:[node.offers];
+          const offer=offers.length===1?offers[0]:undefined;
+          if(object(offer)){
+            const amount=String(offer.price??'');
+            if(/^\d{1,7}(?:\.\d{1,2})?$/.test(amount)&&typeof offer.priceCurrency==='string'&&/^[A-Z]{3}$/.test(offer.priceCurrency)){
+              fields.pricing={baseCost:Number(amount),currency:offer.priceCurrency,unit:'NONE'};
+              observations.priceText=amount;
+            }
+            if(kind==='offering'){
+              const booking=uri(offer.url,sourceUrl);
+              if(booking)fields.booking_url=booking;
+            }
+            if(kind==='session' && typeof offer.availability==='string'){
+              const status=offer.availability.replace(/^https?:\/\/schema\.org\//,'');
+              if(['SoldOut','OutOfStock','InStock'].includes(status))
+                fields.availability={status:status==='InStock'?'AVAILABLE':'SOLD_OUT',count:null};
+            }
+          }
+          if(typeof node.typicalAgeRange==='string' && /^\d{1,2}-\d{1,2}$/.test(node.typicalAgeRange)){
+            const [lo,hi]=node.typicalAgeRange.split('-').map(Number);
+            if(lo!<=hi!){
+              fields.age_range={minMonths:lo!*12,maxMonths:hi!*12};
+              observations.ageText=node.typicalAgeRange;
+            }
+          }
+        }
         if (kind === 'location' && object(node.address)) {
           const address: Record<string, string> = {};
           for (const [from, to] of Object.entries({

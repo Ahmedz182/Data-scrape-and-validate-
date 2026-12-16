@@ -1,3 +1,5 @@
+import {campRates,formDeposits,type Band} from './camp-rates.js';
+import {cite,siblingDiscount} from './catalog-enrichment.js';
 import {load} from 'cheerio';
 import {validCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {CatalogCapture, CatalogPlan, CatalogProposal} from './catalog-autoplan.js';
@@ -67,9 +69,22 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     evidence:[{field:'name',source:site,snippet:'Busy Bees'},{field:'kind.address',source:site,snippet:address[0]},
       ...Object.entries(contact).map(([key,snippet])=>({field:'contact.'+key,source:site,snippet}))]
   };
-  const plan:CatalogPlan={method:'busy-bees-forms-v2',providerName:'Busy Bees',providerContact:contact,
+  const plan:CatalogPlan={method:'busy-bees-forms-v3',providerName:'Busy Bees',providerContact:contact,
     warnings:[],proposals:[venue],scheduleReview:[]};
   const home=pages.get('');
+  const faq=siblingDiscount(text);
+  const sample=text.match(/Sample Schedule:\s*[\s\S]{20,1000}?Goodbyes/i)?.[0];
+  const about=pages.get('/about-us');
+  const summary=about && visible(about).text.match(/Busy Bees Music & Arts Playgroup [^.!?]{10,250}\./)?.[0];
+  const logo=visible(site).$('img[src*="logo"]').first().attr('src');
+  if(about && summary){
+    plan.providerDescription=summary;
+    cite(venue,about,'provider.description',summary);
+  }
+  if(logo && /^https?:\/\/(?:www\.)?dcbusybees\.co\/[\w./-]+\.(png|jpe?g|webp)$/i.test(logo)){
+    plan.providerLogo=logo;
+    cite(venue,site,'provider.logo_url',logo);
+  }
   const advertised=home && visible(home).text.match(/\b(20\d\d) Registration is Here/i)?.[1];
   for(const [path,name] of Object.entries({'/dcps-day-off-camp':'DCPS Day Off Camp','/spring-break-camp':'Spring Break Camp','/summer-camp':'Summer Camp','/transition-week':'Transition Week'})){
     const page=pages.get(path);
@@ -79,6 +94,7 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     const labels=$('form label:has(input[type=checkbox]),form label:has(input[type=radio])').toArray().map(el=>tidy($(el).text()));
     const options=labels.filter(s=>s.length<150 && /^(?:Week \d+: )?[A-Z][a-z]+\.? \d{1,2}(?:st|nd|rd|th)?\b/.test(s)).slice(0,100);
     const times=labels.filter(s=>s.length<100).flatMap(s=>hours(s)??[]).slice(0,10);
+    const deposits=formDeposits($);
     $('form').remove();
     const body=tidy($('body').text());
     const season=body.match(/\b(?:Summer Camp|Spring Break Camp|Transition Week)\s+(20\d\d)\b/i)
@@ -104,13 +120,117 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
       plan.warnings.push(name+' · '+reasons.join(' '));
     }
     if(!current.length)continue;
+    const summer=path==='/summer-camp', transition=path==='/transition-week';
+    const priceText=body.split(/Pricing\*?:/i)[1]??'';
+    const tiers=campRates(priceText);
+    const fullBands=tiers.get('full')??[];
+    const ageQuote=body.match(/Busy Bees for ages 24-48 months, Buzzing Bees for ages 4-5\.5 years, and Bumbling Bees for ages 5\.5-7 years/i)?.[0];
+    const split=summer && ageQuote && fullBands.length===2 && fullBands[0]?.minMonths===24 &&
+      fullBands[0]?.maxMonths===59 && fullBands[1]?.minMonths===60 && Number(fullBands[1]?.maxMonths)>=84;
+    const title=transition?body.match(/DCPS Preschool Transition Week Camp/i)?.[0]:undefined;
+    const overview=summer?body.match(/Our program offers [^.]{10,350}\./)?.[0]:
+      transition?body.match(/Our camp offers a structured curriculum [^.]{10,350}\./)?.[0]:undefined;
+    const splash=body.match(/Every Friday is Splash Day[^!]*!/)?.[0];
+    const lunch=body.match(/Afternoon half day participants[^.]*\.[^.]*\./)?.[0];
+    const cleaning=body.match(/Each camper will be charged a cleaning fee of \$(\d+) for each week registered\./i);
+    const diaper=body.match(/\$(\d+)\/day fee if your child is in diapers/i);
+    const care=body.match(/Aftercare \(5p-6p\) Aftercare begins [^$]{1,90}Weeks (\d+)-(\d+) only All Ages Per Day [—–-] \$(\d+) Full Week [—–-] \$(\d+)/i);
+    const themes=$('li').toArray().flatMap(el=>{
+      const quote=tidy($(el).text());
+      const m=quote.match(/^([^()]{1,90})\s*\(([^)]+)\):\s*(.{1,1200})$/);
+      const range=m&&dates(m[2]!,asOf,season?.[1]);
+      if(!m||!range||!current.some(d=>d.first===range.first&&d.last===range.last))return [];
+      return [{date:range.first,title:m[1]!.trim(),description:m[3]!,quote}];
+    }).slice(0,40);
     for(const time of times){
       const key=path+':'+time.startTime+':'+time.endTime;
       const offering:CatalogProposal={key,kind:'offering',parentLocation:location,sources:[page],
-        fields:{name:name+' · '+time.name,activity:'camps',category:'camp_traditional',subcategories:['Traditional'],
+        fields:{name:(title??name)+' · '+time.name,activity:'camps',category:'camp_traditional',subcategories:['Traditional'],
           booking_url:page.sourceUrl,offering_url:page.sourceUrl},
         evidence:[{field:'name',source:page,snippet:time.label}],
-        gaps:['Verify age bands, package prices and any additional fees before approval.']};
+        gaps:[]};
+      const length=time.name.split(' ')[0]!.toLowerCase();
+      const deposit=deposits.get(time.label);
+      const fees:Record<string,unknown>[]=[],discounts:Record<string,unknown>[]=[];
+      const pricing:Record<string,unknown>={currency:'USD',unit:'PER_DAY',fees,discounts};
+      const logistics:Record<string,unknown>={};
+      if(title){
+        cite(offering,page,'name/grades',title);
+        offering.fields.grades={min:'PS',max:'PS'};
+      }
+      if(overview){
+        offering.fields.description={overview};
+        cite(offering,page,'description.overview',overview);
+      }
+      if(sample){
+        logistics.sampleSchedule=sample;
+        cite(offering,site,'camp_logistics.sampleSchedule',sample);
+      }
+      if(faq){
+        discounts.push(faq);
+        cite(offering,site,'pricing.discounts',faq.description);
+      }
+      if(splash){
+        logistics.splashDay=splash;
+        cite(offering,page,'camp_logistics.splashDay',splash);
+      }
+      if(lunch&&time.startTime==='13:00:00'){
+        logistics.lunch=lunch;
+        cite(offering,page,'camp_logistics.lunch',lunch);
+      }
+      if(cleaning){
+        fees.push({title:'Cleaning',required:true,recurrence:'WEEKLY',amount:Number(cleaning[1]),description:cleaning[0]});
+        cite(offering,page,'pricing.fees',cleaning[0]);
+      }
+      if(diaper){
+        fees.push({title:'Diapers',amount:Number(diaper[1]),required:null,description:diaper[0]});
+        cite(offering,page,'pricing.fees',diaper[0]);
+      }
+      if(care){
+        logistics.afterCareDetails={hours:{start:'17:00:00',end:'18:00:00'},notes:care[0],firstWeek:Number(care[1]),lastWeek:Number(care[2])};
+        for(const [index,unit] of [[3,'day'],[4,'week']] as const)
+          fees.push({title:'Aftercare per '+unit,amount:Number(care[index]),required:false,description:care[0]});
+        cite(offering,page,'camp_logistics.afterCareDetails/pricing.fees',care[0]);
+      }
+      if(!deposit && /Deposit Amount/i.test(page.html)){
+        offering.gaps.push('The deposit calculation could not be verified. Confirm the deposit with the provider.');
+      }
+      if(deposit){
+        pricing.registrationDeposit=deposit.amount;
+        pricing.registrationDepositDescription=summer?'Per selected week':'Per selected day';
+        cite(offering,page,'pricing.registrationDeposit','data-calculation="'+deposit.amount+'"');
+        cite(offering,page,'pricing.registrationDeposit.formula','data-formula="'+deposit.formula+'"');
+      }
+      if(summer && ageQuote){
+        offering.fields.age_range={minMonths:24,maxMonths:84};
+        cite(offering,page,'age_range',ageQuote);
+        if(split){
+          for(const band of fullBands)cite(offering,page,'age_range',band.label);
+          offering.gaps.push('The program ends at age 7 but the older price tier includes age 8. Confirm eligibility.');
+        }
+      }
+      if(themes.length){
+        offering.fields.theme_name=themes.map(t=>t.title).join(' · ');
+        offering.fields.theme_description=themes.map(t=>t.title+' — '+t.description).join('\n\n');
+        for(const theme of themes)cite(offering,page,'theme_description',theme.quote);
+      }
+      if(Object.keys(logistics).length)offering.fields.camp_logistics=logistics;
+      const packages=tiers.get(length)??[];
+      if(packages.length){
+        pricing.packages=packages.map(b=>({ages:b.label,rates:b.rates.map(({days,amount})=>({days,amount}))}));
+        for(const b of packages)for(const r of b.rates)cite(offering,page,'pricing.packages',r.quote);
+      }
+      const dropIn=transition ? (length==='full'?priceText.match(/Drop in:\s*\$(\d+(?:\.\d+)?) full day/i):
+        length==='half'?priceText.match(/Half day \([^)]+\):\s*\$(\d+(?:\.\d+)?)/i):priceText.match(/Partial day \([^)]+\):\s*\$(\d+(?:\.\d+)?)/i)):null;
+      const multi=transition&&length==='full'&&priceText.match(/Multiple days:\s*\$(\d+(?:\.\d+)?)\/day/i);
+      if(multi){
+        pricing.multiDayRate=Number(multi[1]);
+        cite(offering,page,'pricing.multiDayRate',multi[0]);
+      }
+      if(dropIn)cite(offering,page,'pricing.baseCost',dropIn[0]);
+      if(packages.length||dropIn||deposit||fees.length||discounts.length)offering.fields.pricing=pricing;
+      if(!packages.length&&!dropIn)offering.gaps.push('Verify the published price for this day length.');
+      const bands:(Band|undefined)[]=split?fullBands:[undefined];
       const sessions:CatalogProposal[]=[];
       for(const range of current){
         const yearNote='Year inferred from the next occurrence of '+range.label+'. Confirm '+range.first+' before approval.'+(advertised?' The homepage advertises '+advertised+' registration.':'');
@@ -123,13 +243,36 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
           slots.push({dayOfWeek:days[day.getUTCDay()],startTime:time.startTime,endTime:time.endTime});
         }
         if(!slots.length)continue;
-        sessions.push({key:key+':'+range.first+':'+range.last,kind:'session',parentOffering:key,parentLocation:location,
+        for(const [index,band] of bands.entries()){
+          const theme=themes.find(t=>t.date===range.first);
+          const amount=(packages.length===1&&packages[0]?.minMonths==null?packages[0]:packages.find(b=>band&&b.minMonths===band.minMonths))?.rates.find(r=>r.days===1);
+          const audience=band?(index===0?' · Ages 2–4':' · Ages 5–7'):'';
+          const session:CatalogProposal={key:key+':'+range.first+':'+range.last+(index?':age-'+band?.minMonths:''),kind:'session',parentOffering:key,parentLocation:location,
           observations:range.inferred?{yearBasis:'inferred',dateLabel:range.label,asOf}:{yearBasis:'published'},
-          fields:{name:name+' · '+time.name+' · '+range.first,start_date:range.first,end_date:range.last,is_perpetual:false,
+          fields:{name:(title??name)+' · '+time.name+' · '+range.first+audience,start_date:range.first,end_date:range.last,is_perpetual:false,
             timeslots:{kind:'WEEKLY',slots,attendance:{kind:'ALL'}}},sources:[page],
           evidence:[{field:'start_date/end_date',source:page,snippet:range.label},{field:'timeslots',source:page,snippet:time.label},
             ...(season?[{field:'season',source:page,snippet:season[0]}]:[])],
-          gaps:[...(range.inferred?[yearNote]:[]),'Confirm schedule and availability before approval.']});
+          gaps:[...(range.inferred?[yearNote]:[]),'Confirm schedule and availability before approval.']};
+          if(band){
+            session.fields.age_range={minMonths:band.minMonths,maxMonths:Math.min(84,band.maxMonths!)};
+            cite(session,page,'age_range',band.label);
+            cite(session,page,'age_range',ageQuote!);
+          }
+          if(title){session.fields.grades={min:'PS',max:'PS'};cite(session,page,'grades',title);}
+          if(theme){
+            session.fields.description=theme.title+' — '+theme.description;
+            cite(session,page,'description',theme.quote);
+          }else if(overview){
+            session.fields.description=overview;
+            cite(session,page,'description',overview);
+          }
+          if(amount||dropIn){
+            session.fields.pricing={baseCost:amount?.amount??Number(dropIn![1]),currency:'USD',unit:'PER_DAY'};
+            cite(session,page,'pricing.baseCost',amount?.quote??dropIn![0]);
+          }
+          sessions.push(session);
+        }
       }
       if(sessions.some(session=>session.observations?.yearBasis==='inferred')){
         offering.gaps.push('The registration form omits the year. Confirm inferred session dates before approval.');

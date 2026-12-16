@@ -46,12 +46,16 @@ it.skipIf(!enabled)(
       const nav = async (name: string) => {
         const chooser=page.getByRole('combobox',{name:'Workspace screen',exact:true});
         if(await chooser.isVisible())await chooser.selectOption({label:name});
-        else await page.locator('#workspace-nav').getByRole('link',{name,exact:true}).click();
+        else {
+          const target=page.locator('#workspace-nav').getByRole('link',{name,exact:true});
+          if(!await target.isVisible())await page.locator('#workspace-nav summary').click();
+          await target.click();
+        }
         await page
           .getByRole('heading', {
             name:
-              name === 'AI connections'
-                ? 'Provider connections'
+              name === 'Settings'
+                ? 'Settings'
                 : name === 'Catalog'
                   ? 'Providers'
                   : name,
@@ -63,7 +67,9 @@ it.skipIf(!enabled)(
       await page
         .getByRole('link', { name: 'Add provider', exact: true })
         .click();
+      await page.getByRole('link',{name:'Enter records manually'}).click();
       let f = page.locator('.work-form');
+      await f.locator('[name="website"]').waitFor();
       await f.locator('[name="name"]').fill('Cedar programs');
       await f.locator('[name="website"]').fill('https://example.com');
       await f.locator('[name="reason"]').fill('Initial provider');
@@ -81,7 +87,7 @@ it.skipIf(!enabled)(
       await f.locator('[name="reason"]').fill('Initial venue');
       await f.getByRole('button', { name: 'Save location' }).click();
       await page.getByRole('heading', { name: 'Venue', exact: true }).waitFor();
-      await nav('Sources & crawls');
+      await nav('Website scans');
       await page
         .getByText('Import saved HTML (optional)', { exact: true })
         .click();
@@ -99,19 +105,19 @@ it.skipIf(!enabled)(
         .locator('.json-preview')
         .filter({ hasText: 'Cedar Camp' })
         .waitFor();
-      await nav('Extraction recipes');
+      await nav('AI templates');
       await page
-        .getByRole('button', { name: 'New recipe', exact: true })
+        .getByRole('button', { name: 'New template', exact: true })
         .click();
       f = page.locator('.work-form');
       await f.locator('[name="name"]').fill('Venue name');
       await f.locator('[name="targetKind"]').selectOption('location');
       await f.locator('[name="targetPath"]').selectOption('name');
-      await f.getByRole('button', { name: 'Save recipe' }).click();
+      await f.getByRole('button', { name: 'Save template' }).click();
       await page
         .getByRole('cell', { name: 'Venue name', exact: true })
         .waitFor();
-      await nav('Extraction jobs');
+      await nav('AI tasks');
       f = page.locator('.work-form');
       await f.locator('[name="profileId"]').selectOption('fixture-api');
       await f
@@ -275,12 +281,12 @@ it.skipIf(!enabled)(
       for (const name of [
         'Overview',
         'Catalog',
-        'Sources & crawls',
-        'Extraction recipes',
-        'Extraction jobs',
+        'Website scans',
+        'AI templates',
+        'AI tasks',
         'Review & exports',
-        'Model & rules',
-        'AI connections'
+        'Data rules',
+        'Settings'
       ]) {
         await nav(name);
         expect(
@@ -337,15 +343,16 @@ it.skipIf(!enabled)(
       await page.goto(env.address.origin + '/#sources');
       await page
         .getByRole('heading', {
-          name: 'Start from a provider URL',
+          name: 'Scan a website',
           exact: true
         })
         .waitFor();
       expect(await page.locator('.manual-source-form').count()).toBe(0);
+      await page.getByText('Reading options',{exact:true}).click();
       expect(
         await page
           .getByRole('checkbox', {
-            name: 'Render JavaScript pages in the isolated browser'
+            name: 'Read pages that load after opening'
           })
           .isEnabled()
       ).toBe(false);
@@ -353,7 +360,7 @@ it.skipIf(!enabled)(
         .getByLabel('Provider website URL', { exact: true })
         .fill('cedar.example');
       await page
-        .getByRole('button', { name: 'Start crawl', exact: true })
+        .getByRole('button', { name: 'Start scan', exact: true })
         .click();
       await page
         .getByRole('heading', {
@@ -362,18 +369,18 @@ it.skipIf(!enabled)(
         })
         .waitFor();
       await page
-        .getByRole('cell', { name: 'Public HTML saved', exact: true })
+        .getByRole('cell', { name: 'Page saved', exact: true })
         .waitFor({ timeout: 15000 });
       await page
-        .getByText(/^1 saved page needs JavaScript rendering\./)
+        .getByText(/^1 page needs extra browser support\./)
         .waitFor();
       expect(env.db.listProviders()).toHaveLength(1);
       expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
-      await page.getByRole('cell',{name:/Ran · mapping required · Quality checked/}).waitFor();
+      await page.getByRole('cell',{name:/No matching programs found · Quality checked/}).waitFor();
       await page.goto(env.address.origin+'/#overview');
       await page.getByText(/Last report .*2 pages read .*Quality check completed/).waitFor();
-      await page.getByRole('link',{name:'View crawl and extraction details'}).click();
-      await page.getByRole('heading',{name:'Crawl progress'}).waitFor();
+      await page.getByRole('link',{name:'View scan details'}).click();
+      await page.getByRole('heading',{name:'Scan history'}).waitFor();
       expect(await page.locator('.manual-source-form').isVisible()).toBe(false);
       expect(env.calls()).toBe(0);
       expect(errors).toEqual([]);
@@ -548,3 +555,53 @@ it.skipIf(!enabled)('shows crawl start/end times, a live active clock and explic
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);release();for(let n=0;n<100;n++){if(env.db.getWorkspaceRunState(fresh.id)==='completed')break;await new Promise(r=>setTimeout(r,20));}expect(env.db.getWorkspaceRunState(fresh.id)).toBe('completed');expect(errors).toEqual([]);
  }finally{release();await browser.close();await env.close();}
 },30000);
+
+it.skipIf(!enabled)('takes a name and website through to priced, checked drafts without manual extraction',async()=>{
+  const graph=[
+    {'@type':'Place','@id':'#venue',name:'Orchard studio'},
+    {'@type':'Course','@id':'#camp',name:'Drawing camp',location:{'@id':'#venue'},typicalAgeRange:'6-9',
+      offers:{url:'/register',price:125,priceCurrency:'USD'}},
+    {'@type':'Event',name:'Drawing day',isPartOf:{'@id':'#camp'},startDate:'2099-06-22T09:00:00',
+      endDate:'2099-06-22T12:00:00',offers:{price:105,priceCurrency:'USD',availability:'https://schema.org/SoldOut'}}
+  ];
+  const env=await workspaceFixture(async url=>url.endsWith('/robots.txt')?
+    new Response('User-agent: *\nAllow: /'):
+    new Response('<html><script type="application/ld+json">'+JSON.stringify({'@graph':graph})+'</script></html>',
+      {headers:{'content-type':'text/html'}}));
+  const browser=await chromium.launch({headless:true,chromiumSandbox:true});
+  try{
+    const context=await browser.newContext();
+    await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(env.address.origin+'/#overview');
+    await page.getByRole('link',{name:'Add provider',exact:true}).click();
+    await page.getByLabel('Provider name',{exact:true}).fill('My Orchard');
+    await page.getByLabel('Provider website URL',{exact:true}).fill('orchard.example');
+    await page.getByRole('button',{name:'Add provider & start scan'}).click();
+    await page.getByRole('button',{name:'View quality results'}).waitFor();
+    expect(await page.getByRole('button',{name:'Start scan',exact:true}).isVisible()).toBe(false);
+    await page.getByText('Scan again or enter a different website').click();
+    expect(await page.getByRole('button',{name:'Start scan',exact:true}).isVisible()).toBe(true);
+    const [owner]=env.db.listProviders();
+    expect(owner?.name).toBe('My Orchard');
+    const waitForZip=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download review ZIP'}).click();
+    const zip=await waitForZip;
+    expect(zip.suggestedFilename()).toBe('My-Orchard-review.zip');
+    expect(await zip.failure()).toBeNull();
+    const records=env.db.listCatalogRecords(owner!.id);
+    expect(records).toHaveLength(4);
+    expect(records.every(r=>r.onHold)).toBe(true);
+    expect(records.find(r=>r.kind==='offering')?.fields).toMatchObject({
+      age_range:{minMonths:72,maxMonths:108},booking_url:'https://orchard.example/register',pricing:{baseCost:105}});
+    expect(records.find(r=>r.kind==='session')?.fields).toMatchObject({
+      pricing:{baseCost:105,currency:'USD'},availability:{status:'SOLD_OUT'}});
+    expect(env.calls()).toBe(0);
+    await page.getByRole('button',{name:'View quality results'}).click();
+    await page.getByRole('heading',{name:'Quality results'}).waitFor();
+    await page.locator('.more-screens summary').click();
+    await page.getByRole('link',{name:'Data rules'}).click();
+    await page.getByRole('heading',{name:'Field guide'}).waitFor();
+  }finally{await browser.close();await env.close();}
+},25000);

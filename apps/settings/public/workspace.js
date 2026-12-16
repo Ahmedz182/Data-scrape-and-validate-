@@ -3,17 +3,11 @@ import { createCatalogUI } from './catalog.js';
 import { request, notify, initializeConnections } from './app.js';
 const $ = (s) => document.querySelector(s);
 const routes = {
-  overview: 'Overview',
-  catalog: 'Catalog',
-  sources: 'Sources & crawls',
-  discovery: 'Discover records',
-  recipes: 'Extraction recipes',
-  jobs: 'Extraction jobs',
-  review: 'Review & exports',
-  model: 'Model & rules',
-  quality: 'Quality checks',
-  connections: 'AI connections'
+  overview:'Overview', catalog:'Catalog', sources:'Website scans', quality:'Quality checks',
+  review:'Review & exports', discovery:'Find missing records', recipes:'AI templates',
+  jobs:'AI tasks', model:'Data rules', connections:'Settings'
 };
+const secondaryRoutes=new Set(['discovery','recipes','jobs','model','connections']);
 let sourceDraft = {};
 const extractionBatches = new Map();
 let state,
@@ -27,6 +21,11 @@ let state,
   previousHash = location.hash;
 const catalogUI = createCatalogUI({
   defaults: () => state?.defaults,
+  startProvider: async (name,url) => {
+    const result=await api('collect','POST',{name,url,consent:true,renderJavascript:!!state.browser?.configured,includeImageDocuments:!!state.documents?.configured});
+    sourceDraft={url};
+    return result;
+  },
   api: (...args) => api(...args),
   notify,
   helpers: {
@@ -41,9 +40,11 @@ const catalogUI = createCatalogUI({
     actions,
     json,
     pre,
-    download
+    download,
+    reviewButton
   },
   onProvider: (id) => {
+    if(providerId!==id && route==='catalog' && !location.hash.startsWith('#catalog/new/provider'))sourceDraft={};
     providerId = id;
   },
   onDirty: (dirty) => {
@@ -187,7 +188,7 @@ function crawlState(run){
  if(run.state==='completed'&&run.failureCodes?.includes('robots_disallowed'))return 'Completed · restricted URLs skipped';
  if(run.state==='failed'&&run.recovered===run.failed&&run.failed>0)return 'Earlier gaps recovered';
  if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return run.done>0?'Saved with gaps · robots restricted':'Stopped by robots check';
- if(run.needsBrowser)return run.state==='completed'?'HTML saved · JavaScript rendering needed':run.state+' · JavaScript rendering needed';
+ if(run.needsBrowser)return run.state==='completed'?'Page saved · Extra browser support needed':run.state+' · Extra browser support needed';
  return run.state==='failed'&&run.done>0?'Saved with gaps':run.state;
 }
 
@@ -205,6 +206,25 @@ function fileInput(parent, label, accept, action) {
       n.value = '';
     })
   );
+}
+function reviewButton(id,name){
+  const b=button('Download review ZIP',async()=>{
+    b.disabled=true;
+    b.textContent='Preparing files…';
+    try{
+      const response=await fetch('/api/workspace/export?kind=review&providerId='+encodeURIComponent(id),{credentials:'same-origin'});
+      if(response.status===409)throw Error('The scan is still running. Download the results when it finishes.');
+      if(response.status===401)throw Error('Reconnect using the private launch file.');
+      if(!response.ok||response.headers.get('content-type')!=='application/zip')throw Error('Could not prepare the review files. Refresh and try again.');
+      const url=URL.createObjectURL(await response.blob());
+      const a=el('a');
+      a.href=url;
+      a.download=(String(name??'').replace(/[^a-z0-9]+/gi,'-').slice(0,80)||'Provider')+'-review.zip';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }finally{b.disabled=false;b.textContent='Download review ZIP';}
+  });
+  return b;
 }
 function download(snapshot, name) {
   const blob = new Blob([snapshot.json ?? JSON.stringify(snapshot, null, 2)], {
@@ -265,12 +285,19 @@ window.addEventListener('beforeunload', (event) => {
 function render() {
   const nav = $('#workspace-nav');
   nav.replaceChildren();
+  const more=el('details',undefined,'more-screens');
+  const toggle=el('summary',secondaryRoutes.has(route)?routes[route]:'More');
+  const menu=el('div');
+  more.append(toggle,menu);
+  more.addEventListener('keydown',event=>{if(event.key==='Escape'){more.open=false;toggle.focus();}});
+  more.addEventListener('focusout',event=>{if(!more.contains(event.relatedTarget))more.open=false;});
   for (const [id, label] of Object.entries(routes)) {
     const a = el('a', label);
     a.href = '#' + id;
     if (id === route) a.setAttribute('aria-current', 'page');
-    nav.append(a);
+    (secondaryRoutes.has(id)?menu:nav).append(a);
   }
+  nav.append(more);
   const mobileNav=el('label','Go to','workspace-mobile-nav'),mobileSelect=el('select');
   mobileSelect.setAttribute('aria-label','Workspace screen');
   for(const [id,label] of Object.entries(routes)){const option=el('option',label);option.value=id;option.selected=id===route;mobileSelect.append(option);}
@@ -285,8 +312,13 @@ function render() {
   }
   const heading = el('div', undefined, 'page-heading');
   const intro = el('div');
-  intro.append(el('p', 'LOCAL WORKSPACE', 'eyebrow'), el('h1', routes[route]));
-  heading.append(intro);
+  intro.append(el('h1', routes[route]));
+  if(['overview','sources'].includes(route)){
+    const add=el('a','Add provider','primary');
+    add.href='#catalog/new/provider';
+    heading.append(add);
+  }
+  heading.prepend(intro);
   root.append(heading);
   const toolbar = el('div', undefined, 'work-toolbar');
   const s = select(
@@ -301,13 +333,14 @@ function render() {
   s.addEventListener('change', () =>
     run(async () => {
       providerId = s.value;
+      sourceDraft = {};
       editing = null;
       detail = null;
       await refresh();
     })
   );
   toolbar.append(button('Refresh', refresh));
-  root.append(toolbar);
+  if(!['model','recipes'].includes(route))root.append(toolbar);
   if (route === 'discovery') discoveryUI.render(root, state, providerId);
   else ({ overview, sources, recipes, jobs, review, model, quality })[route](root);
 }
@@ -324,6 +357,11 @@ const stages = {
   geocoding:'Looking up missing coordinates…',
   checking_quality:'Checking catalog quality…'
 };
+function scanCounts(result) {
+  const updated=result.updated??0;
+  return result.created+' created · '+(updated?updated+' updated · ':'')+
+    Math.max(0,result.reused-updated)+' already present';
+}
 function extractionStatus(r) {
   const result = r.extraction;
   if (r.state==='paused') return 'Waiting for resume';
@@ -334,41 +372,36 @@ function extractionStatus(r) {
   if (result.state==='start_failed') return 'Could not start. Retry saved sources.';
   if (result.state==='failed') return result.quality==='failed' ? 'Quality check failed' : 'Extraction failed';
   if (result.state==='cancelled') return 'Cancelled';
-  const summary = result.state==='needs_configuration' ? (result.reasonCode==='no_readable_sources'?'Ran · no readable pages':'Ran · mapping required') :
-    result.created+' created · '+result.reused+' reused';
+  const summary = result.state==='needs_configuration' ? (result.reasonCode==='no_readable_sources'?'Ran · no readable pages':'No matching programs found') :
+    scanCounts(result);
   return summary+(result.quality==='completed' ? ' · Quality checked' : '');
 }
 function automaticSummary() {
   const active = state.runs.find(r=>r.active);
-  if (active?.state==='running') return 'Crawling · Extraction and quality checks will start automatically.';
+  if (active?.state==='running') return 'Reading pages… Programs and dates will be checked automatically.';
   if (active) return extractionStatus(active);
   const report = state.automaticCatalog;
   const latest = state.runs[0];
   if (latest?.extraction?.state==='start_failed' && (!report || report.startedAt<=latest.finishedAt))
     return extractionStatus(latest);
-  if (!report) return 'Saved sources have not been converted into catalog drafts yet.';
+  if (!report) return 'No scan results yet.';
   if (report.state==='running') return state.automaticCatalogActive ? stages[report.stage] ?? 'Building held drafts…' :
     'Extraction was interrupted. Extract saved sources to resume safely.';
-  const labels={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction ran · mapping required',failed:'Extraction failed',cancelled:'Extraction cancelled'};
-  return (labels[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review';
+  const labels={review_needed:'Drafts ready · review needed',needs_configuration:'No matching programs found',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  return (labels[report.state]??report.state)+' · '+scanCounts(report)+' · '+report.needsReview+' need review';
 }
 function overview(root) {
   root.append(
     el(
       'p',
-      'Collect source pages, extract fields, review evidence, and maintain your local catalog.',
+      'Add a provider with a name and website. We’ll find programs, dates and prices, then flag anything that needs a second look.',
       'intro'
     )
   );
   const grid = el('div', undefined, 'metric-grid');
   for (const [n, label] of [
-    [state.records.length, 'Catalog records'],
-    [state.sources.length, 'Saved pages'],
-    [
-      state.extractionJobs.filter((j) => j.state === 'queued').length,
-      'Queued AI jobs'
-    ],
-    [state.drafts.length, 'Draft revisions']
+    ...['location','offering','session'].map(kind=>[state.records.filter(r=>r.kind===kind&&!r.effectiveDiscarded&&!r.expired).length,kind[0].toUpperCase()+kind.slice(1)+'s']),
+    [state.sources.length, 'Saved pages']
   ]) {
     const box = el('div', undefined, 'metric');
     box.append(el('strong', n), el('span', label));
@@ -376,48 +409,41 @@ function overview(root) {
   }
   root.append(grid);
   if (providerId) {
-    const status = panel('Automatic catalog extraction',root);
+    const status = panel('Latest scan',root);
     status.append(el('p',automaticSummary()));
     const report=state.automaticCatalog;
     if (report?.finishedAt && !state.runs.some(r=>r.active)) {
       status.append(el('p','Last report · '+new Date(report.finishedAt).toLocaleString()+
         ' · '+(report.sourcesRead??'Unknown')+' pages read · Quality check '+report.quality?.state));
     }
-    const link=el('a','View crawl and extraction details','workflow-link');
+    const link=el('a','View scan details','workflow-link');
     link.href='#sources';
     status.append(link);
   }
-  const p = panel('Your workflow', root);
-  for (const [hash, text] of [
-    ['sources', '1. Start a crawl with a provider URL.'],
-    ['catalog', '2. Review the locations, offerings and sessions created automatically.'],
-    ['quality', '3. Check quality findings and missing information.'],
-    ['jobs', 'Optional · Run a configured AI extraction job.'],
-    ['review', 'Review AI drafts and export approved results.']
-  ]) {
-    const a = el('a', text, 'workflow-link');
-    a.href = '#' + hash;
-    p.append(a);
+  const p=panel('Next steps',root);
+  for(const [hash,text] of [
+    [providerId?'catalog/provider/'+providerId:'catalog/new/provider',providerId?'Browse programs and sessions':'Add your first provider'],
+    ['quality','Check missing or uncertain details'],
+    ['review','Download your data']
+  ]){
+    const link=el('a',text+' →','workflow-link');
+    link.href='#'+hash;
+    p.append(link);
   }
-  const note = panel('Current boundaries', root);
-  note.append(
-    el(
-      'p',
-      'All catalog records start on hold. URL crawls automatically run saved-page extraction and quality checks for supported layouts. AI extraction jobs require a configured connection and explicit start. Exports are local files; there is no Povio publishing connection. Extraction supports bounded lists and closed structured fields, including session schedules. Quality checks cover the supplied rules; complete taxonomy validation remains pending.'
-    )
-  );
 }
 function sources(root) {
   const provider = state.providers.find((p) => p.id === providerId);
-  const start = panel('Start from a provider URL', root);
+  const start = panel('Scan a website', root);
   start.append(
     el(
       'p',
-      'Enter the website. We fetch its HTML, discover same-site pages and linked public booking portals, and save the pages here. No HTML upload is needed.'
+      'We’ll check the website and linked booking pages for programs.'
     )
   );
   const c = el('form', undefined, 'work-form crawl-start-form');
   start.append(c);
+  const providerName = field(c,'Provider name (optional)','name',sourceDraft.name??'');
+  providerName.maxLength=255;
   const url = field(
     c,
     'Provider website URL',
@@ -428,9 +454,12 @@ function sources(root) {
   );
   url.placeholder = 'https://provider.com';
   url.autocomplete = 'url';
+  const options=el('details',undefined,'catalog-advanced');
+  options.append(el('summary','Reading options'));
+  c.append(options);
   const renderer = check(
-    c,
-    'Render JavaScript pages in the isolated browser',
+    options,
+    'Read pages that load after opening',
     'renderJavascript',
     !!state.browser?.configured && (sourceDraft.renderJavascript ?? true)
   );
@@ -439,23 +468,23 @@ function sources(root) {
   });
   renderer.disabled = !state.browser?.configured;
   if (!state.browser?.configured)
-    c.append(
+    options.append(
       el(
         'p',
-        'JavaScript rendering is not provisioned. HTML collection remains available.',
+        'Extra browser support is off. Standard pages can still be read.',
         'field-note'
       )
     );
-  c.append(el('p','After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.','catalog-notice'));
+  c.append(el('p','Locations, offerings and sessions are saved as drafts and checked automatically.','catalog-notice'));
   const automatic=el('input');automatic.type='hidden';automatic.name='autoExtract';automatic.value='true';c.append(automatic);
   const limits = el('details', undefined, 'catalog-advanced');
-  limits.append(el('summary', 'Crawl limits · optional'));
+  limits.append(el('summary', 'Page limits'));
   c.append(limits);
   limits.append(el('p','The default budget is 500 pages. You can choose up to 1,000 across the website and linked portals.','field-note'));
-  const imageDocuments=check(c,'Read linked and embedded images with OCR','includeImageDocuments',sourceDraft.includeImageDocuments??false);
+  const imageDocuments=check(options,'Read text in images','includeImageDocuments',sourceDraft.includeImageDocuments??false);
   imageDocuments.disabled=!state.documents?.configured;
   imageDocuments.addEventListener('change',()=>{sourceDraft.includeImageDocuments=imageDocuments.checked;});
-  c.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Provision the document reader to extract PDFs and images.','field-note'));
+  options.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Provision the document reader to extract PDFs and images.','field-note'));
   const max = field(
     limits,
     'Maximum pages (website + booking portals)',
@@ -479,39 +508,42 @@ function sources(root) {
   c.append(
     el(
       'p',
-      'Start crawl authorizes reading public pages and up to three linked booking portals, with robots checks and request pacing. Supported pages populate held catalog drafts locally. No sign-in, booking, payment, publishing, or AI-provider request runs automatically.',
+      'Only public pages and up to three booking sites are checked. No bookings, publishing or AI calls are made.',
       'field-note'
     )
   );
-  for (const input of [url, max, depth])
+  for (const input of [providerName, url, max, depth])
     input.addEventListener('input', () => {
       sourceDraft = {
         ...sourceDraft,
+        name: providerName.value,
         url: url.value,
         pages: max.value,
         depth: depth.value
       };
     });
-  submit(c, 'Start crawl', async (v, form) => {
+  submit(c, 'Start scan', async (v, form) => {
     const button = form.querySelector('button[type=submit]');
     button.disabled = true;
     button.textContent = 'Starting…';
     try {
       const result = await api('collect', 'POST', {
         url: v.url,
+        ...(v.name.trim()?{name:v.name.trim()}:{}),
         maxPages: Number(v.pages),
         maxDepth: Number(v.depth),
         consent: true,
         autoExtract:true,renderJavascript: form.elements.renderJavascript.checked,includeImageDocuments:form.elements.includeImageDocuments.checked
       });
       providerId = result.providerId;
+      sourceDraft.name='';
       await refresh();
       notify(
-        'Crawl started. HTML pages and booking portals will appear below.'
+        'Scan started. You can leave this screen while it runs.'
       );
     } finally {
       button.disabled = false;
-      button.textContent = 'Start crawl';
+      button.textContent = 'Start scan';
     }
   });
   if (!providerId) {
@@ -524,27 +556,49 @@ function sources(root) {
     );
     return;
   }
-  const draftCatalog = panel('Catalog extraction',root);
+  const draftCatalog = panel('Scan results',root);
+  if(state.runs.length){
+    const rescan=el('details',undefined,'catalog-advanced rescan');
+    rescan.append(el('summary','Scan again or enter a different website'),start);
+    draftCatalog.after(rescan);
+  }
   const active=state.runs.find(r=>r.active);
   const report=active && active.id!==state.automaticCatalog?.crawlRunId ? null : state.automaticCatalog;
   draftCatalog.append(el('p',automaticSummary()));
-  if(report?.state==='review_needed' && !report.created && report.reused)
+  if(report?.state==='review_needed' && !report.created && !report.updated && report.reused)
     draftCatalog.append(el('p','Extraction finished. Matching records already existed, so your saved edits were kept.','field-note'));
-  if(report){draftCatalog.append(el('p','Started '+new Date(report.startedAt).toLocaleString()+(report.finishedAt?' · Finished '+new Date(report.finishedAt).toLocaleString():report.quality?.checkedAt?' · Quality checked '+new Date(report.quality.checkedAt).toLocaleString():''),'field-note'));if(typeof report.sourcesRead==='number')draftCatalog.append(el('p',report.sourcesRead+' saved pages read for extraction.','field-note'));if(report.state==='needs_configuration')draftCatalog.append(el('p',report.reasonCode==='no_readable_sources'?'Automatic extraction ran but had no readable pages. Check the failed crawl requests.':'Automatic extraction ran, but these saved pages need a supported layout or extraction recipe before catalog records can be created.','catalog-notice'));}
+  if(report){draftCatalog.append(el('p','Started '+new Date(report.startedAt).toLocaleString()+(report.finishedAt?' · Finished '+new Date(report.finishedAt).toLocaleString():report.quality?.checkedAt?' · Quality checked '+new Date(report.quality.checkedAt).toLocaleString():''),'field-note'));if(typeof report.sourcesRead==='number')draftCatalog.append(el('p',report.sourcesRead+' saved pages read for extraction.','field-note'));if(report.state==='needs_configuration')draftCatalog.append(el('p',report.reasonCode==='no_readable_sources'?'Automatic extraction ran but had no readable pages. Check the failed crawl requests.':'We read the pages but couldn’t identify the programs. Try a direct schedule link or use More → Find missing records.','catalog-notice'));}
   if(report?.expiredSessionsSkipped||report?.expiredOfferingsSkipped)draftCatalog.append(el('p',report.expiredSessionsSkipped+' sessions and '+report.expiredOfferingsSkipped+' camps or offerings excluded by the date rule. Current date: '+report.asOfDate+'.','catalog-notice'));
-  if(report?.geocoding){const g=report.geocoding;draftCatalog.append(el('p','Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.review+' need review · '+g.calls+' API requests','catalog-notice'));}
-  if(report?.quality){const q=report.quality;draftCatalog.append(el('p',q.state==='completed'?'Quality checked automatically · '+q.records+' records · '+q.errors+' errors · '+q.reviewItems+' items to review':'Quality check: '+q.state,'catalog-notice'));if(q.state==='completed')draftCatalog.append(button('View quality results',()=>{location.hash='#quality';}));}
-  for(const warning of report?.warnings??[]) draftCatalog.append(el('p',warning,'catalog-notice'));
+  if(report?.geocoding && report.geocoding.state!=='disabled'){
+    const g=report.geocoding;
+    const message=g.state==='completed'?g.updated+' locations updated · '+g.review+' to check':
+      g.state==='credential_missing'?'Add a key in Settings.':'Check the scan notes.';
+    draftCatalog.append(el('p','Address lookup · '+message,'field-note'));
+  }
+  if(report?.quality){
+    const q=report.quality;
+    if(q.state==='completed'){
+      draftCatalog.append(el('p',q.records+' records checked · '+q.errors+' errors · '+q.reviewItems+' items to review'),
+        actions(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;},'primary'),
+          button('View quality results',()=>{location.hash='#quality';}),reviewButton(providerId,provider?.name)));
+    }else if(q.state==='failed')draftCatalog.append(el('p','Quality checks could not finish. Open Quality checks to retry.','catalog-notice'));
+  }
+  if(report?.warnings?.length){
+    const warnings=el('details',undefined,'catalog-advanced');
+    warnings.append(el('summary',report.warnings.length+' notes from this scan'));
+    for(const warning of report.warnings)warnings.append(el('p',warning,'field-note'));
+    draftCatalog.append(warnings);
+  }
   const recovery=el('details',undefined,'catalog-advanced');recovery.append(el('summary','Retry or recover older saved sources'));draftCatalog.append(recovery);
   recovery.append(button('Extract saved sources',async()=>{
     notify('Building held drafts from saved sources…');
     await api('catalog/extract','POST',{providerId,consent:true});
     await refresh();
   }));
-  if(report)draftCatalog.append(button('Download extraction report',()=>download(report,'catalog-extraction-report.json')));
-  draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
-  const crawl = panel('Crawl progress', root);
-  if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested URLs have a saved source across these crawls. '+state.coverage.unread+' remain unread. This is coverage of requested URLs, not a claim that the whole website was captured.','catalog-notice'));
+  if(report)recovery.append(button('Download extraction report',()=>download(report,'catalog-extraction-report.json')));
+  if(report?.quality?.state!=='completed')draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
+  const crawl = panel('Scan history', root);
+  if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested pages saved across all scans · '+state.coverage.unread+' unread','field-note'));
   crawl.classList.add('crawl-progress');
   crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts active crawling.','field-note'));
   if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older crawls have no recorded start or end time. New crawls record both.','field-note'));
@@ -558,11 +612,11 @@ function sources(root) {
         'p',
         needsBrowser +
           (needsBrowser === 1
-            ? ' saved page needs JavaScript rendering.'
-            : ' saved pages need JavaScript rendering.') +
+            ? ' page needs extra browser support.'
+            : ' pages need extra browser support.') +
           (state.browser?.configured
             ? ' Some pages still require rendering. Check Docker is running, or retry with rendering enabled.'
-            : ' HTML collection does not include listings loaded only by scripts. Provision the isolated renderer to collect those pages.'),
+            : ' Some listings may be missing.'),
         'catalog-notice'
       )
     );
@@ -598,7 +652,7 @@ function sources(root) {
     notify('Source saved.');
   });
   table(
-    ['State','Automatic extraction','Started / ended','Duration', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
+    ['Status','Catalog update','Started / ended','Duration', 'Pages saved', 'Failed','Recovered later', 'Actions'],
     state.runs.map((r) => [
       crawlState(r),extractionStatus(r),crawlStarted(r),crawlDuration(r),
       r.done + ' / ' + r.total,
@@ -647,19 +701,19 @@ function sources(root) {
   if (state.portals?.length) {
     const portals = panel('Discovered booking portals', root);
     table(
-      ['Service', 'Linked portal', 'HTML pages', 'Status'],
+      ['Service', 'Linked portal', 'Pages', 'Status'],
       state.portals.map((p) => [
         p.vendor,
         p.url,
         p.done + ' / ' + p.total,
         p.status === 'needs_browser'
-          ? 'JavaScript rendering needed'
+          ? 'Extra browser support needed'
           : p.state === 'cancelled'
             ? 'Cancelled'
             : p.state === 'paused'
               ? 'Paused'
               : p.status === 'collected'
-                ? 'Public HTML saved'
+                ? 'Page saved'
                 : p.status === 'failed'
                   ? 'Could not read public pages'
                   : p.status
@@ -669,7 +723,7 @@ function sources(root) {
     portals.append(
       el(
         'p',
-        'Portals are restricted to their discovered account/path. JavaScript-only or sign-in-only listings are not extracted by this HTML crawler.',
+        'Only public listings for this provider are checked. Pages that require sign-in are skipped.',
         'field-note'
       )
     );
@@ -685,14 +739,14 @@ function sources(root) {
         : state.portals?.some(
               (p) => new URL(p.url).origin === new URL(s.finalUrl).origin
             )
-          ? 'Booking portal HTML'
-          : 'Website HTML',
+          ? 'Booking site'
+          : 'Website',
       s.documentJson ? (JSON.parse(s.documentJson).needsReview?'Read · review OCR quality':'Document text available') : s.classification === 'dynamic_candidate'
-        ? 'JavaScript rendering needed'
+        ? 'Extra browser support needed'
         : s.classification === 'blocked'
           ? 'Access challenge'
           : s.classification === 'static'
-            ? 'HTML available'
+            ? 'Page available'
             : 'Not assessed',
       new Date(s.observedAt).toLocaleString(),
       button('Preview', async () => {
@@ -721,15 +775,15 @@ function sources(root) {
   }
 }
 function recipes(root) {
-  const p = panel('Saved recipes', root);
+  const p = panel('Saved templates', root);
   p.append(
     el(
       'p',
-      'A recipe freezes its schema, rules, and context for each queued job. Fields currently support text, number, integer and boolean values.'
+      'Choose the details you want AI to find. Saved templates are optional for website scans.'
     )
   );
   p.append(
-    button('New recipe', () => {
+    button('New template', () => {
       recipeId = '';
       editing = {};
       render();
@@ -751,9 +805,9 @@ function recipes(root) {
   if (!editing) return;
   const e = editing,
     f = el('form', undefined, 'work-form'),
-    editor = panel('Recipe editor', root);
+    editor = panel('Template editor', root);
   editor.append(f);
-  field(f, 'Recipe name', 'name', e.name ?? '', 'text', true);
+  field(f, 'Template name', 'name', e.name ?? '', 'text', true);
   const targetKind = select(
     f,
     'Catalog mapping',
@@ -861,7 +915,7 @@ function recipes(root) {
     'number',
     true
   );
-  submit(f, 'Save recipe', async (v) => {
+  submit(f, 'Save template', async (v) => {
     const properties = {},
       required = [],
       rules = [],
@@ -934,12 +988,12 @@ function recipes(root) {
 }
 function jobs(root) {
   if (needProvider(root)) return;
-  const p = panel('Queue an extraction', root),
+  const p = panel('Create an AI task', root),
     f = el('form', undefined, 'work-form');
   p.append(
     el(
       'p',
-      'Queueing saves a plan. Starting sends selected source text to your chosen AI account and uses its credits or subscription quota.'
+      'Save a task first. Only Start sends selected text to your AI account and uses credits.'
     )
   );
   p.append(f);
@@ -949,8 +1003,8 @@ function jobs(root) {
       .filter((p) => p.profile.enabled)
       .map((p) => [p.profile.id, p.profile.id + ' · ' + p.profile.model])
   ]);
-  const recipeChoice = select(f, 'Recipe', 'recipeId', [
-    ['', 'Choose a recipe'],
+  const recipeChoice = select(f, 'Template', 'recipeId', [
+    ['', 'Choose a template'],
     ...state.recipes.map((r) => [r.id, r.name])
   ]);
   const recordChoice = select(f, 'Catalog record', 'recordKey', [
@@ -986,7 +1040,7 @@ function jobs(root) {
       .map((s) => s.id);
     if (!v.profileId || !v.recipeId || !v.recordKey || !pageIds.length)
       throw new Error(
-        'Choose a connection, recipe, record, and at least one page.'
+        'Choose a connection, template, record and at least one page.'
       );
     await api('extractions', 'POST', {
       providerId,
@@ -1004,7 +1058,7 @@ function jobs(root) {
     busy: false
   };
   extractionBatches.set(providerId, batch);
-  const batchPanel = panel('Batch planner', root);
+  const batchPanel = panel('Work on several records', root);
   batchPanel.classList.add('batch-planner');
   function selectedRow() {
     const connection = profiles.find(
@@ -1268,7 +1322,8 @@ function jobs(root) {
 }
 function review(root) {
   if (needProvider(root)) return;
-  const p = panel('Draft revisions', root);
+  const p = panel('AI drafts', root);
+  if(!state.drafts.length)p.append(el('p','No AI drafts to review. Website scans save directly to the catalog.'));
   table(
     ['Record', 'Checks', 'Issues', 'Actions'],
     state.drafts.map((d) => [
@@ -1644,13 +1699,16 @@ function review(root) {
       );
   }
   const exports = panel('Local exports', root);
+  if(!detail)p.before(exports);
   exports.append(
     el(
       'p',
-      'Approved extraction records and the internal catalog are separate downloads. Neither is a Povio import payload.'
+      'The catalog includes held drafts. Approved records include only the AI results you accepted.'
     )
   );
   exports.append(
+    el('p','The review ZIP includes current drafts, prices, schedules, checks and saved page text. Check the contents before sharing.','field-note'),
+    reviewButton(providerId,state.providers.find(p=>p.id===providerId)?.name),
     button('Download approved records', async () =>
       download(
         await api('export' + query() + '&kind=approved'),
@@ -1696,20 +1754,22 @@ function workbookBrowser(root, book) {
   draw();
 }
 function model(root) {
-  const defaults=panel('Built-in rules & skills',root);defaults.append(el('p','Your Gaggle rules are included by default. Crawling automatically runs supported catalog extraction; all new records stay on hold for review.'));
-  for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));defaults.append(row);}
+  const defaults=panel('Automatic checks',root);defaults.append(el('p','Each scan creates drafts. Review them before sharing.'));
+  const checks=el('details',undefined,'catalog-advanced');
+  checks.append(el('summary','See how each check works'));defaults.append(checks);
+  for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));checks.append(row);}
 
-  const p = panel('Current model & rules', root);
+  const p = panel('Field guide', root);
   p.append(
     el(
       'p',
-      'Provider → Location → Offering → Session. Sessions have a parent offering and a venue location. Null, false and empty values remain distinct. Records start on hold, and archive actions can be reversed.'
+      'Providers have locations. Each offering is a program, and each session is a scheduled date or series.'
     )
   );
   p.append(
     el(
       'p',
-      'Catalog validation is provisional. Recipes support scalar fields, bounded lists, fees, discounts and structured schedules. Quality checks cover supplied domain rules and inherited values. Full taxonomy conformance and Povio publishing remain pending. The reference hierarchy contains illustrative data.'
+      'Search the workbook for field definitions, priorities and examples.'
     )
   );
   p.append(
@@ -1745,7 +1805,7 @@ setInterval(() => {
 function quality(root) {
   if(needProvider(root))return;
   const owner=providerId,section=panel('Catalog quality',root);
-  section.append(el('p','Quality runs automatically after catalog creation. It checks stored and inherited values, source gaps and supported domain rules. Drafts stay on hold for review.'));
+  section.append(el('p','Each scan checks for missing or conflicting information. Open a record below to review it.'));
   let results;
   const show=(report,automatic=false)=>{
     if(providerId!==owner||route!=='quality'||!root.isConnected)return;
@@ -1753,8 +1813,34 @@ function quality(root) {
     if(automatic)results.append(el('p','Automatic check · '+new Date(report.checkedAt).toLocaleString()));
     results.append(el('p',report.records+' records · '+report.errors+' errors · '+report.reviewItems+' items to investigate'));
     if(report.stale)results.append(el('p','The catalog has changed since this check. Recheck to include your latest edits.','catalog-notice'));
-    for(const limit of report.limits)results.append(el('p',limit,'notice'));
-    table(['Record','Field','Status','Finding'],report.issues.map(i=>[state.records.find(r=>r.id===i.recordId)?.fields.name??i.recordId,i.field,i.severity,i.message]),results);
+    const filters=el('div',undefined,'quality-filters');
+    const severity=select(filters,'Show','severity',[['','All findings'],['error','Errors'],['review','Needs review']]);
+    const search=field(filters,'Search findings','search','','search');
+    const list=el('div');
+    results.append(filters,list);
+    const records=new Map(state.records.map(r=>[r.id,r]));
+    let limit=20;
+    const display=()=>{
+      const query=search.value.trim().toLowerCase();
+      const rows=report.issues.filter(i=>(!severity.value||i.severity===severity.value)&&
+        [i.field,i.message,records.get(i.recordId)?.fields.name].join(' ').toLowerCase().includes(query));
+      list.replaceChildren();
+      if(!rows.length){list.append(el('p',report.issues.length?'No matching findings.':'No issues found.'));return;}
+      list.append(el('p',Math.min(limit,rows.length)+' of '+rows.length+' findings','field-note'));
+      table(['Record','Field','Status','What to check'],rows.slice(0,limit).map(i=>{
+        const record=records.get(i.recordId);
+        const link=el('a',record?.fields.name??'Unknown record','quality-record');
+        if(record)link.href='#catalog/'+record.kind+'/'+i.recordId+'?tab=details';
+        const field=i.field==='source_review'?'Source':i.field.replace(/[._]/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2');
+        return [link,field,i.severity==='error'?'Error':'Review',i.message];
+      }),list);
+      if(rows.length>limit)list.append(button('Show more findings',()=>{limit+=20;display();}));
+    };
+    severity.onchange=search.oninput=()=>{limit=20;display();};
+    display();
+    const limits=el('details',undefined,'catalog-advanced');limits.append(el('summary','About these checks'));
+    for(const limit of report.limits)limits.append(el('p',limit,'field-note'));
+    results.append(limits);
     results.append(button('Download quality report',()=>download(report,'catalog-quality.json')));
   };
   section.append(button('Run quality checks',async()=>show(await api('catalog/quality?providerId='+encodeURIComponent(owner)))));
