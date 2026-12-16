@@ -1,3 +1,4 @@
+import {busyBeesPlan} from './catalog-busy-bees.js';
 import {eventSlots} from './workbook-rules.js';
 import {npsPlan} from './catalog-nps.js';
 import {localCalendarDate,creationDateBlock,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
@@ -5,7 +6,7 @@ import {load} from 'cheerio';
 import {discoverStructuredData} from '../../../packages/crawler/src/structured-discovery.js';
 export interface CatalogCapture {pageVersionId:string;sourceUrl:string;snapshotHash:string;observedAt:number;html:string;document?:unknown;}
 export interface CatalogProposal {key:string;kind:'location'|'offering'|'session';parentLocation?:string;parentOffering?:string;fields:Record<string,unknown>;sources:CatalogCapture[];evidence:{field:string;source:CatalogCapture;snippet:string}[];gaps:string[];observations?:Record<string,string>;}
-export interface CatalogPlan {method:string;proposals:CatalogProposal[];warnings:string[];providerName?:string;expiredSessionsSkipped?:number;expiredOfferingsSkipped?:number;}
+export interface CatalogPlan {method:string;proposals:CatalogProposal[];warnings:string[];providerName?:string;providerContact?:{email?:string;phone?:string};scheduleReview?:{name:string;pricing:string;sourceUrl:string;reason:string;dates:string[];options:string[]}[];expiredSessionsSkipped?:number;expiredOfferingsSkipped?:number;}
 const normalize=(s:string)=>s.replace(/\s+/g,' ').trim();
 const money=(s:string)=>{const m=s.match(/\$([\d,]+(?:\.\d{2})?)/);return m?Number(m[1]!.replaceAll(',','')):/^free!?$/i.test(s.trim())?0:null;};
 const text=(capture:CatalogCapture)=>{const $=load(capture.html);$('script,style,nav,header,footer,noscript,template').remove();return normalize($('body').text());};
@@ -15,7 +16,7 @@ const ref=(c:CatalogCapture)=>({pageVersionId:c.pageVersionId,sourceUrl:c.source
 export function proposalFields(p:CatalogProposal,method:string):Record<string,unknown>{return {...p.fields,source_url:p.sources[0]!.sourceUrl,raw_extraction:{method,sources:p.sources.map(ref),evidence:p.evidence.map(e=>({field:e.field,...ref(e.source),snippet:e.snippet})),gaps:p.gaps,observations:p.observations??{}}};}
 export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCalendarDate()):CatalogPlan{
  const host=captures[0]?new URL(captures[0].sourceUrl).hostname.replace(/^www\./,''):'';
- const plan=host==='nps-dc.org'?(npsPlan(captures,asOfDate)??structuredPlan(captures)):host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
+ const plan=host==='dcbusybees.co'?(busyBeesPlan(captures,asOfDate)??structuredPlan(captures)):host==='nps-dc.org'?(npsPlan(captures,asOfDate)??structuredPlan(captures)):host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
  const blockedSessions=new Set<string>(),blockedOfferings=new Set<string>();
  const children=new Map<string,CatalogProposal[]>();
  for(const p of plan.proposals){

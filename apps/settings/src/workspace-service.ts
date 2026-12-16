@@ -404,6 +404,12 @@ export function createWorkspaceService(options: {
           drafts: providerId ? db.listDrafts(providerId) : []
         });
       }
+      if (method === 'GET' && path === '/api/workspace/catalog/schedule-review') {
+        const providerId=id.parse(search.get('providerId'));
+        provider(providerId);
+        const report=db.latestCatalogExtraction(providerId);
+        return respond({programs:report?.scheduleReview??[],asOf:report?.asOfDate});
+      }
       if (method === 'POST' && path === '/api/workspace/catalog/extract') {
         const input = z.strictObject({providerId:id,consent:z.literal(true)}).parse(body);
         provider(input.providerId);

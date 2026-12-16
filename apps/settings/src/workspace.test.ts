@@ -569,6 +569,11 @@ it('binds rendering to the crawl policy, preserves raw/rendered snapshots and di
     expect(page?.hash).toBe(page?.rendered_hash);
     expect(requests.some((url) => url.includes('/other/'))).toBe(false);
     expect(env.calls()).toBe(0);
+    // Crawl completion precedes extraction. Wait for the provider lock to clear.
+    await expect.poll(async () => {
+      const current = (await env.call('state?providerId=' + providerId)).data;
+      return current.runs.find((row:{id:string})=>row.id===id)?.active;
+    }, {timeout:5000}).toBe(false);
     // Runtime changes cannot silently alter a paused run's immutable browser policy.
     const paused = createStaticRun(env.db, {
       providerId,

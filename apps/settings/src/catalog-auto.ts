@@ -9,14 +9,14 @@ import {load} from 'cheerio';
 import {checkStructuredValue} from '../../../packages/contracts/src/index.js';
 import {createConfigurationSnapshot} from '../../../packages/configuration/src/index.js';
 import type {openStorage,openSnapshots} from '../../../packages/storage/src/index.js';
-import {buildAutomaticCatalog,proposalFields,type CatalogCapture} from './catalog-autoplan.js';
+import {buildAutomaticCatalog,proposalFields,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
 export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>,crawlRunId:string|null=null){
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={scheduleReview:[] as NonNullable<CatalogPlan["scheduleReview"]>,crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -36,7 +36,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   report.sourcesRead=captures.length;
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
-  const plan=prepareCatalog(buildAutomaticCatalog(captures,report.asOfDate),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.method=plan.method;report.warnings.push(...plan.warnings);
+  const plan=prepareCatalog(buildAutomaticCatalog(captures,report.asOfDate),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   if(plan.proposals.length>collectionLimits.automaticRecords)throw Error('Automatic catalog record limit exceeded ('+collectionLimits.automaticRecords+'); review the saved sources in batches');
@@ -49,6 +49,17 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    const pricing=p.fields.pricing as Record<string,unknown>|undefined;
    for(const key of ['fees','discounts'])if(pricing?.[key]!=null)checkStructuredValue('pricing.'+key,pricing[key]);
    for(const e of p.evidence){let body=evidenceBodies.get(e.source.pageVersionId);if(body===undefined){const $=load(e.source.html);$('style,noscript,template').remove();body=norm($.root().text());evidenceBodies.set(e.source.pageVersionId,body);}if(!norm(e.snippet)||!body.includes(norm(e.snippet)))throw Error('Automatic proposal evidence was not found in the saved source');}
+  }
+  // Only enrich an untouched URL placeholder. A manually edited provider always wins.
+  const venue=plan.proposals.find(p=>p.kind==='location');
+  if(plan.providerContact && plan.providerName && venue && owner.version===1 && owner.onHold &&
+     owner.fields.name===host && Object.keys(owner.fields).length===2){
+   signal?.throwIfAborted();
+   const reference=proposalFields(venue,plan.method);
+   db.saveCatalogRecord({id:providerId,kind:'provider',expectedVersion:owner.version,onHold:true,
+    fields:{...owner.fields,name:plan.providerName,contact:plan.providerContact,activities:['camps'],
+      source_url:reference.source_url,raw_extraction:reference.raw_extraction},
+    reason:'Added published name and contact details from saved provider pages'});
   }
   report.stage='building_catalog';onStage?.(report.stage);save();
   const parents=new Map<string,string>();

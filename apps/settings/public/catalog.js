@@ -762,6 +762,29 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
       empty(root, 'Section not found', 'Choose a section above.');
       return;
     }
+    if(record.kind==='provider' && ['overview','offerings','sessions'].includes(tab)){
+      const currentRender=renderVersion, requestedHash=location.hash;
+      const review=await api('catalog/schedule-review?providerId='+encodeURIComponent(record.id));
+      if(currentRender!==renderVersion||requestedHash!==location.hash||!root.isConnected)return;
+      if(review.programs.length){
+        const section=panel('Schedules excluded from the active catalog',root);
+        section.append(el('p','Checked '+review.asOf+' · Open a program to review its published dates and hours.','field-note'));
+        for(const program of review.programs){
+          const item=el('details',undefined,'catalog-advanced');
+          item.append(el('summary',program.name+' · '+program.reason));
+          if(program.dates.length)item.append(el('p',program.dates.join(' · ')));
+          if(program.options.length)item.append(el('p',program.options.join(' · ')));
+          if(program.pricing)item.append(el('strong','Published rates for this schedule'),el('p',program.pricing));
+          if(program.sourceUrl.startsWith('https://')){
+            const source=link('View registration page',program.sourceUrl,'record-external');
+            source.target='_blank';
+            source.rel='noopener noreferrer';
+            item.append(source);
+          }
+          section.append(item);
+        }
+      }
+    }
     if (tab === 'effective') {
       const currentRender = renderVersion,
         requestedHash = location.hash;
