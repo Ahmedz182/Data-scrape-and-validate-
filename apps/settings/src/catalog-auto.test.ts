@@ -102,7 +102,7 @@ it('processes saved schedules when another page in the crawl fails',async()=>{
 },12000);
 
 it('collects self-contained program cards and leaves unrelated, ambiguous or past details out',async()=>{
- const card=(date:string,rate:string,venue='Maple Hall')=>'<article><h2>Pottery Camp</h2><p>Venue: '+venue+
+ const card=(date:string,rate:string,venue='Maple Hall')=>'<article><h2>Pottery Camp</h2><p>Campers learn to shape clay and decorate their own bowls.</p><p>Venue: '+venue+
    '</p><p>Date: '+date+'</p><p>Hours: 9 am – 1 pm</p><p>Ages 5-8</p>'+rate+'</article>';
  const html='<html><main>'+card('June 8, 2099','<p>Cost: $90 per day</p>')+
    card('2099-06-09','<p>Cost: $80 per day</p><p>Price: $100 per day</p>')+
@@ -120,6 +120,8 @@ it('collects self-contained program cards and leaves unrelated, ambiguous or pas
   expect(sessions.find(r=>r.fields.start_date==='2099-06-09')?.fields.pricing).toBeUndefined();
   expect(sessions.some(r=>JSON.stringify(r.fields.raw_extraction).includes('Year inferred'))).toBe(true);
   expect(records.filter(r=>r.kind==='offering')).toHaveLength(1);
+  expect(records.find(r=>r.kind==='offering')?.fields.description).toEqual({overview:'Campers learn to shape clay and decorate their own bowls.'});
+  expect(sessions.every(s=>!String(s.fields.description).includes('Cost:'))).toBe(true);
   expect(env.db.latestCatalogExtraction(providerId)?.expiredSessionsSkipped).toBe(1);
  }finally{await env.close();}
 },10000);

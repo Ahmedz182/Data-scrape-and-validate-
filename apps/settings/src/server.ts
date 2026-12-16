@@ -30,6 +30,8 @@ export function createSettingsServer(options: {
   connectionDiscovery?:()=>Promise<ConnectionDiscovery[]>;
 }) {
   const environment = { ...(options.environment ?? process.env) };
+  const originalKeys=new Map<string,string|undefined>();
+  const keySource=(name:string)=>originalKeys.has(name)?'session':environment[name]?.trim()?'environment':'missing';
   const workspace = createWorkspaceService({ ...options, environment, dependencies: options.verificationDependencies });
   let connectCode = token();
   const session = token();
@@ -104,10 +106,10 @@ export function createSettingsServer(options: {
       if (req.method === 'GET' && url.pathname === '/api/state') {
         const profiles = await Promise.all(options.storage.listProviderProfiles().map(async entry => {
           const verifications = options.storage.listProviderVerifications(entry.configurationHash);
-          return { ...entry, readiness: await providerReadiness({ ...entry.profile, enabled: true }, environment), verifications,
+          return { ...entry, credentialSource:entry.profile.kind==='api'?keySource(entry.profile.credentialEnv):undefined, readiness: await providerReadiness({ ...entry.profile, enabled: true }, environment), verifications,
             currentVerifications: verifications.filter(result => currentResults.has(result.id)), activeOperation: active.get(entry.profile.id) ?? null };
         }));
-        send(200, { profiles, discovery: await discover(), liveCallsRemaining: Math.max(0, 10 - liveCalls) }); return;
+        send(200, { profiles, apiKeySources:{openai:keySource('OPENAI_API_KEY'),anthropic:keySource('ANTHROPIC_API_KEY'),gemini:keySource('GEMINI_API_KEY')}, discovery: await discover(), liveCallsRemaining: Math.max(0, 10 - liveCalls) }); return;
       }
       if (req.method === 'PUT' && url.pathname === '/api/profiles') {
         const input = z.strictObject({ profile: z.unknown(), expectedConfigurationHash: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).parse(body);
@@ -120,8 +122,16 @@ export function createSettingsServer(options: {
         if (selected.profile.kind !== 'api') { send(400, { error: 'api_profile_required' }); return; }
         const secret = input.secret.trim();
         if (/[\x00-\x1f]/.test(secret)) { send(400, { error: 'invalid_credential' }); return; }
-        if (secret) environment[selected.profile.credentialEnv] = secret;
-        else delete environment[selected.profile.credentialEnv];
+        const keyName=selected.profile.credentialEnv;
+        if(secret){
+          if(!originalKeys.has(keyName))originalKeys.set(keyName,environment[keyName]);
+          environment[keyName]=secret;
+        }else if(originalKeys.has(keyName)){
+          const original=originalKeys.get(keyName);
+          if(original===undefined)delete environment[keyName];
+          else environment[keyName]=original;
+          originalKeys.delete(keyName);
+        }
         workspace.invalidateProfiles();
         credentialEpochs.set(selected.profile.credentialEnv, (credentialEpochs.get(selected.profile.credentialEnv) ?? 0) + 1);
         for (const entry of options.storage.listProviderProfiles()) {
@@ -131,7 +141,7 @@ export function createSettingsServer(options: {
             if (running) operations.get(running)?.controller.abort();
           }
         }
-        send(200, { available: !!secret }); return;
+        send(200, { available: keySource(keyName)!=='missing' }); return;
       }
       if (req.method === 'POST' && url.pathname === '/api/verifications') {
         const input = z.strictObject({ profileId: z.string(), configurationHash: z.string(), kind: z.enum(['authentication', 'live']), consent: z.boolean().optional() }).parse(body);

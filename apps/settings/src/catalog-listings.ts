@@ -72,13 +72,19 @@ export function listingPlan(captures:CatalogCapture[],asOf:string):CatalogPlan {
       });
       const gaps=['Confirm availability before approval.'];
       if(day.inferred)gaps.push('Year inferred from '+dateLabel+'. Confirm '+day.date+' before approval.');
-      const description=rows.filter(r=>/^(?:ages?|tuition|price|cost|rate)\b/i.test(r)).join('\n');
+      const description=card.find('p,[itemprop="description"]').toArray()
+        .filter(el=>!$(el).find('a,button,input,p').length)
+        .map(el=>tidyText($(el).text()))
+        .filter(line=>line.length>=25 && line.length<=500 && /[.!?]$/.test(line) &&
+          !/^(?:ages?|date|venue|time|hours|location|phone|email|price|rate|tuition|cost|register|sign up|book now)\b|[$@]|\bregistration\b/i.test(line))
+        .slice(0,2);
+      const listingDetails=rows.filter(r=>/^(?:ages?|tuition|price|cost|rate)\b/i.test(r)).join('\n');
       records.set(key,{
         key,kind:'session',parentLocation:locKey,parentOffering:offKey,sources:[page],gaps,
-        observations:{yearBasis:day.inferred?'inferred':'published',dateLabel},
+        observations:{yearBasis:day.inferred?'inferred':'published',dateLabel,listingDetails},
         fields:{name:name+' · '+day.date+' · '+hours.start,start_date:day.date,end_date:day.date,
-          timeslots:slots,...(description?{description}:{})},
-        evidence:[evidence('name',name),evidence('start_date/end_date',dateLabel),evidence('timeslots',timeLabel)]
+          timeslots:slots,...(description.length?{description:description.join(' ')}:{})},
+        evidence:[evidence('name',name),evidence('start_date/end_date',dateLabel),evidence('timeslots',timeLabel),...description.map(line=>evidence('description',line))]
       });
     }
   }

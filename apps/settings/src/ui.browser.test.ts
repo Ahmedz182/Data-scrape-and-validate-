@@ -9,11 +9,11 @@ import { createSettingsServer } from './server.js';
 const enabled = process.env.RUN_SETTINGS_BROWSER_TESTS === '1';
 const facts = { facts: [{ recordKey: 'practice-camp', fieldPath: 'price', status: 'observed', value: 40, confidence: null,
   evidence: [{ sourceUrl: 'https://example.com/practice-camp', pageVersionId: 'synthetic-connection-check-v1', snippet: '40 dollars' }] }] };
-async function setup() {
+async function setup(keys:Record<string,string>={}) {
   const directory = await mkdtemp(join(tmpdir(), 'settings-browser-'));
   const db = openStorage(join(directory, 'settings.sqlite'));
   let calls = 0;
-  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, connectionDiscovery:async()=>[{provider:'openai',executable:process.execPath,models:[{id:'fixture-model',label:'Fixture CLI model'}],apiModels:[{id:'fixture-model',label:'Fixture API model'}],modelSource:'Fixture discovery'}], verificationDependencies: {
+  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '', ...keys }, connectionDiscovery:async()=>[{provider:'openai',executable:process.execPath,models:[{id:'fixture-model',label:'Fixture CLI model'}],apiModels:[{id:'fixture-model',label:'Fixture API model'}],modelSource:'Fixture discovery'}], verificationDependencies: {
     fetch: async (_url, init) => init?.method === 'GET' ? (String(_url).endsWith('/v1/models')?Response.json({data:[{id:'gpt-account-fixture'}]}):Response.json({ id: 'fixture-model' })) : (calls++, Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(facts) }] }] })),
     runCli: async input => input.args[0] === 'login' ? '' : (calls++, JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(facts) } }) + '\n' + JSON.stringify({ type: 'turn.completed' }))
   } });
@@ -66,10 +66,13 @@ it.skipIf(!enabled)('stores a session-only API key without displaying it and cle
     const { page } = env;
     await page.locator('#profile-id').fill('api-fixture'); await page.locator('#model').selectOption('fixture-model');
     await page.locator('#api-key').fill('browser-private-fixture-key');
+    expect(await page.locator('#key-status').innerText()).toContain('save to apply');
     await page.locator('input[name="enabled"]').check();
     await page.locator('#save-profile').click();
     await page.waitForFunction(() => document.querySelector('#save-status')?.textContent?.includes('Saved.'));
     expect(await page.locator('#api-key').inputValue()).toBe('');
+    expect(await page.locator('#api-key').getAttribute('placeholder')).toContain('Key added');
+    expect(await page.locator('#ai-summary').innerText()).toBe('Added for this session');
     expect(await page.locator('body').innerText()).not.toContain('browser-private-fixture-key');
     await page.locator('#check-auth').click();
     await page.waitForFunction(() => document.querySelector('#auth-badge')?.textContent === 'Last check passed');
@@ -135,3 +138,37 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('selects Google Places b
  await page.goto(env.address.origin+'/#catalog/location/'+l.id);await page.getByRole('heading',{name:'Google Places coordinates',exact:true}).waitFor();expect(await page.locator('.google-place-coordinates').innerText()).toContain('39.123456');expect(await page.getByRole('img',{name:'Google Maps',exact:true}).count()).toBe(1);expect(await page.getByRole('link',{name:'Example data',exact:true}).getAttribute('href')).toBe('https://example.com/credits');await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
  }finally{await browser.close();await env.close();}
 },30000);
+
+it.skipIf(!enabled)('shows stored keys, replacements and the restored local key without revealing values',async()=>{
+  const env=await setup({OPENAI_API_KEY:'fixture-original',GOOGLE_PLACES_API_KEY:'fixture-google',FIRECRAWL_API_KEY:'fixture-firecrawl'});
+  try{
+    const {page}=env;
+    page.setDefaultTimeout(6000);
+    for(const id of ['ai-summary','place-summary','fire-summary'])
+      await page.locator('#'+id).filter({hasText:'Available from local settings'}).waitFor();
+    for(const id of ['api-key','geocoding-key','firecrawl-key']){
+      expect(await page.locator('#'+id).inputValue()).toBe('');
+      expect(await page.locator('#'+id).getAttribute('placeholder')).toContain('Key added');
+    }
+    expect(await page.locator('#forget-key').isVisible()).toBe(false);
+    await page.locator('#api-key').fill('fixture-replacement');
+    await page.locator('#save-profile').click();
+    await page.locator('#ai-summary').filter({hasText:'Added for this session'}).waitFor();
+    await page.locator('#forget-key').click();
+    await page.locator('#ai-summary').filter({hasText:'Available from local settings'}).waitFor();
+    expect(await page.locator('#check-auth').isEnabled()).toBe(true);
+    await page.locator('#fire-summary').click();
+    await page.locator('#firecrawl-key').fill('fc-replacement-private-fixture');
+    await page.locator('#save-firecrawl').click();
+    await page.locator('#fire-summary').filter({hasText:'Added for this session'}).waitFor();
+    await page.reload();
+    await page.locator('#fire-summary').filter({hasText:'Added for this session'}).waitFor();
+    await page.locator('#forget-firecrawl').click();
+    await page.locator('#fire-summary').filter({hasText:'Available from local settings'}).waitFor();
+    const state=await page.evaluate(async()=>JSON.stringify(await (await fetch('/api/state')).json()));
+    expect(state+await page.content()).not.toMatch(/fixture-(original|google|firecrawl|replacement)|fc-replacement-private-fixture/);
+    await page.setViewportSize({width:390,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(env.errors).toEqual([]);
+  }finally{await env.close();}
+},25000);

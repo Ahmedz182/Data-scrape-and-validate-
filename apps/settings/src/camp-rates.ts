@@ -43,7 +43,7 @@ export function campRates(text:string){
 
 // Only the explicit quantity × price pattern is supported. Never evaluate site code.
 export function formDeposits($:CheerioAPI){
-  const prices=new Map<string,{amount:number;formula:string}>();
+  const prices=new Map<string,{amount:number;formula:string;exception?:string}>();
   $('form').each((_,form)=>{
     if(!/Deposit Amount/i.test($(form).text()))return;
     const formulas=$(form).find('input[data-formula]');
@@ -52,12 +52,23 @@ export function formDeposits($:CheerioAPI){
     const m=formula.match(/^\{(checkbox-\d+)\}\s*\*\s*\{(radio-\d+)\}$/);
     if(!m)return;
     const quantities=$(form).find('input[name="'+m[1]+'[]"]');
-    if(!quantities.length||!quantities.toArray().every(el=>$(el).attr('data-calculation')==='1'))return;
-    $(form).find('input[name="'+m[2]+'"]').each((_,radio)=>{
-      const amount=$(radio).attr('data-calculation')??'';
+    const factors=quantities.toArray().map(el=>$(el).attr('data-calculation'));
+    if(!factors.length)return;
+    const unusual=factors.filter(x=>x!=='1');
+    const radios=$(form).find('input[name="'+m[2]+'"]').toArray();
+    const rates=radios.map(el=>$(el).attr('data-calculation')??'');
+    // A single malformed date must not erase a consistent unit rate. Never
+    // use the invalid multiplier to calculate a total or accept arbitrary math.
+    const exception=unusual[0];
+    if(unusual.length && (unusual.length!==1 || factors.length<3 ||
+      !exception || !/^-[1-9]\d{0,3}$/.test(exception) ||
+      rates.length<2 || new Set(rates).size!==1 || !(Number(rates[0])>0)))return;
+    for(const [index,radio] of radios.entries()){
+      const amount=rates[index]!;
       const label=tidyText($(radio).closest('label').text());
-      if(label&&/^\d{1,5}(?:\.\d\d)?$/.test(amount))prices.set(label,{amount:Number(amount),formula});
-    });
+      if(label&&/^\d{1,5}(?:\.\d\d)?$/.test(amount))
+        prices.set(label,{amount:Number(amount),formula,...(exception?{exception}:{})});
+    }
   });
   return prices;
 }

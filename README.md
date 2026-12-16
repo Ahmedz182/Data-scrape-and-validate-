@@ -92,6 +92,8 @@ Automatic layouts cover Busy Bees, NPS Summer, Summer at Sandy Spring, TIC Camp 
 
 A repeat scan can update untouched automatic program and session drafts. Manually edited records are preserved. If a site uses an unfamiliar layout, try a direct schedule link or **More → Find missing records**. PDF and image transcripts are available for review. Arbitrary documents may need manual mapping. No AI request or publishing occurs during automatic processing.
 
+In **More → Settings**, each key shows whether it is missing, entered but unsaved, added for this session or available from local settings. The dots are a fixed placeholder. Pasted keys disappear on restart. Removing a session key restores the original local key if configured. Key presence does not confirm account access.
+
 Optional [address geocoding](docs/GEOCODING.md) is configured under **More → Settings → Geocoding API**. When enabled with GOOGLE_PLACES_API_KEY, it matches addresses through Places API (New), retains place IDs and displays coordinates from an expiring cache before automatic quality checks. Existing values are preserved and uncertain matches require review.
 
 Optional Firecrawl fallback: add a Firecrawl API key under **More → Settings → Firecrawl fallback**, or set `FIRECRAWL_API_KEY` in the private workspace `.env`. When a website answers a crawl with a 403, 429, 503 or an access-challenge page, that page is retried once through Firecrawl's default proxy. It does not try to defeat bot checks; a site that blocks Firecrawl too stays blocked and can be added with a manual upload. Each retry uses Firecrawl credits.

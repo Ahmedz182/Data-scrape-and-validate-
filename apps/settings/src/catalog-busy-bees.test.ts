@@ -121,3 +121,37 @@ it('separates published age prices and protects human corrections when a scan is
   expect(records().filter(r=>r.kind==='session')).toHaveLength(4);
  }finally{await env.close();}
 });
+
+it('uses the camp directory, quoted activities and actual hours instead of the playgroup introduction',()=>{
+ const about=page('about-us/','Busy Bees Music & Arts Playgroup is a different program.');
+ const directory=page('our-camps/','<h2>Summer Camp</h2><h2>DCPS Transition Week</h2>');
+ const camp=page('summer-camp/','There will be daily music classes and an art project, visits to playgrounds and field trips (weather and age permitting). '+
+   'Registration opens November 16, 2026. '+form('June 21st','Half Day - Mornings (9a-1p)','Full Day (9a-5p)'));
+ const plan=prepareCatalog(buildAutomaticCatalog([contact,about,directory,camp],asOf),asOf);
+ expect(plan.providerDescription).toContain('Summer Camp');
+ expect(plan.providerDescription).not.toContain('Playgroup');
+ const offers=plan.proposals.filter(p=>p.kind==='offering');
+ expect(offers[0]?.fields).toMatchObject({description:{overview:expect.stringContaining('9 a.m. to 1 p.m.')},
+   registration:{openDateTime:'2026-11-16T00:01:00'}});
+ expect(offers[1]?.fields.description).toMatchObject({overview:expect.stringContaining('9 a.m. to 5 p.m.')});
+ expect(offers[1]?.evidence.some(e=>e.field==='description.overview'&&e.snippet.includes('music classes'))).toBe(true);
+});
+
+it('keeps the consistent transition deposit and flags invalid quantities without inventing age limits',()=>{
+ const date=(label:string,n:number)=>'<label><input type="checkbox" name="checkbox-1[]" data-calculation="'+n+'">'+label+'</label>';
+ const radio=(label:string)=>'<label><input type="radio" name="radio-3" data-calculation="25">'+label+'</label>';
+ const transition=page('transition-week/','DCPS Preschool Transition Week Camp. Our camp offers a structured curriculum for young learners.'+
+   '<form>Deposit Amount'+date('August 23rd',-13)+date('August 24th',1)+date('August 25th',1)+radio('Full Day (9a-5p)')+
+   radio('Half Day PM (1p-5p)')+'<input data-formula="{checkbox-1}*{radio-3}"></form>');
+ const plan=prepareCatalog(buildAutomaticCatalog([contact,transition],asOf),asOf);
+ const offers=plan.proposals.filter(p=>p.kind==='offering');
+ expect(offers).toHaveLength(2);
+ for(const offer of offers){
+   expect(offer.fields.pricing).toMatchObject({registrationDeposit:25,registrationDepositDescription:'Per selected day'});
+   expect(offer.gaps.join(' ')).toContain('invalid multiplier');
+   expect(offer.fields.registration).toMatchObject({openDateTime:null});
+ }
+ const sessions=plan.proposals.filter(p=>p.kind==='session');
+ expect(sessions).toHaveLength(6);
+ expect(sessions.every(s=>!s.fields.age_range&&s.fields.grades)).toBe(true);
+});

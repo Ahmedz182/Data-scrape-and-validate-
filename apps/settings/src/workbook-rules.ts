@@ -198,7 +198,7 @@ export function prepareCatalog(plan:CatalogPlan,asOf:string):CatalogPlan{
    const completed=activity==='camps' && /\bcompleted grades?\b/i.test([f.name,f.description,object(parent.fields.description).overview].join(' '));
    f.grades={...grades,...Object.fromEntries(['min','max'].filter(k=>gradeCode(grades[k],completed)).map(k=>[k,gradeCode(grades[k],completed)]))};
   }
-  if(f.age_range==null&&f.grades)f.age_range=agesFromGrades(f.grades)??null;
+  if(activity!=='camps'&&f.age_range==null&&f.grades)f.age_range=agesFromGrades(f.grades)??null;
   if(Number(object(f.age_range).minMonths)>=228){warnings.push('Adult-only session skipped: '+f.name);continue;}
   p.observations={...p.observations,workbookHash:rules.hash,sessionPeriods:[...new Set(tags)].join('|')};
   const group=eligible.get(parent.key)??[];group.push(p);eligible.set(parent.key,group);

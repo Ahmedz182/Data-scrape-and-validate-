@@ -42,6 +42,7 @@ export async function buildReviewZip(db:Storage,snapshots:ReturnType<typeof open
       const r=object(entry);
       return [r.name,r.reason,r.dates,r.options,r.pricing,r.sourceUrl];
     }));
+  const description=(value:unknown)=>typeof value==='string'?value:object(value).overview;
   const packages:unknown[][]=[];
   const html:string[]=[];
   const offeringRows=offerings.map(o=>{
@@ -55,13 +56,17 @@ export async function buildReviewZip(db:Storage,snapshots:ReturnType<typeof open
     const rows=children.map(s=>{
       const info=s.fields,pricing=object(info.pricing),observed=object(object(info.raw_extraction).observations);
       const values=[info.name,info.start_date,info.end_date,observed.yearBasis,pricing.baseCost,pricing.currency,pricing.unit];
-      return '<tr>'+values.map(v=>'<td>'+escapeHtml(v)+'</td>').join('')+'</tr>';
+      return '<tr>'+values.map(v=>'<td>'+escapeHtml(v)+'</td>').join('')+'</tr>'+
+        (info.description?'<tr><td colspan="7">'+escapeHtml(description(info.description))+'</td></tr>':'');
     });
     html.push('<details><summary>'+escapeHtml(f.name)+' · '+children.length+' sessions</summary>'+
+      '<p>'+escapeHtml(description(f.description))+'</p>'+
+      (price.registrationDeposit!=null?'<p>Deposit · '+escapeHtml(price.registrationDeposit)+' '+escapeHtml(price.currency)+' · '+escapeHtml(price.registrationDepositDescription)+'</p>':'')+
+      list(object(f.raw_extraction).gaps).map(gap=>'<p>'+escapeHtml(gap)+'</p>').join('')+
       '<table><thead><tr><th>Session</th><th>Start</th><th>End</th><th>Year basis</th><th>Price</th><th>Currency</th><th>Unit</th></tr></thead><tbody>'+
       rows.join('')+'</tbody></table></details>');
     return [f.name,children.length,price.baseCost,price.currency,price.unit,price.multiDayRate,price.registrationDeposit,
-      price.fees,price.discounts,f.age_range,f.grades,f.duration_minutes,f.category,f.tag_names,f.description,f.theme_name,
+      price.fees,price.discounts,f.age_range,f.grades,f.duration_minutes,f.category,f.tag_names,description(f.description),f.theme_name,
       f.camp_logistics,f.booking_url,o.effectiveHold,o.id,o.locationId,providerId];
   });
   table('offerings',['Offering','Sessions','Base price','Currency','Unit','Multi-day rate','Deposit','Fees','Discounts',
@@ -101,7 +106,7 @@ export async function buildReviewZip(db:Storage,snapshots:ReturnType<typeof open
   put('README.md','# Provider review\n\n'+summary+'\n\n'+notes+'\n\nOpen Review.html. See catalog.json for the hierarchy, tables for spreadsheet files, reports for checks and sources for page text. SHA256SUMS lists the file checksums.\n');
   put('Review.html','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>Provider review</title><style>body{font:16px/1.55 system-ui;max-width:1000px;margin:4vh auto;padding:1em;color:#193b33}details{overflow:auto;border-bottom:1px solid #ddd}summary{cursor:pointer;font-weight:600;padding:1em 0}th,td{font-size:14px;padding:10px;text-align:left;vertical-align:top}a{color:#165e52}</style>'+
-    '<h1>'+escapeHtml(provider.fields.name)+'</h1><p>'+summary+'</p><p>'+notes+'</p>'+
+    '<h1>'+escapeHtml(provider.fields.name)+'</h1><p>'+escapeHtml(description(provider.fields.description))+'</p><p>'+summary+'</p><p>'+notes+'</p>'+
     '<a href="tables/quality.csv">Quality findings</a> · <a href="tables/offerings.csv">Offerings</a> · <a href="tables/sessions.csv">Sessions</a>'+html.join(''));
   put('SHA256SUMS',Object.entries(files).map(([name,bytes])=>createHash('sha256').update(bytes).digest('hex')+'  '+name+'\n').join(''));
   return Buffer.from(zipSync(files,{level:3}));

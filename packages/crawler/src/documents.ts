@@ -98,8 +98,10 @@ export function createDocumentRuntime(input: unknown, docker: string, profilePat
                     for (const wait of interrupted ? [0, 150, 350, 750] : [0]) {
                         if (wait) await delay(wait);
                         try {
-                            await exec(docker, ['rm', '--force', name], { env: dockerEnvironment(), timeout: 5000, maxBuffer: 32768 });
-                            break;
+                            const result=await exec(docker, ['rm', '--force', name], { env: dockerEnvironment(), timeout: 5000, maxBuffer: 32768 });
+                            // --force can report success for a name that does not exist yet.
+                            // Only a matching removal receipt ends cancellation cleanup early.
+                            if(result.stdout.trim()===name)break;
                         } catch { /* Already auto-removed or still being created. */ }
                     }
                     await rm(folder, { recursive: true, force: true });

@@ -32,7 +32,7 @@ async function request(path, method = 'GET', body) {
   const response = await fetch(path, { method, credentials: 'same-origin', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
   if (!response.ok) {
-    if (response.status === 401) { $('#workbench').hidden = true; $('#connections-heading').hidden = true; $('#workspace').hidden = true; $('#session-gate').hidden = false; }
+    if (response.status === 401) { $('#key-summary').hidden=true; $('#workbench').hidden = true; $('#connections-heading').hidden = true; $('#workspace').hidden = true; $('#session-gate').hidden = false; }
     throw new Error(errors[data.error] ?? 'The app could not complete this request.');
   }
   return data;
@@ -43,6 +43,37 @@ const connectionName = entry => entry.profile.kind === 'cli' ? cliNames[entry.pr
 function markDirty() { dirty = true; $('#dirty-label').hidden = false; $('#save-status').textContent = 'Save changes before checking this connection.'; renderChecks(); }
 function setBadge(element, text, status = 'neutral') { element.textContent = text; element.className = 'badge ' + status; }
 
+$('#key-summary').addEventListener('click',event=>{
+  const target=event.target.closest('button')?.dataset.target;
+  if(!target)return;
+  const heading=document.getElementById(target);
+  heading.tabIndex=-1;
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'start'});
+});
+// Show a fixed mask for configured credentials. Actual secrets never return to the browser.
+function keyIndicator(input,status,source,emptyHint){
+  const pending=!!input.value.trim();
+  const stored=source==='session'||source==='environment';
+  status.setAttribute('role','status');
+  status.className='key-indicator '+(pending?'pending':stored?'present':'missing');
+  status.textContent=pending?'Entered · save to apply':source==='session'?'Added for this session':
+    source==='environment'?'Available from local settings':source==='unknown'?'Save to check this key':'Not added';
+  input.placeholder=stored?'••••••••  Key added · paste to replace':emptyHint;
+  input.setAttribute('aria-describedby',status.id);
+  const summary=$({'api-key':'#ai-summary','geocoding-key':'#place-summary','firecrawl-key':'#fire-summary'}[input.id]);
+  const cli=input.id==='api-key' && kind()==='cli';
+  summary.textContent=cli?'CLI subscription':status.textContent;
+  summary.className=cli?'key-indicator':status.className;
+  if(input.id==='geocoding-key')$('#place-service').textContent=$('#geocoding-provider').selectedOptions[0].textContent;
+}
+function apiKeySource(){
+  if(kind()!=='api')return 'missing';
+  const name=form.elements.credentialEnv.value;
+  if(selected?.profile.kind==='api'&&name===selected.profile.credentialEnv && selected.profile.provider===provider())
+    return selected.credentialSource??'unknown';
+  return name===variables[provider()]?state.apiKeySources?.[provider()]??'missing':'unknown';
+}
 function renderList() {
   $('#profile-count').textContent = String(state.profiles.length);
   const list = $('#profile-list'); list.replaceChildren();
@@ -51,7 +82,9 @@ function renderList() {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'profile-button' + (selected?.profile.id === entry.profile.id ? ' selected' : '');
     const mark = document.createElement('span'); mark.className = 'provider-letter ' + (entry.profile.provider === 'anthropic' ? 'claude' : entry.profile.provider); mark.textContent = names[entry.profile.provider][0];
     const text = document.createElement('span'); const title = document.createElement('strong'); title.textContent = entry.profile.id;
-    const detail = document.createElement('small'); detail.textContent = connectionName(entry) + ' · ' + (entry.activeOperation ? 'Checking…' : entry.profile.enabled ? 'Available' : 'Off'); text.append(title, detail); button.append(mark, text);
+    const detail = document.createElement('small'); detail.textContent = connectionName(entry) + ' · ' + (entry.activeOperation ? 'Checking…' : entry.profile.enabled ? 'Enabled' : 'Off');
+    if(entry.profile.kind==='api')detail.textContent+=' · '+(entry.credentialSource==='session'?'Session key':entry.credentialSource==='environment'?'Key configured':'Key needed');
+    text.append(title, detail); button.append(mark, text);
     button.addEventListener('click', () => {
       if (dirty && !window.confirm('Discard unsaved connection changes?')) return;
       selectProfile(entry);
@@ -87,7 +120,7 @@ function updateMode() {
   $('#cli-hint').textContent=found?'Detected automatically. The CLI uses its own saved sign-in; no subscription token is needed.':'CLI not found in standard installation folders. Install it and rescan, or choose an existing executable location.';
   $('#executable').placeholder = '/absolute/path/to/' + ({ openai: 'codex', anthropic: 'claude', gemini: 'gemini' }[provider()]);
   if (!selected) {
-    form.elements.credentialEnv.value = variables[provider()];
+    if(form.elements.credentialEnv.dataset.provider!==provider())form.elements.credentialEnv.value = variables[provider()];
     if (!$('#profile-id').dataset.touched) {
       const base = ({ openai: 'openai', anthropic: 'claude', gemini: 'gemini' }[provider()]) + '-' + kind();
       let name = base, n = 2; while (state.profiles.some(entry => entry.profile.id === name)) name = base + '-' + n++;
@@ -96,7 +129,7 @@ function updateMode() {
   }
 }
 function selectProfile(entry) {
-  selected = entry; dirty = false; form.reset(); $('#api-key').value = ''; delete $('#profile-id').dataset.touched;
+  selected = entry; dirty = false; form.reset(); delete form.elements.credentialEnv.dataset.provider; $('#api-key').value = ''; delete $('#profile-id').dataset.touched;
   if (entry) {
     const p = entry.profile;
     for (const name of ['id', 'model', 'provider', 'kind', 'maxCalls', 'maxOutputTokens']) form.elements[name].value = p[name];
@@ -106,9 +139,9 @@ function selectProfile(entry) {
   }
   $('#profile-id').readOnly = !!entry; $('#dirty-label').hidden = true;
   $('#editor-kicker').textContent = entry ? connectionName(entry).toUpperCase() : 'NEW CONNECTION';
-  $('#editor-title').textContent = entry ? entry.profile.id : 'Add a provider';
+  $('#editor-title').textContent = entry ? entry.profile.id : 'Add an AI account';
   $('#save-status').textContent = entry ? 'Changes stay on this computer.' : 'Sign-in checks don’t run automatically.';
-  updateMode(); renderList(); renderChecks();
+  updateMode(); form.elements.credentialEnv.dataset.provider=provider(); renderList(); renderChecks();
 }
 function renderChecks() {
   const current = selected?.currentVerifications ?? [];
@@ -117,8 +150,9 @@ function renderChecks() {
   $('#check-auth').disabled = !selected || dirty || !!active || !ready;
   $('#check-live').disabled = !selected || dirty || !!active || !ready || !selected.profile.enabled;
   $('#cancel-check').hidden = !active; $('#cancel-check').dataset.operation = active ?? '';
-  $('#forget-key').hidden = !selected || selected.profile.kind !== 'api' || !ready;
-  $('#key-status').textContent = selected?.profile.kind === 'api' && ready ? 'Available in this session' : 'Not added';
+  const source=apiKeySource();
+  $('#forget-key').hidden = !selected || selected.profile.kind!=='api' || source!=='session' || dirty;
+  keyIndicator($('#api-key'),$('#key-status'),source,'Paste your API key');
   for (const mode of ['authentication', 'live']) {
     const key = mode === 'authentication' ? 'auth' : 'live';
     const result = current.find(item => item.kind === mode);
@@ -169,11 +203,14 @@ async function startCheck(kind, consent = false) {
   } catch (error) { notify(error.message, true); }
 }
 form.addEventListener('input', event => { if (event.target.id === 'profile-id') event.target.dataset.touched = '1'; markDirty(); });
-form.addEventListener('change', event => { if (['provider', 'kind'].includes(event.target.name)) { $('#api-key').value = ''; updateMode(); } });
+form.addEventListener('change', event => { if (['provider', 'kind'].includes(event.target.name)) { $('#api-key').value = '';
+  form.elements.credentialEnv.value=selected?.profile.kind==='api'&&selected.profile.provider===provider()?selected.profile.credentialEnv:variables[provider()];
+  form.elements.credentialEnv.dataset.provider=provider();
+  updateMode();renderChecks(); } });
 form.addEventListener('submit', async event => {
   event.preventDefault(); if (!form.reportValidity()) return;
   const button = $('#save-profile'); button.disabled = true; button.textContent = 'Saving…';
-  const secret = $('#api-key').value; $('#api-key').value = '';
+  const secret = $('#api-key').value.trim();
   const profile = { id: form.elements.id.value, provider: provider(), kind: kind(), model: form.elements.model.value.trim(), enabled: form.elements.enabled.checked,
     timeoutMs: Number(form.elements.timeoutSeconds.value) * 1000, maxCalls: Number(form.elements.maxCalls.value), maxInputBytes: Number(form.elements.inputKB.value) * 1000,
     maxResponseBytes: Number(form.elements.responseKB.value) * 1000, maxOutputTokens: Number(form.elements.maxOutputTokens.value),
@@ -182,8 +219,11 @@ form.addEventListener('submit', async event => {
     const saved = await request('/api/profiles', 'PUT', { profile, expectedConfigurationHash: selected?.configurationHash ?? null });
     selected = { profile, ...saved, verifications: [], currentVerifications: [], readiness: { ready: false }, activeOperation: null }; $('#profile-id').readOnly = true;
     if (secret && profile.kind === 'api') await request('/api/credentials', 'POST', { profileId: profile.id, configurationHash: saved.configurationHash, secret });
-    dirty = false; await refresh(profile.id); $('#save-status').textContent = 'Saved. You can check this connection now.'; notify('Connection saved on this computer.');
-  } catch (error) { notify(error.message, true); }
+    $('#api-key').value='';
+    dirty = false; await refresh(profile.id);
+    const message=profile.kind==='api'?(apiKeySource()==='session'?'Saved. Key added for this session.':apiKeySource()==='environment'?'Saved. Using the key from local settings.':'Saved. Add an API key to use this connection.'):'Saved. You can check this connection now.';
+    $('#save-status').textContent=message;notify(message);
+  } catch (error) { $('#save-status').textContent='Save failed. '+error.message;notify(error.message, true); }
   finally { button.disabled = false; button.textContent = 'Save connection'; }
 });
 $('#add-profile').addEventListener('click', () => { if (!dirty || window.confirm('Discard unsaved connection changes?')) { selectProfile(null); $('#profile-id').focus(); } });
@@ -209,7 +249,12 @@ $('#live-dialog').addEventListener('close', () => { if ($('#live-dialog').return
 $('#cancel-check').addEventListener('click', async event => { try { await request('/api/verifications/' + event.target.dataset.operation + '/cancel', 'POST', {}); notify('Cancelling the running check…'); } catch (error) { notify(error.message, true); } });
 $('#retry-session').addEventListener('click', () => initialize());
 async function initialize() {
-  try { await refresh(); selectProfile(state.profiles[0] ?? null); await loadGeocoding(); await loadFirecrawl(); }
+  try {
+    await refresh();
+    if(!dirty)selectProfile(state.profiles.find(p=>p.profile.id===selected?.profile.id)??state.profiles[0]??null);
+    $('#key-summary').hidden=false;
+    await Promise.all([loadGeocoding(),loadFirecrawl()]);
+  }
   catch (error) { if (!$('#session-gate').hidden) return; notify('Could not reach the local app. Start it and reload this page.', true); }
 }
 export { request, notify, initialize as initializeConnections };
@@ -232,11 +277,16 @@ function geocodingProviderFields(){
  $('#geocoding-account-link').href=google?'https://console.cloud.google.com/google/maps-apis/credentials':'https://opencagedata.com/users/sign_up';
  $('#google-geocoding-note').hidden=!google;$('#opencage-geocoding-note').hidden=google;
 }
-$('#geocoding-provider').addEventListener('change',()=>{$('#geocoding-key').value='';$('#geocoding-key-status').textContent='Save to check this provider’s key';geocodingProviderFields();});
+$('#geocoding-provider').addEventListener('change',()=>{$('#geocoding-key').value='';geocodingProviderFields();geoKeyIndicator();});
+function geoKeyIndicator(){
+ const input=$('#geocoding-key'),choice=$('#geocoding-provider').value;
+ keyIndicator(input,$('#geocoding-key-status'),choice===geocodingState?.config.provider?geocodingState.credentialSource:'unknown',
+   choice==='google_places'?'Paste your Google Maps Platform API key':'Paste your 32-character OpenCage key');
+}
 function renderGeocoding(saved){
  geocodingState=saved;geocodingDirty=false;$('#geocoding-provider').value=saved.config.provider;geocodingProviderFields();
  $('#geocoding-key').value='';$('#geocoding-enabled').checked=saved.config.enabled;$('#geocoding-limit').value=saved.config.maxCallsPerRun;
- $('#geocoding-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
+ geoKeyIndicator();
  $('#geocoding-save-status').textContent=!saved.config.enabled?'Off. Enable and save to use automatic address lookups.':saved.credentialReady?'Saved. Missing coordinates will be looked up before quality checks.':'Saved. Add an API key to start looking up coordinates.';
  geoReadiness();
 }
@@ -248,10 +298,10 @@ async function loadGeocoding(){
  for(const p of workspace.records.filter(r=>r.kind==='provider'&&!r.effectiveDiscarded))picker.add(new Option(String(p.fields.name),p.id));
  picker.value=selected;geoReadiness();
 }
-geoForm.addEventListener('input',()=>{geocodingDirty=true;$('#geocoding-save-status').textContent='Save changes before updating locations.';geoReadiness();});
+geoForm.addEventListener('input',()=>{geocodingDirty=true;geoKeyIndicator();$('#geocoding-save-status').textContent='Save changes before updating locations.';geoReadiness();});
 geoForm.addEventListener('submit',async event=>{
  event.preventDefault();if(!geoForm.reportValidity())return;
- const secret=$('#geocoding-key').value.trim();$('#geocoding-key').value='';$('#save-geocoding').disabled=true;
+ const secret=$('#geocoding-key').value.trim();$('#save-geocoding').disabled=true;
  try{const saved=await request('/api/workspace/geocoding','PUT',{config:{provider:$('#geocoding-provider').value,enabled:$('#geocoding-enabled').checked,maxCallsPerRun:Number($('#geocoding-limit').value)},expectedConfigurationHash:geocodingState?.configurationHash??null,...(secret?{secret}:{})});renderGeocoding(saved);notify('Geocoding connection saved on this computer.');}
  catch(e){$('#geocoding-save-status').textContent=e.message;notify(e.message,true);}
  finally{geoReadiness();}
@@ -265,16 +315,27 @@ $('#run-geocoding').addEventListener('click',async()=>{
  catch(e){$('#geocoding-run-status').textContent=e.message;notify(e.message,true);}
  finally{geocodingRunning=false;geoReadiness();}
 });
+let firecrawlSource='missing';
+function firecrawlKeyIndicator(){
+ keyIndicator($('#firecrawl-key'),$('#firecrawl-key-status'),firecrawlSource,'Paste your Firecrawl API key');
+}
+$('#firecrawl-key').addEventListener('input',firecrawlKeyIndicator);
 function renderFirecrawl(saved){
+ firecrawlSource=saved.credentialSource;
  setBadge($('#firecrawl-badge'),saved.credentialReady?'Ready':'Off',saved.credentialReady?'success':'neutral');
  $('#firecrawl-key').value='';$('#forget-firecrawl').hidden=saved.credentialSource!=='session';
- $('#firecrawl-key-status').textContent=saved.credentialSource==='session'?'Added for this session':saved.credentialSource==='environment'?'Available from .env':'Not added';
+ firecrawlKeyIndicator();
  $('#firecrawl-save-status').textContent=saved.credentialReady?'On. Blocked pages will be retried through Firecrawl.':'Off. Add a key to retry blocked pages through Firecrawl.';
 }
-async function loadFirecrawl(){try{renderFirecrawl(await request('/api/workspace/firecrawl'));}catch(e){notify(e.message,true);}}
+async function loadFirecrawl(){
+ try{
+  const saved=await request('/api/workspace/firecrawl');
+  if(!$('#firecrawl-key').value)renderFirecrawl(saved);
+ }catch(e){$('#fire-summary').textContent='Unavailable';notify(e.message,true);}
+}
 $('#firecrawl-form').addEventListener('submit',async event=>{
  event.preventDefault();const secret=$('#firecrawl-key').value.trim();if(!secret){notify('Paste a Firecrawl API key first.',true);return;}
- $('#firecrawl-key').value='';$('#save-firecrawl').disabled=true;
+ $('#save-firecrawl').disabled=true;
  try{renderFirecrawl(await request('/api/workspace/firecrawl','PUT',{secret}));notify('Firecrawl key added for this session.');}
  catch(e){$('#firecrawl-save-status').textContent=e.message;notify(e.message,true);}
  finally{$('#save-firecrawl').disabled=false;}

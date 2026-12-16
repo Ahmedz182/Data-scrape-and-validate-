@@ -1,5 +1,5 @@
 import {campRates,formDeposits,type Band} from './camp-rates.js';
-import {cite,siblingDiscount} from './catalog-enrichment.js';
+import {cite,siblingDiscount,registrationOpening} from './catalog-enrichment.js';
 import {load} from 'cheerio';
 import {validCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {CatalogCapture, CatalogPlan, CatalogProposal} from './catalog-autoplan.js';
@@ -69,23 +69,31 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     evidence:[{field:'name',source:site,snippet:'Busy Bees'},{field:'kind.address',source:site,snippet:address[0]},
       ...Object.entries(contact).map(([key,snippet])=>({field:'contact.'+key,source:site,snippet}))]
   };
-  const plan:CatalogPlan={method:'busy-bees-forms-v3',providerName:'Busy Bees',providerContact:contact,
+  const plan:CatalogPlan={method:'busy-bees-forms-v4',providerName:'Busy Bees',providerContact:contact,
     warnings:[],proposals:[venue],scheduleReview:[]};
   const home=pages.get('');
   const faq=siblingDiscount(text);
   const sample=text.match(/Sample Schedule:\s*[\s\S]{20,1000}?Goodbyes/i)?.[0];
-  const about=pages.get('/about-us');
-  const summary=about && visible(about).text.match(/Busy Bees Music & Arts Playgroup [^.!?]{10,250}\./)?.[0];
   const logo=visible(site).$('img[src*="logo"]').first().attr('src');
-  if(about && summary){
-    plan.providerDescription=summary;
-    cite(venue,about,'provider.description',summary);
+  // The first About paragraph describes a separate playgroup. Use the
+  // provider's actual catalog headings, without claiming registration is open.
+  const directory=pages.get('/our-camps')??home;
+  const directoryHtml=directory?visible(directory).$:null;
+  const programs=directoryHtml?directoryHtml('h2,h3,h4,h5,h6').toArray()
+    .map(node=>tidy(directoryHtml(node).text()))
+    .filter(s=>/^(?:DCPS Day Off Camp|Summer Camp|Spring Break Camp|DCPS (?:Preschool )?Transition Week(?: Camp)?)$/i.test(s)):[];
+  const names=[...new Set(programs)];
+  if(directory && names.length){
+    plan.providerDescription='Busy Bees offers school-break programs in Washington, DC, including '+new Intl.ListFormat('en-US').format(names)+'.';
+    for(const label of names)cite(venue,directory,'provider.description',label);
+    cite(venue,site,'provider.description',address[0]);
   }
   if(logo && /^https?:\/\/(?:www\.)?dcbusybees\.co\/[\w./-]+\.(png|jpe?g|webp)$/i.test(logo)){
     plan.providerLogo=logo;
     cite(venue,site,'provider.logo_url',logo);
   }
   const advertised=home && visible(home).text.match(/\b(20\d\d) Registration is Here/i)?.[1];
+  const descriptions:string[]=[];
   for(const [path,name] of Object.entries({'/dcps-day-off-camp':'DCPS Day Off Camp','/spring-break-camp':'Spring Break Camp','/summer-camp':'Summer Camp','/transition-week':'Transition Week'})){
     const page=pages.get(path);
     if(!page)continue;
@@ -128,8 +136,38 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     const split=summer && ageQuote && fullBands.length===2 && fullBands[0]?.minMonths===24 &&
       fullBands[0]?.maxMonths===59 && fullBands[1]?.minMonths===60 && Number(fullBands[1]?.maxMonths)>=84;
     const title=transition?body.match(/DCPS Preschool Transition Week Camp/i)?.[0]:undefined;
-    const overview=summer?body.match(/Our program offers [^.]{10,350}\./)?.[0]:
+    const intro=summer?body.match(/Our program offers [^.]{10,350}\./)?.[0]:
       transition?body.match(/Our camp offers a structured curriculum [^.]{10,350}\./)?.[0]:undefined;
+    const activities=summer?body.match(/There will be daily [^.]{20,500}\./i)?.[0]:
+      transition?body.match(/We focus on socialization skills[^.]{10,300}\./i)?.[0]:undefined;
+    const play=transition?body.match(/Through play-based activities[^.]{10,250}\./i)?.[0]:undefined;
+    const opening=registrationOpening(body);
+    // Each clause is separately supported by the page. Do not assume that
+    // the morning and afternoon programs share a full day's itinerary.
+    const details:string[]=[];
+    if(summer && activities && /music classes/i.test(activities) && /art project/i.test(activities)
+      && /playgrounds/i.test(activities) && /field trips/i.test(activities)
+      && /weather and age permitting/i.test(activities)){
+      details.push('Daily activities include music classes and an art project. Playground visits and field trips depend on age and weather.');
+      descriptions.push('Summer campers take music classes, make art and explore local playgrounds.');
+      cite(venue,page,'provider.description',activities);
+    }else if(intro && transition && /skills and concepts.*preschool/i.test(intro)){
+      details.push('Children practice skills they’ll use in preschool.');
+    }else if(intro)details.push(intro);
+    if(transition && activities && /interact, share, and communicate/i.test(activities)){
+      if(!details.length)details.push('Children prepare for preschool.');
+      details.push('They learn to share and communicate with other children and adults.');
+      if(title){
+        descriptions.push('Transition Week helps children get ready for preschool.');
+        cite(venue,page,'provider.description',title);
+      }
+    }
+    if(play && /letters, numbers, shapes, and colors/i.test(play))
+      details.push('Play-based activities introduce letters, numbers, shapes and colors.');
+    const clock=(time:string)=>{
+      const hour=Number(time.slice(0,2)),minutes=time.slice(3,5);
+      return (hour%12||12)+(minutes==='00'?'':':'+minutes)+(hour<12?' a.m.':' p.m.');
+    };
     const splash=body.match(/Every Friday is Splash Day[^!]*!/)?.[0];
     const lunch=body.match(/Afternoon half day participants[^.]*\.[^.]*\./)?.[0];
     const cleaning=body.match(/Each camper will be charged a cleaning fee of \$(\d+) for each week registered\./i);
@@ -157,10 +195,26 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
       if(title){
         cite(offering,page,'name/grades',title);
         offering.fields.grades={min:'PS',max:'PS'};
+        offering.gaps.push('The provider specifies preschool but gives no age limits. Confirm eligibility.');
       }
-      if(overview){
-        offering.fields.description={overview};
-        cite(offering,page,'description.overview',overview);
+      const hoursText='from '+clock(time.startTime)+' to '+clock(time.endTime);
+      const dayName=time.name.replace(/\s*-\s*/g,' ').toLowerCase();
+      if(details.length){
+        const period=dayName.includes('half')?(time.startTime<'12:00:00'?'morning half-day':'afternoon half-day'):
+          dayName.includes('partial')?'partial-day':'full-day';
+        const program=transition?'preschool transition camp':summer?'summer camp':name.toLowerCase();
+        const sentences=['This '+period+' '+program+' runs '+hoursText,...details];
+        if(summer && themes.length)sentences.push('Weekly themes include '+new Intl.ListFormat('en-US').format(themes.slice(0,3).map(t=>t.title))+'.');
+        if(splash)sentences.push(splash);
+        if(lunch&&time.startTime==='13:00:00')sentences.push(lunch);
+        offering.fields.description={overview:sentences.join(' ')};
+        for(const quote of [time.label,title,intro,activities,play,splash,time.startTime==='13:00:00'?lunch:null,
+          ...(summer?themes.slice(0,3).map(t=>t.title):[])])
+          if(quote)cite(offering,page,'description.overview',quote);
+      }
+      if(opening){
+        offering.fields.registration={type:'fixed',openDateTime:opening.date};
+        cite(offering,page,'registration.openDateTime',opening.quote);
       }
       if(sample){
         logistics.sampleSchedule=sample;
@@ -197,6 +251,10 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
       }
       if(deposit){
         pricing.registrationDeposit=deposit.amount;
+        if(deposit.exception){
+          offering.gaps.push('The form lists $'+deposit.amount+' per selection but one date has an invalid multiplier. Verify the total before payment.');
+          cite(offering,page,'pricing.registrationDeposit.exception','data-calculation="'+deposit.exception+'"');
+        }
         pricing.registrationDepositDescription=summer?'Per selected week':'Per selected day';
         cite(offering,page,'pricing.registrationDeposit','data-calculation="'+deposit.amount+'"');
         cite(offering,page,'pricing.registrationDeposit.formula','data-formula="'+deposit.formula+'"');
@@ -263,9 +321,11 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
           if(theme){
             session.fields.description=theme.title+' — '+theme.description;
             cite(session,page,'description',theme.quote);
-          }else if(overview){
-            session.fields.description=overview;
-            cite(session,page,'description',overview);
+          }else if(title){
+            session.fields.description='Preschool transition camp on '+range.label+' '+hoursText;
+            cite(session,page,'description',title);
+            cite(session,page,'description',range.label);
+            cite(session,page,'description',time.label);
           }
           if(amount||dropIn){
             session.fields.pricing={baseCost:amount?.amount??Number(dropIn![1]),currency:'USD',unit:'PER_DAY'};
@@ -280,5 +340,6 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
       if(sessions.length)plan.proposals.push(offering,...sessions);
     }
   }
+  if(descriptions.length)plan.providerDescription=[plan.providerDescription,...descriptions].filter(Boolean).join(' ');
   return plan;
 }

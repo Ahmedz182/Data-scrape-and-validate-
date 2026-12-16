@@ -85,3 +85,17 @@ main{padding-top:28px}#workspace-nav{flex-wrap:wrap;overflow:visible;gap:4px;pad
 #workbench[data-route=sources] .work-panel>.row-actions{margin:14px 0}
 #workbench[data-route=sources] .row-actions button{font-size:14px;padding:10px 14px}
 #workbench[data-route=sources] .crawl-progress .row-actions button{font-size:12px;padding:7px 10px}
+
+.field-label-row{flex-wrap:wrap}
+.key-indicator{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:6px;line-height:1.4;padding:4px 9px;background:#f0f2f4;color:#4d5961}
+.key-indicator.present{background:#e1f3e8;color:#135438}
+.key-indicator.present::before{content:"✓"}
+.key-indicator.pending{background:#fff1ce;color:#694607}
+#workspace input[type=password]::placeholder{color:#52635e;opacity:1}
+
+#connections-heading:not([hidden]) + #key-summary:not([hidden]){display:flex;flex-wrap:wrap;gap:10px;margin:0 0 24px}
+#connections-heading[hidden] + #key-summary,#key-summary[hidden]{display:none}
+#key-summary button{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:white;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px 14px;min-height:44px}
+#key-summary button:hover{border-color:var(--accent)}
+#key-summary button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:620px){#key-summary button{flex:1 1 100%;justify-content:space-between}}
