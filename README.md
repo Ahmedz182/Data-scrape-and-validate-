@@ -212,10 +212,31 @@ CI #139 passed typecheck and unit tests; browser installation failed on Ubuntu 2
 
 ## Gaggle workbook
 
+The app includes the current rules. To update them, save the Excel workbook as **`data/workbooks/Gaggle Data Rules (3).xlsx`** inside the project. Git ignores `data/`. The app reads the generated rules, so copying the Excel file alone won't change them.
+
+### Import an updated workbook
+
+Run these commands from the project root with Python 3 installed. On macOS, the first two commands copy the workbook from Downloads. Skip them if you already saved it in `data/workbooks/`.
+
+```sh
+mkdir -p data/workbooks
+cp -i "$HOME/Downloads/Gaggle Data Rules (3).xlsx" data/workbooks/
+python3 -m venv data/workbook-env
+data/workbook-env/bin/python -m pip install openpyxl
+data/workbook-env/bin/python scripts/import-gaggle-rules.py "data/workbooks/Gaggle Data Rules (3).xlsx"
+shasum -a 256 fixtures/domain/workbook-rules.json
+```
+
+1. In [gaggle-rules.json](fixtures/domain/gaggle-rules.json), find the entry for `fixtures/domain/workbook-rules.json` under `sources`. Replace its `sha256` with the hash printed above.
+2. Stop the running local server and run `npm start` to rebuild and restart it. For an installed Mac app, run `npm run desktop:build` and install the rebuilt app.
+3. Open **Model & rules → Browse all 8 worksheets** and search for a rule you changed.
+
+The [importer](scripts/import-gaggle-rules.py) expects the original worksheet names, order and row counts. If those change, update the importer before regenerating the rules. The generated JSON contains workbook text and is tracked by Git. Review it before publishing.
+
+### Using the rules
+
 Open **Model & rules → Browse all 8 worksheets** to search field definitions, notes, categories, subcategories, tags and grade translations. Edit an offering to select a category, a matching subcategory and activity-specific tags. Existing unrecognized selections are preserved until changed.
 
 Automatic extraction uses the workbook for supported layouts. Sports, classes and camps need a current session with a schedule. Date-only events are skipped with a warning. An offering can therefore be absent even when its page was saved. Party packages can appear without sessions. Prices use the lowest comparable session amount. Default availability is unverified. Review source evidence before approval.
 
 Quality checks flag missing required values, populated N/A fields, inconsistent eligibility, unsupported classifications and schedule problems. Existing records are preserved. The worksheet viewer includes guidance requiring human judgment, including franchise boundaries, themed programs, package differences and exceptions to fee rules. Automatic extraction does not implement every narrative exception.
-
-The bundled reference is generated from the supplied workbook. To regenerate it with Python and openpyxl, run `python3 scripts/import-gaggle-rules.py "/path/to/Gaggle Data Rules (3).xlsx"` from the project root. Review the generated changes and update the baseline hash when replacing the source.
