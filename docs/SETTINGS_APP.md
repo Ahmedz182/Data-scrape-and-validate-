@@ -2,7 +2,7 @@
 
 Run `npm ci --ignore-scripts`, then `npm start` from the repository root on Node 24. The build creates `dist/settings/server.mjs` and static assets. Open `data/settings/open-settings.html` in a browser to connect; the terminal prints this file path without printing its private session code. The app listens only on `127.0.0.1:4317` (`SETTINGS_PORT` can select another port).
 
-The launch file is private to the local user and redeems a one-time code for an HttpOnly, SameSite=Strict cookie. Reopening it in an already connected browser returns to settings. A fresh browser needs an unused launch link, generated when the app starts. Profile/history storage is in `data/settings/settings.sqlite`; the data directory is private and ignored by Git. This is a local-user trust boundary, not multi-user authentication or an Internet-facing service.
+The launch file is private to the local user and redeems a one-time code for an HttpOnly, SameSite=Strict cookie. Reopening it in an already connected browser returns to settings. After a successful sign-in the app replaces the file with a fresh one-time link. To connect another browser, open the original file again in that browser. A copied link, a saved copy of the file or an old browser tab can contain a used code. Profile/history storage is in `data/settings/settings.sqlite`; the data directory is private and ignored by Git. This is a local-user trust boundary, not multi-user authentication or an Internet-facing service.
 
 ## Settings flow
 

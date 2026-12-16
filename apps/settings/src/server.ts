@@ -2,7 +2,7 @@ import {discoverConnections,listAccountModels,type ConnectionDiscovery} from './
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { access } from 'node:fs/promises';
-import { constants, readFileSync } from 'node:fs';
+import { constants, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { providerReadiness } from '../../../packages/providers/src/index.js';
@@ -17,7 +17,21 @@ type Operation = { id: string; profileId: string; kind: 'authentication' | 'live
 const same = (a: string, b: string) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
 const token = () => randomBytes(32).toString('hex');
 
+// Replace the private file atomically. A simultaneous open must never see
+// a partially written URL, and the desktop launcher reads the same file.
+function writeLaunchFile(path: string, url: string) {
+  const temporary = path + '.' + randomUUID();
+  const html = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${url}"><title>Open Scraper</title><a href="${url}">Open Scraper</a>`;
+  try {
+    writeFileSync(temporary, html, { mode: 0o600, flag: 'wx' });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
 export function createSettingsServer(options: {
+  launchPath?: string;
   storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
   snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
@@ -36,6 +50,7 @@ export function createSettingsServer(options: {
   let connectCode = token();
   const session = token();
   let origin = '';
+  const launchUrl = (code: string) => origin + '/connect?code=' + code;
   let liveCalls = 0;
   const operations = new Map<string, Operation>();
   const active = new Map<string, string>();
@@ -65,8 +80,28 @@ export function createSettingsServer(options: {
       if (req.method === 'GET' && url.pathname === '/connect') {
         if (same(cookie, session)) { res.writeHead(303, { location: '/' }); res.end(); return; }
         const code = url.searchParams.get('code') ?? '';
-        if (!connectCode || !same(code, connectCode)) { send(401, { error: 'invalid_launch_link' }); return; }
+        if (!connectCode || !same(code, connectCode)) {
+          if (req.headers.accept?.includes('text/html')) {
+            res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
+            res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Reconnect to Scraper</title><link rel="stylesheet" href="/styles.css">
+              <main class="notice"><h1>This link is no longer valid</h1>
+              <p>Open <strong>open-settings.html</strong> again from your Scraper workspace. Each sign-in needs a fresh link.</p>
+              <p>Already connected in this browser? <a href="/">Open your workspace</a></p></main>`);
+          } else send(401, { error: 'invalid_launch_link' });
+          return;
+        }
+        // Consume before issuing a replacement. Only the private file gets the new code.
         connectCode = '';
+        if (options.launchPath) {
+          const next = token();
+          try {
+            writeLaunchFile(options.launchPath, launchUrl(next));
+            connectCode = next;
+          } catch {
+            console.warn('Could not refresh open-settings.html. Check workspace permissions and restart Scraper to connect another browser.');
+          }
+        }
         res.writeHead(303, { 'set-cookie': `scraper_session=${session}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); res.end(); return;
       }
       if (req.method === 'GET' && assets[url.pathname]) {
@@ -193,7 +228,12 @@ export function createSettingsServer(options: {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Settings server address unavailable');
       origin = 'http://127.0.0.1:' + address.port;
-      return { origin, connectUrl: origin + '/connect?code=' + connectCode };
+      const connectUrl = launchUrl(connectCode);
+      if (options.launchPath) {
+        try { writeLaunchFile(options.launchPath, connectUrl); }
+        catch (error) { server.close(); throw error; }
+      }
+      return { origin, connectUrl };
     },
     async close() {
       await workspace.close();

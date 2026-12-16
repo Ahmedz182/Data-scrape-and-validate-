@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
@@ -113,4 +113,41 @@ it('does not retain entered API keys after the app session closes', async () => 
     expect(state.profiles[0].readiness.ready).toBe(false);
     expect(state.profiles[0].currentVerifications).toEqual([]);
   } finally { await restarted.close(); env.db.close(); await rm(env.directory, { recursive: true, force: true }); }
+});
+
+it('refreshes the private launch file for another browser without allowing link replay', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'settings-launch-'));
+  const launchPath = join(directory, 'open-settings.html');
+  const db = openStorage(':memory:');
+  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), launchPath });
+  const readLink = async () => (await readFile(launchPath, 'utf8')).match(/url=([^"]+)/)![1]!;
+  const open = (url: string) => fetch(url, { redirect: 'manual' });
+  try {
+    const { origin, connectUrl } = await app.listen();
+    expect(await readLink()).toBe(connectUrl);
+    const first = await open(connectUrl);
+    expect(first.status).toBe(303);
+    const fresh = await readLink();
+    expect(fresh).not.toBe(connectUrl);
+    expect((await stat(launchPath)).mode & 0o777).toBe(0o600);
+    const stale = await fetch(connectUrl, { headers: { accept: 'text/html' }, redirect: 'manual' });
+    expect(stale.status).toBe(401);
+    expect(stale.headers.has('set-cookie')).toBe(false);
+    const message = await stale.text();
+    expect(message).toContain('open-settings.html');
+    expect(message).not.toContain('code=');
+    expect(await readLink()).toBe(fresh);
+    const attempts = await Promise.all([open(fresh), open(fresh)]);
+    expect(attempts.map(r => r.status).sort()).toEqual([303, 401]);
+    expect(await readLink()).not.toBe(fresh);
+    for (const response of [first, attempts.find(r => r.status === 303)!]) {
+      const cookie = response.headers.get('set-cookie')!.split(';')[0]!;
+      expect((await fetch(origin + '/api/state', { headers: { cookie } })).status).toBe(200);
+    }
+    expect((await open(origin + '/api/state')).status).toBe(401);
+  } finally {
+    await app.close();
+    db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

@@ -7,7 +7,7 @@ import {
   createContainerRenderer
 } from '../../../packages/crawler/src/container-renderer.js';
 import type { CollectionBrowserRuntime } from './browser-runtime.js';
-import { mkdir, writeFile, chmod, rm } from 'node:fs/promises';
+import { mkdir, chmod, rm } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -76,7 +76,9 @@ try {
 const documentPath=resolve(dataDirectory,'document-runtime.json');
 const documentDocker=environment.DOCKER_EXECUTABLE??['/Applications/Docker.app/Contents/Resources/bin/docker','/usr/bin/docker'].find(existsSync);
 const documentRuntime=existsSync(documentPath)&&documentDocker?createDocumentRuntime(documentConfigSchema.parse(JSON.parse(readFileSync(documentPath,'utf8'))),documentDocker,resolve('packages/crawler/container/seccomp.json')):undefined;
+const launchPath = resolve(dataDirectory, 'open-settings.html');
 const app = createSettingsServer({
+  launchPath,
   documentRuntime,
   storage,
   snapshots,
@@ -87,13 +89,6 @@ const app = createSettingsServer({
   staticDirectory: fileURLToPath(new URL('./public/', import.meta.url))
 });
 const address = await app.listen(Number(process.env.SETTINGS_PORT ?? 4317));
-const launchPath = resolve(dataDirectory, 'open-settings.html');
-await writeFile(
-  launchPath,
-  `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${address.connectUrl}"><title>Open Scraper settings</title><a href="${address.connectUrl}">Open Scraper settings</a>`,
-  { mode: 0o600 }
-);
-await chmod(launchPath, 0o600);
 console.log('Settings app: ' + address.origin);
 console.log('Open this private launch file to connect: ' + launchPath);
 let stopping = false;
