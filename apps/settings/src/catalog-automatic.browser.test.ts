@@ -26,6 +26,9 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  await page.getByLabel('Subcategory',{exact:true}).selectOption('Soccer');
  await page.getByLabel('Reason for this change').fill('Verified program');
  await page.getByRole('button',{name:'Save offering'}).click();
+ // The database write completes before the save response navigates back to the offering.
+ await page.waitForURL(env.address.origin+'/#catalog/offering/'+off.id);
+ await page.getByRole('region',{name:'Record summary'}).waitFor();
  await expect.poll(()=>env.db.listCatalogRecords(p.id).find(r=>r.id===off.id)?.fields.subcategories).toEqual(['Soccer']);
  env.db.saveCatalogRecord({id:session.id,kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{...session.fields,pricing:{baseCost:300,unit:'PER_SESSION'}},expectedVersion:session.version});
  env.db.saveCatalogRecord({kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{name:'Cheaper week',pricing:{baseCost:200,unit:'PER_SESSION'}},expectedVersion:null});
