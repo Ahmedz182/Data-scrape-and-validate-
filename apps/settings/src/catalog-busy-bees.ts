@@ -8,15 +8,26 @@ const tidy = (value:string)=>value.replace(/\s+/g,' ').trim();
 const pad = (v:number)=>String(v).padStart(2,'0');
 const datePattern = /\b([A-Z][a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?\b/g;
 
-function dates(label:string, season?:string) {
-  const [start,end] = [...label.replace(/^Week \d+:\s*/i,"").split(/no camp/i)[0]!.matchAll(datePattern)];
-  if (!start) return;
-  const year = start[3] ?? end?.[3] ?? season;
-  if (!year) return;
-  const iso = (match:RegExpMatchArray)=>(match[3]??year)+'-'+pad(months.indexOf(match[1]!)+1)+'-'+pad(Number(match[2]));
-  const first=iso(start), last=iso(end??start);
-  if (!validCalendarDate(first)||!validCalendarDate(last)||last<first||Date.parse(last)-Date.parse(first)>6*86400000) return;
-  return {first,last};
+function dates(label:string, asOf:string, season?:string) {
+  const dateText=label.replace(/^Week \d+:\s*/i,'').split(/no camp/i)[0]!.trim();
+  const [start,end,extra]=[...dateText.matchAll(datePattern)];
+  if(!start||extra||start.index!==0||!dateText.endsWith((end??start)[0]))return;
+  if(end && !/^\s*(?:[-–—]|to)\s*$/i.test(dateText.slice(start[0].length,end.index)))return;
+  const monthDay=(match:RegExpMatchArray)=>pad(months.indexOf(match[1]!)+1)+'-'+pad(Number(match[2]));
+  const from=monthDay(start),to=monthDay(end??start);
+  const rollover=Number(from.startsWith('12-')&&to.startsWith('01-'));
+  const inferred=!(start[3]||end?.[3]||season);
+  // Keep the whole range together, including an in-progress or New Year week.
+  const year=Number(asOf.slice(0,4));
+  const candidates=inferred ? [year-rollover,year,year+1] :
+    [start[3]?Number(start[3]):end?.[3]?Number(end[3])-rollover:Number(season)];
+  for(const y of new Set(candidates)){
+    const first=y+'-'+from,last=(end?.[3]??y+rollover)+'-'+to;
+    if(!validCalendarDate(first)||!validCalendarDate(last)||last<first||
+       Date.parse(last)-Date.parse(first)>6*86400000)continue;
+    if(inferred && last<asOf)continue;
+    return {first,last,inferred};
+  }
 }
 
 function hours(label:string) {
@@ -56,7 +67,7 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     evidence:[{field:'name',source:site,snippet:'Busy Bees'},{field:'kind.address',source:site,snippet:address[0]},
       ...Object.entries(contact).map(([key,snippet])=>({field:'contact.'+key,source:site,snippet}))]
   };
-  const plan:CatalogPlan={method:'busy-bees-forms-v1',providerName:'Busy Bees',providerContact:contact,
+  const plan:CatalogPlan={method:'busy-bees-forms-v2',providerName:'Busy Bees',providerContact:contact,
     warnings:[],proposals:[venue],scheduleReview:[]};
   const home=pages.get('');
   const advertised=home && visible(home).text.match(/\b(20\d\d) Registration is Here/i)?.[1];
@@ -73,16 +84,19 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
     const season=body.match(/\b(?:Summer Camp|Spring Break Camp|Transition Week)\s+(20\d\d)\b/i)
       ??body.match(/\bFrom [A-Z][a-z]+ \d+(?:st|nd|rd|th)? to [A-Z][a-z]+ \d+(?:st|nd|rd|th)?, (20\d\d)\b/);
     const datesFound=options.flatMap(label=>{
-      const range=dates(label,season?.[1]);
+      const range=dates(label,asOf,season?.[1]);
       return range?[{...range,label}]:[];
     });
     const current=datesFound.filter(d=>d.last>=asOf);
     const expired=datesFound.length-current.length;
     const uncertain=options.length-datesFound.length;
+    const inferred=current.filter(d=>d.inferred);
+    const years=[...new Set(inferred.map(d=>d.first.slice(0,4)))].join(', ');
     const reasons=[];
     if(expired)reasons.push(expired+(expired===1?' past date.':' past dates.')+' Last end date '+datesFound.filter(d=>d.last<asOf).map(d=>d.last).sort().at(-1)+'.');
     if(uncertain)reasons.push(uncertain+(uncertain===1?' option':' options')+' without a verified date or year.'+(advertised?' The homepage advertises '+advertised+' registration.':''));
     if(!options.length||!times.length)reasons.push('No complete registration schedule found.');
+    if(inferred.length&&times.length)reasons.push('Year inferred · '+years+' for '+inferred.length+' date '+(inferred.length===1?'option':'options')+'. Confirm before approval.'+(advertised?' The homepage advertises '+advertised+' registration.':''));
     if(reasons.length){
       $('br').replaceWith(' ');
       const pricing=tidy($('body').text()).split(/(?:Pricing\*?|Camp Fees):/i)[1]?.split(/Register Now|Busy Bees is dedicated|Contact Us/i)[0]?.trim().slice(0,1400)??'';
@@ -99,6 +113,7 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
         gaps:['Verify age bands, package prices and any additional fees before approval.']};
       const sessions:CatalogProposal[]=[];
       for(const range of current){
+        const yearNote='Year inferred from the next occurrence of '+range.label+'. Confirm '+range.first+' before approval.'+(advertised?' The homepage advertises '+advertised+' registration.':'');
         const slots=[];
         for(let ms=Date.parse(range.first);ms<=Date.parse(range.last);ms+=86400000){
           const day=new Date(ms);
@@ -109,11 +124,15 @@ export function busyBeesPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|
         }
         if(!slots.length)continue;
         sessions.push({key:key+':'+range.first+':'+range.last,kind:'session',parentOffering:key,parentLocation:location,
+          observations:range.inferred?{yearBasis:'inferred',dateLabel:range.label,asOf}:{yearBasis:'published'},
           fields:{name:name+' · '+time.name+' · '+range.first,start_date:range.first,end_date:range.last,is_perpetual:false,
             timeslots:{kind:'WEEKLY',slots,attendance:{kind:'ALL'}}},sources:[page],
           evidence:[{field:'start_date/end_date',source:page,snippet:range.label},{field:'timeslots',source:page,snippet:time.label},
             ...(season?[{field:'season',source:page,snippet:season[0]}]:[])],
-          gaps:['Confirm schedule and availability before approval.']});
+          gaps:[...(range.inferred?[yearNote]:[]),'Confirm schedule and availability before approval.']});
+      }
+      if(sessions.some(session=>session.observations?.yearBasis==='inferred')){
+        offering.gaps.push('The registration form omits the year. Confirm inferred session dates before approval.');
       }
       if(sessions.length)plan.proposals.push(offering,...sessions);
     }

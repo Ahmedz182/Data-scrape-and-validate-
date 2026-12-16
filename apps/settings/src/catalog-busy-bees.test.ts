@@ -9,20 +9,24 @@ const contact=page('contact-us/','Busy Bees 123 Sample Ave SE, Washington, DC 20
 const form=(...labels:string[])=>'<form>'+labels.map(label=>'<label><input type="checkbox">'+label+'</label>').join('')+'</form>';
 const asOf='2026-12-16';
 const summer=page('summer-camp/','Pricing: Half day $85<br>Full day $140 Register Now!'+form('Week 1: June 21st - June 25th','Half Day - Mornings (9a-1p)','Full Day (9a-5p)'));
-it('keeps old and unconfirmed choices out of the active catalog while retaining rates and published hours',()=>{
+it('keeps explicit past dates out and drafts yearless options with visible evidence',()=>{
  const home=page('','2026 Registration is Here!');
  const spring=page('spring-break-camp/','From April 13th to April 17th, 2026'+form('April 13th','April 14th','Full Day (9a-5p)'));
  const day=page('dcps-day-off-camp/',form('October. 10th, 2025','April 6th, 2026','Full Day (9a-5p)'));
  const transition=page('transition-week/',form('August 23rd','Half Day AM(9a-1p)'));
  const plan=prepareCatalog(buildAutomaticCatalog([home,contact,day,spring,summer,transition],asOf),asOf);
- expect(plan.proposals.map(p=>p.kind)).toEqual(['location']);
+ const sessions=plan.proposals.filter(p=>p.kind==='session');
+ expect(sessions.map(s=>s.fields.start_date)).toEqual(['2027-06-21','2027-06-21','2027-08-23']);
+ expect(sessions.every(s=>s.observations?.yearBasis==='inferred')).toBe(true);
+ expect(sessions[0]?.gaps[0]).toContain('homepage advertises 2026');
+ expect(plan.proposals.filter(p=>p.kind==='offering')).toHaveLength(3);
  expect(plan.scheduleReview).toHaveLength(4);
  expect(plan.scheduleReview?.[0]?.reason).toContain('2 past dates');
  expect(plan.scheduleReview?.[1]?.reason).toContain('2026-04-14');
  expect(plan.scheduleReview?.[2]).toMatchObject({pricing:'Half day $85 Full day $140',options:['Half Day - Mornings (9a-1p)','Full Day (9a-5p)']});
- expect(plan.scheduleReview?.[3]?.reason).toContain('without a verified date');
+ expect(plan.scheduleReview?.[3]?.reason).toContain('Year inferred · 2027');
 });
-it('creates separate future sessions only with a verified season and schedule',()=>{
+it('uses the explicit season when available',()=>{
  const future={...summer,html:summer.html.replace('Pricing:', 'Summer Camp 2027 Pricing:')};
  const plan=prepareCatalog(buildAutomaticCatalog([contact,future],asOf),asOf);
  expect(plan.proposals.filter(p=>p.kind==='offering')).toHaveLength(2);
@@ -30,6 +34,7 @@ it('creates separate future sessions only with a verified season and schedule',(
  expect(sessions).toHaveLength(2);
  expect(sessions[0]?.fields).toMatchObject({start_date:'2027-06-21',end_date:'2027-06-25',duration_minutes:240});
  expect(sessions[1]?.fields.duration_minutes).toBe(480);
+ expect(sessions[0]?.observations?.yearBasis).toBe('published');
 });
 it('enriches only the initial placeholder and preserves edits on re-extraction',async()=>{
  const env=await workspaceFixture();
@@ -37,17 +42,17 @@ it('enriches only the initial placeholder and preserves edits on re-extraction',
   const providerId=env.db.saveCatalogRecord({kind:'provider',fields:{name:'dcbusybees.co',website_url:'https://dcbusybees.co'},expectedVersion:null}).id;
   for(const source of [contact,summer])await env.call('sources','POST',{providerId,url:source.sourceUrl,html:source.html});
   const run=()=>env.call('catalog/extract','POST',{providerId,consent:true});
-  expect((await run()).data).toMatchObject({created:1,quality:{state:'completed',errors:0}});
+  expect((await run()).data).toMatchObject({created:5,quality:{state:'completed',errors:0}});
   const record=env.db.listCatalogRecords(providerId).find(r=>r.kind==='provider')!;
   expect(record.fields).toMatchObject({name:'Busy Bees',contact:{email:'hello@example.com'}});
   env.db.saveCatalogRecord({id:providerId,kind:'provider',fields:{...record.fields,name:'Edited name'},expectedVersion:record.version});
-  expect((await run()).data).toMatchObject({created:0,reused:1});
+  expect((await run()).data).toMatchObject({created:0,reused:5});
   expect(env.db.getProvider(providerId)?.name).toBe('Edited name');
   expect((await env.call('catalog/schedule-review?providerId='+providerId)).data.programs).toHaveLength(1);
  }finally{await env.close();}
 });
 
-it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('shows excluded programs, source dates and rates on the provider screen',async()=>{
+it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('shows inferred dates, source dates and rates on the provider screen',async()=>{
  const env=await workspaceFixture();
  const browser=await chromium.launch({headless:true,chromiumSandbox:true});
  try{
@@ -59,9 +64,31 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('shows excluded programs
   const tab=await context.newPage();
   tab.setDefaultTimeout(5000);
   await tab.goto(env.address.origin+'/#catalog/provider/'+providerId);
-  await tab.getByText(/Summer Camp · 1 option without a verified date/).click();
+  await tab.getByText(/Summer Camp · Year inferred/).click();
   await tab.getByText('Week 1: June 21st - June 25th',{exact:true}).waitFor();
   await tab.getByText('Half day $85 Full day $140',{exact:true}).waitFor();
   expect(await tab.getByRole('link',{name:'View registration page'}).getAttribute('href')).toBe(summer.sourceUrl);
  }finally{await browser.close();await env.close();}
 },20000);
+
+it('keeps ranges together and never rolls an explicit past or impossible date forward',()=>{
+ const mixed=page('transition-week/',form('December 28th - January 1st','January 1st, 2025','February 30th','January 4th','Full Day (9a-5p)'));
+ const plan=buildAutomaticCatalog([contact,mixed],'2026-12-30');
+ expect(plan.proposals.filter(p=>p.kind==='session').map(s=>[s.fields.start_date,s.fields.end_date]))
+   .toEqual([['2026-12-28','2027-01-01'],['2027-01-04','2027-01-04']]);
+});
+it('automatically extracts yearless forms after a URL crawl and runs quality without a manual request',async()=>{
+ const env=await workspaceFixture(async url=>{
+  if(url.endsWith('/robots.txt'))return new Response('User-agent: *\\nAllow: /');
+  return new Response(url.endsWith('/summer-camp/')?summer.html:contact.html.replace('</body>','<a href="/summer-camp/">Summer</a></body>'),{headers:{'content-type':'text/html'}});
+ });
+ try{
+  const {providerId,id}=(await env.call('collect','POST',{url:'https://dcbusybees.co/',maxPages:2,maxDepth:1,consent:true})).data;
+  await expect.poll(()=>env.db.latestCatalogExtraction(providerId)?.quality.state,{timeout:8000}).toBe('completed');
+  expect(env.db.latestCatalogExtraction(providerId)).toMatchObject({crawlRunId:id,created:5,sourcesRead:2});
+  const sessions=env.db.listCatalogRecords(providerId).filter(r=>r.kind==='session');
+  expect(sessions).toHaveLength(2);
+  for(const session of sessions)expect(session).toMatchObject({onHold:true,fields:{raw_extraction:{observations:{yearBasis:'inferred'}}}});
+  expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+},12000);

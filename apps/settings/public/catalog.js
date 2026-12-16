@@ -360,7 +360,8 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
       ? 'Ongoing'
       : f.start_date
         ? f.start_date +
-          (f.end_date && f.end_date !== f.start_date ? ' → ' + f.end_date : '')
+          (f.end_date && f.end_date !== f.start_date ? ' → ' + f.end_date : '') +
+          (f.raw_extraction?.observations?.yearBasis==='inferred' ? ' · Year inferred' : '')
         : 'Dates not provided';
   }
   function price(record) {
@@ -767,7 +768,7 @@ export function createCatalogUI({ defaults, api, notify, helpers, onProvider, on
       const review=await api('catalog/schedule-review?providerId='+encodeURIComponent(record.id));
       if(currentRender!==renderVersion||requestedHash!==location.hash||!root.isConnected)return;
       if(review.programs.length){
-        const section=panel('Schedules excluded from the active catalog',root);
+        const section=panel('Schedules needing review',root);
         section.append(el('p','Checked '+review.asOf+' · Open a program to review its published dates and hours.','field-note'));
         for(const program of review.programs){
           const item=el('details',undefined,'catalog-advanced');
