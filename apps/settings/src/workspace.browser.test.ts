@@ -377,6 +377,8 @@ it.skipIf(!enabled)(
       expect(env.db.listProviders()).toHaveLength(1);
       expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
       await page.getByRole('cell',{name:/No matching programs found · Quality checked/}).waitFor();
+      await page.getByText('Extraction finished. No matching programs found.',{exact:true}).waitFor();
+      await page.getByText('2 saved pages read · 0 locations · 0 offerings · 0 sessions',{exact:true}).waitFor();
       await page.goto(env.address.origin+'/#overview');
       await page.getByText(/Last report .*2 pages read .*Quality check completed/).waitFor();
       await page.getByRole('link',{name:'View scan details'}).click();

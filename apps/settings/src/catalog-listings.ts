@@ -22,7 +22,7 @@ function readDate(label:string,asOf:string){
   if(validCalendarDate(date))return {date,inferred:!parts[3]};
 }
 
-function readHours(label:string){
+export function readHours(label:string){
   const m=label.match(/^(?:time|hours)\s*:\s*(\d{1,2})(?::([0-5]\d))?\s*(am|pm)\s*(?:[-–—]|to)\s*(\d{1,2})(?::([0-5]\d))?\s*(am|pm)$/i);
   if(!m||[1,4].some(i=>Number(m[i])<1||Number(m[i])>12))return;
   const time=(i:number)=>String(Number(m[i])%12+(m[i+2]!.toLowerCase()==='pm'?12:0)).padStart(2,'0')+':'+(m[i+1]??'00');

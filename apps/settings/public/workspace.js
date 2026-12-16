@@ -387,7 +387,12 @@ function automaticSummary() {
   if (!report) return 'No scan results yet.';
   if (report.state==='running') return state.automaticCatalogActive ? stages[report.stage] ?? 'Building held drafts…' :
     'Extraction was interrupted. Extract saved sources to resume safely.';
-  const labels={review_needed:'Drafts ready · review needed',needs_configuration:'No matching programs found',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  if(report.state==='needs_configuration'){
+    if(report.reasonCode==='no_readable_sources')return 'Extraction finished. No saved pages could be read.';
+    if(report.scheduleReview?.length)return 'Extraction finished. Schedules need review before drafts can be created.';
+    return 'Extraction finished. No matching programs found.';
+  }
+  const labels={review_needed:'Drafts ready · review needed',failed:'Extraction failed',cancelled:'Extraction cancelled'};
   return (labels[report.state]??report.state)+' · '+scanCounts(report)+' · '+report.needsReview+' need review';
 }
 function overview(root) {
@@ -567,7 +572,22 @@ function sources(root) {
   draftCatalog.append(el('p',automaticSummary()));
   if(report?.state==='review_needed' && !report.created && !report.updated && report.reused)
     draftCatalog.append(el('p','Extraction finished. Matching records already existed, so your saved edits were kept.','field-note'));
-  if(report){draftCatalog.append(el('p','Started '+new Date(report.startedAt).toLocaleString()+(report.finishedAt?' · Finished '+new Date(report.finishedAt).toLocaleString():report.quality?.checkedAt?' · Quality checked '+new Date(report.quality.checkedAt).toLocaleString():''),'field-note'));if(typeof report.sourcesRead==='number')draftCatalog.append(el('p',report.sourcesRead+' saved pages read for extraction.','field-note'));if(report.state==='needs_configuration')draftCatalog.append(el('p',report.reasonCode==='no_readable_sources'?'Automatic extraction ran but had no readable pages. Check the failed crawl requests.':'We read the pages but couldn’t identify the programs. Try a direct schedule link or use More → Find missing records.','catalog-notice'));}
+  const countLabel=(n,label)=>n+' '+label+(n===1?'':'s');
+  if(report){
+    const when=time=>new Date(time).toLocaleString();
+    draftCatalog.append(el('p','Started '+when(report.startedAt)+(report.finishedAt?' · Finished '+when(report.finishedAt):''),'field-note'));
+    if(typeof report.sourcesRead==='number' && report.finishedAt){
+      const counts=['location','offering','session'].map(kind=>countLabel(report.records?.filter(r=>r.kind===kind).length??0,kind));
+      draftCatalog.append(el('p',countLabel(report.sourcesRead,'saved page')+' read · '+counts.join(' · '),'field-note'));
+    }
+    if(report.scheduleReview?.length){
+      draftCatalog.append(el('p','Open the provider catalog to check '+countLabel(report.scheduleReview.length,'schedule')+' under “Schedules needing review”.','catalog-notice'));
+    }else if(report.state==='needs_configuration'){
+      const message=report.reasonCode==='no_readable_sources'?'Open Details in scan history to check which pages failed.':
+        'Try scanning the direct schedule link or use More → Find missing records.';
+      draftCatalog.append(el('p',message,'catalog-notice'));
+    }
+  }
   if(report?.expiredSessionsSkipped||report?.expiredOfferingsSkipped)draftCatalog.append(el('p',report.expiredSessionsSkipped+' sessions and '+report.expiredOfferingsSkipped+' camps or offerings excluded by the date rule. Current date: '+report.asOfDate+'.','catalog-notice'));
   if(report?.geocoding && report.geocoding.state!=='disabled'){
     const g=report.geocoding;
@@ -578,14 +598,15 @@ function sources(root) {
   if(report?.quality){
     const q=report.quality;
     if(q.state==='completed'){
-      draftCatalog.append(el('p',q.records+' records checked · '+q.errors+' errors · '+q.reviewItems+' items to review'),
+      draftCatalog.append(el('p',countLabel(q.records,'record')+' checked · '+countLabel(q.errors,'error')+' · '+countLabel(q.reviewItems,'item')+' to review'),
         actions(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;},'primary'),
           button('View quality results',()=>{location.hash='#quality';}),reviewButton(providerId,provider?.name)));
     }else if(q.state==='failed')draftCatalog.append(el('p','Quality checks could not finish. Open Quality checks to retry.','catalog-notice'));
   }
   if(report?.warnings?.length){
     const warnings=el('details',undefined,'catalog-advanced');
-    warnings.append(el('summary',report.warnings.length+' notes from this scan'));
+    warnings.append(el('summary',countLabel(report.warnings.length,'note')+' from this scan'));
+    if(report.state==='needs_configuration')warnings.open=true;
     for(const warning of report.warnings)warnings.append(el('p',warning,'field-note'));
     draftCatalog.append(warnings);
   }

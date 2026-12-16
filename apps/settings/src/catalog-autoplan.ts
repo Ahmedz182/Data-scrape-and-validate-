@@ -1,3 +1,4 @@
+import {bwrcPlan} from './catalog-bwrc.js';
 import {listingPlan} from './catalog-listings.js';
 import {busyBeesPlan} from './catalog-busy-bees.js';
 import {eventSlots} from './workbook-rules.js';
@@ -17,7 +18,15 @@ const ref=(c:CatalogCapture)=>({pageVersionId:c.pageVersionId,sourceUrl:c.source
 export function proposalFields(p:CatalogProposal,method:string):Record<string,unknown>{return {...p.fields,source_url:p.sources[0]!.sourceUrl,raw_extraction:{method,sources:p.sources.map(ref),evidence:p.evidence.map(e=>({field:e.field,...ref(e.source),snippet:e.snippet})),gaps:p.gaps,observations:p.observations??{}}};}
 export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCalendarDate()):CatalogPlan{
  const host=captures[0]?new URL(captures[0].sourceUrl).hostname.replace(/^www\./,''):'';
- let plan=host==='dcbusybees.co'?(busyBeesPlan(captures,asOfDate)??structuredPlan(captures)):host==='nps-dc.org'?(npsPlan(captures,asOfDate)??structuredPlan(captures)):host==='summeratsandyspring.org'?sandyPlan(captures):host==='ticcamp.com'?ticPlan(captures):host==='abracadabraalex.com'?alexPlan(captures):structuredPlan(captures);
+ const bwrc=host==='bwrc.org'?bwrcPlan(captures,asOfDate):undefined;
+ let plan:CatalogPlan;
+ if(bwrc?.proposals.some(p=>p.kind==='offering'))plan=bwrc;
+ else if(host==='dcbusybees.co')plan=busyBeesPlan(captures,asOfDate)??structuredPlan(captures);
+ else if(host==='nps-dc.org')plan=npsPlan(captures,asOfDate)??structuredPlan(captures);
+ else if(host==='summeratsandyspring.org')plan=sandyPlan(captures);
+ else if(host==='ticcamp.com')plan=ticPlan(captures);
+ else if(host==='abracadabraalex.com')plan=alexPlan(captures);
+ else plan=structuredPlan(captures);
  if(plan.method==='structured-auto-v1'&&!plan.proposals.some(p=>p.kind==='offering')){
   const listings=listingPlan(captures,asOfDate);
   if(listings.proposals.length){
@@ -33,6 +42,10 @@ export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCa
    }
    plan={...listings,proposals:[...locations,...listings.proposals]};
   }
+ }
+ if(bwrc && plan!==bwrc){
+  if(!plan.proposals.length)plan=bwrc;
+  else if(bwrc.scheduleReview?.length)plan.scheduleReview=bwrc.scheduleReview;
  }
  const blockedSessions=new Set<string>(),blockedOfferings=new Set<string>();
  const children=new Map<string,CatalogProposal[]>();

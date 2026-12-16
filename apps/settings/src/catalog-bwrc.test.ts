@@ -1,0 +1,85 @@
+import {expect,it} from 'vitest';
+import {buildAutomaticCatalog,type CatalogCapture} from './catalog-autoplan.js';
+import {prepareCatalog} from './workbook-rules.js';
+import {workspaceFixture} from './workspace-fixture.js';
+
+const base='https://www.bwrc.org/adventure-camps-team-building/camps';
+const footer='<footer>Bretton Woods Recreation Center<address><p>15700 River Road<br>Germantown, MD 20874</p><p>Admin Office: (301) 555-0100</p></address></footer>';
+const page=(slug:string,body:string):CatalogCapture=>({
+  sourceUrl:base+'/'+slug,pageVersionId:slug,snapshotHash:'a'.repeat(64),observedAt:1,html:'<html><body>'+body+footer+'</body></html>'
+});
+const row=(week:string,price:number)=>'<tr><td>'+week+'</td><td>$310- member<br>$'+price+'- non-member</td>'+
+  '<td>$620- member<br>$720- non-member</td><td>$770- member<br>$870- non-member</td></tr>';
+const golf=page('summer-golf-camp',[
+  '<h1>Summer Golf Camp</h1>',
+  '<p>The <strong>Half Day Golf Camp</strong> welcomes new golfers. Loaner clubs are available.</p>',
+  '<p>The <strong>Full Day Golf and Day Camp</strong> includes swimming. Kids must be 7 years old.</p>',
+  '<p>The format for 2027 includes swimming.</p>',
+  '<table><thead><tr><th>Weeks Offered</th>',
+  '<th>Half Day Golf Camp<br>9:30am–12:00pm<br>*Must be 7 yrs old</th>',
+  '<th>Full Day Golf &amp; <br>Day Camp<br>9:30am–4:00pm</th>',
+  '<th>Full Day Golf &amp; Tennis Camp<br>*Must be 7 yrs old</th></tr></thead>',
+  '<tbody>',row('June 28-July 2',390),'<tr><td colspan="4">There is no golf camp offered the week of July 5</td></tr></tbody>',
+  '<tbody>',row('July 12-16',380),'</tbody></table>',
+  '<p>Lunch is included with all full-day camps</p>',
+  '<p>Credit only for the 2025 camp season.</p><p>For questions related to golf camps, contact golf@bwrc.org.</p>'
+].join(''));
+const day=page('summer-day-camp-at-bretton-woods','<h1>Summer Day Camp at Bretton Woods</h1>For ages 3.5–11<h2>2027 Summer Camp Schedule</h2><ul><li>Week 1: June 28–July 2</li></ul>');
+const asOf='2026-12-16';
+const run=(pages:CatalogCapture[],date=asOf)=>prepareCatalog(buildAutomaticCatalog(pages,date),date);
+
+it('matches weekly rates, descriptions and daily hours by column and excludes closed weeks',()=>{
+  const plan=run([day,golf,{...golf,sourceUrl:golf.sourceUrl+'?ref=x'}]);
+  const offers=plan.proposals.filter(p=>p.kind==='offering');
+  const sessions=plan.proposals.filter(p=>p.kind==='session');
+  expect(offers).toHaveLength(2);
+  expect(offers[0]!.fields).toMatchObject({pricing:{baseCost:380},age_range:{minMonths:84},contact_override:{email:'golf@bwrc.org'}});
+  expect(offers[1]!.fields).toMatchObject({name:'Full Day Golf & Day Camp',description:{overview:expect.stringContaining('swimming')},pricing:{baseCost:720,includes:expect.stringContaining('Lunch')}});
+  expect(sessions).toHaveLength(4);
+  expect(sessions[0]!.fields).toMatchObject({start_date:'2027-06-28',end_date:'2027-07-02',duration_minutes:150,pricing:{baseCost:390,unit:'PER_WEEK'}});
+  expect(sessions[0]!.observations?.publishedRates).toContain('$310- member');
+  expect(sessions[2]!.fields).toMatchObject({duration_minutes:390,timeslots:{slots:['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY'].map(dayOfWeek=>({dayOfWeek,startTime:'09:30:00',endTime:'16:00:00'}))}});
+  expect(plan.scheduleReview).toEqual(expect.arrayContaining([
+    expect.objectContaining({name:'Full Day Golf & Tennis Camp',dates:['June 28-July 2, 2027','July 12-16, 2027'],pricing:expect.stringContaining('$870')}),
+    expect.objectContaining({name:'Summer Day Camp at Bretton Woods',dates:['Week 1: June 28–July 2, 2027'],options:['ages 3.5–11']})
+  ]));
+});
+
+it('requires a published season, venue and unambiguous rows, and never borrows a bus timetable or a portal page',()=>{
+  for(const html of [
+    golf.html.replace('format for 2027','format for summer'),
+    golf.html.replace('<h1>','<h2>2026 Summer Golf Camp</h2><h1>'),
+    golf.html.replace(footer,''),
+    golf.html.replace('June 28-July 2','June 31-July 2').replace('July 12-16','July 12-26'),
+    golf.html.replaceAll('$310- member','').replaceAll('non-member','member'),
+    golf.html.replaceAll('<td>$310','<td colspan="2">$310')
+  ])expect(run([{...golf,html}]).proposals).toEqual([]);
+  const portal={...golf,sourceUrl:golf.sourceUrl.replace('www.bwrc.org','www.bwrc.org.example')};
+  const bus={...golf,sourceUrl:base+'/-camp-bus-routes'};
+  expect(run([day,portal,bus,{...golf,document:{}}]).proposals).toEqual([]);
+  expect(run([day,portal]).warnings.join(' ')).toContain(golf.sourceUrl);
+  expect(run([golf],'2027-07-03').proposals.filter(p=>p.kind==='session')).toHaveLength(2);
+  const past=run([golf,day],'2027-09-01');
+  expect(past.proposals.some(p=>p.kind!=='location')).toBe(false);
+  expect(past.expiredSessionsSkipped).toBe(4);
+  expect(past.scheduleReview).toHaveLength(0);
+});
+
+it('starts extraction and quality from a URL without optional tools, then reuses the saved drafts',async()=>{
+  const env=await workspaceFixture(async url=>{
+    if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');
+    const html=url===golf.sourceUrl?golf.html:'<html><body><a href="'+golf.sourceUrl+'">Golf camp</a></body></html>';
+    return new Response(html,{headers:{'content-type':'text/html'}});
+  });
+  try{
+    const {providerId,id}=(await env.call('collect','POST',{url:'https://www.bwrc.org/',maxPages:2,maxDepth:1,consent:true})).data;
+    await expect.poll(()=>env.db.latestCatalogExtraction(providerId)?.quality.state,{timeout:8000}).toBe('completed');
+    expect(env.db.latestCatalogExtraction(providerId)).toMatchObject({crawlRunId:id,created:7,sourcesRead:2,quality:{errors:0,records:8}});
+    const records=env.db.listCatalogRecords(providerId);
+    expect(records.every(p=>p.onHold)).toBe(true);
+    expect(records.find(p=>p.kind==='provider')?.fields).toMatchObject({name:'Bretton Woods Recreation Center',contact:{phone:'(301) 555-0100'}});
+    const retry=await env.call('catalog/extract','POST',{providerId,consent:true});
+    expect(retry.data).toMatchObject({created:0,reused:7,updated:0});
+    expect(env.calls()).toBe(0);
+  }finally{await env.close();}
+},12000);
