@@ -1,12 +1,12 @@
 import { z } from 'zod';
 export const weekDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'] as const;
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/), day = z.enum(weekDays);
-const attendance = z.strictObject({ kind: z.enum(['ALL', 'ANY', 'CHOOSE_ONE', 'CHOOSE_M']), m: z.number().int().min(2).nullable().optional() }).refine(a => a.kind !== 'CHOOSE_M' || typeof a.m === 'number', 'CHOOSE_M requires m');
+const attendance = z.strictObject({ kind: z.enum(['ALL', 'ANY', 'CHOOSE_ONE', 'CHOOSE_M']), m: z.number().int().min(1).nullable().optional() }).refine(a => a.kind !== 'CHOOSE_M' || typeof a.m === 'number', 'CHOOSE_M requires m');
 export const timeslotsSchema = z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('WEEKLY'), slots: z.array(z.strictObject({ dayOfWeek: day, startTime: time, endTime: time })).min(1).max(100), attendance }),
+    z.strictObject({ kind: z.literal('WEEKLY'), slots: z.array(z.strictObject({ dayOfWeek: day, startTime: time, endTime: time, crossesMidnight:z.boolean().optional() })).min(1).max(100), attendance }),
     z.strictObject({ kind: z.literal('CONTINUOUS'), dropOffDay: day, dropOffTime: time, pickUpDay: day, pickUpTime: time })
 ]);
-export const feesSchema = z.array(z.strictObject({ title: z.string().max(1000).nullable(), amount: z.number().finite().min(0).nullable(), required: z.boolean().nullable(), is_inquire: z.boolean().nullable(), recurrence: z.enum(['ONE_TIME', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'PER_SESSION', 'PER_CHILD']).nullable(), description: z.string().max(10000).nullable() }).partial()).max(100);
+export const feesSchema = z.array(z.strictObject({ title: z.string().max(1000).nullable(), amount: z.number().finite().min(0).nullable(), minAmount:z.number().nonnegative().nullable(),maxAmount:z.number().nonnegative().nullable(), required: z.boolean().nullable(), is_inquire: z.boolean().nullable(), recurrence: z.enum(['ONE_TIME', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'PER_SESSION', 'PER_CHILD']).nullable(), description: z.string().max(10000).nullable() }).partial()).max(100);
 export const discountsSchema = z.array(z.strictObject({ type: z.enum(['SIBLINGS', 'MULTI_WEEK', 'MULTI_CLASS', 'FAMILY', 'EARLY_BIRD', 'MEMBER', 'OTHER']), title: z.string().max(1000).nullable(), amount: z.number().finite().min(0).nullable(), fraction: z.number().min(0).max(1).nullable(), description: z.string().max(10000).nullable(), other: z.string().max(1000).nullable() })).max(100);
 const text = { type: ['string', 'null'], maxLength: 10000 }, number = { type: ['number', 'null'], minimum: 0 };
 const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -14,7 +14,7 @@ const array = (items: unknown) => ({ type: ['array', 'null'], maxItems: 100, ite
 const dayJson = { type: 'string', enum: [...weekDays] }, timeJson = { type: 'string', pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d$' };
 export const structuredFieldTemplates: Record<string, Record<string, unknown>> = {
     string_list: { title: 'Text list', ...array({ type: 'string', maxLength: 1000 }), uniqueItems: true },
-    weekly_schedule: { title: 'Weekly schedule', ...obj({ kind: { type: 'string', enum: ['WEEKLY'] }, slots: { type: 'array', minItems: 1, maxItems: 100, items: obj({ dayOfWeek: dayJson, startTime: timeJson, endTime: timeJson }) }, attendance: obj({ kind: { type: 'string', enum: ['ALL', 'ANY', 'CHOOSE_ONE', 'CHOOSE_M'] }, m: { type: ['integer', 'null'], minimum: 2 } }) }), type: ['object', 'null'] },
+    weekly_schedule: { title: 'Weekly schedule', ...obj({ kind: { type: 'string', enum: ['WEEKLY'] }, slots: { type: 'array', minItems: 1, maxItems: 100, items: obj({ dayOfWeek: dayJson, startTime: timeJson, endTime: timeJson }) }, attendance: obj({ kind: { type: 'string', enum: ['ALL', 'ANY', 'CHOOSE_ONE', 'CHOOSE_M'] }, m: { type: ['integer', 'null'], minimum: 1 } }) }), type: ['object', 'null'] },
     continuous_schedule: { title: 'Continuous schedule', ...obj({ kind: { type: 'string', enum: ['CONTINUOUS'] }, dropOffDay: dayJson, dropOffTime: timeJson, pickUpDay: dayJson, pickUpTime: timeJson }), type: ['object', 'null'] },
     fees: { title: 'Fees', ...array(obj({ title: text, amount: number, required: { type: ['boolean', 'null'] }, is_inquire: { type: ['boolean', 'null'] }, recurrence: { type: ['string', 'null'], enum: ['ONE_TIME', 'WEEKLY', 'MONTHLY', 'ANNUAL', 'PER_SESSION', 'PER_CHILD', null] }, description: text })) },
     discounts: { title: 'Discounts', ...array(obj({ type: { type: 'string', enum: ['SIBLINGS', 'MULTI_WEEK', 'MULTI_CLASS', 'FAMILY', 'EARLY_BIRD', 'MEMBER', 'OTHER'] }, title: text, amount: number, fraction: { type: ['number', 'null'], minimum: 0, maximum: 1 }, description: text, other: text })) }

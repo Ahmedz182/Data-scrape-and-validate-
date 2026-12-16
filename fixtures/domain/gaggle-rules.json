@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "status": "current-provisional-baseline",
   "sources": [
     {
@@ -13,6 +13,10 @@
     {
       "file": "docs/reference/povio_data_model.md",
       "sha256": "26988734205e70c6702a316357ef18b24e6097808d4ecf12275d02ebb555bf4c"
+    },
+    {
+      "file": "fixtures/domain/workbook-rules.json",
+      "sha256": "e507f800eaac3935c6e8e2122ecc19d0c656675f04dab91d51f023400172eb8b"
     }
   ],
   "internalModel": "Gaggle",
@@ -83,6 +87,10 @@
     {
       "id": "domain.current-sessions",
       "rule": "Show only current and upcoming sessions in default catalog views and exports. A fixed session expires when its verified published end_date is before today in the app local calendar; include sessions ending today. Do not create past camps, offerings or sessions through automatic extraction, discovery or manual entry. Skip past end dates, explicit prior-year camp seasons and offerings with only excluded sessions. A past start without a verified end requires confirmation before creation. Keep current and future sessions under mixed-date offerings. Existing expired records remain available with history through the Expired filter. Exclude expired sessions from offering price minima. Never infer an end date from a past start date, missing dates, or an ongoing schedule."
+    },
+    {
+      "id": "domain.workbook",
+      "rule": "Apply the eight Gaggle worksheets. Use one category and a matching subcategory, activity-specific tags, grade translations, and current timed sessions. Preserve field-level source evidence and route ambiguous or unavailable details to review."
     }
   ]
 }

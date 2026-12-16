@@ -1,3 +1,4 @@
+import {workbook,priorities,taxonomy,eventSlots} from './workbook-rules.js';
 import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate,creationDateBlock,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {createGeocodingService,type GeocodingFetch} from './geocoding.js';
@@ -215,7 +216,7 @@ export function createWorkspaceService(options: {
             locationId: z.uuid().nullable().default(null),
             offeringId: z.uuid().nullable().default(null),
             activity: z
-              .enum(['sports', 'classes', 'parties', 'camps'])
+              .enum(['sports', 'classes', 'parties', 'camps', 'photographers'])
               .optional(),
             reason: z.string().trim().min(1).max(255)
           })
@@ -269,8 +270,10 @@ export function createWorkspaceService(options: {
           if (children.length && children.every((child: {fields: Record<string,unknown>; observations: Record<string,unknown>}) =>
             creationDateBlock(child.fields, today, child.observations))) throw Error('offering_expired');
         }
+        const schedule = eventSlots(candidate.observations?.startDate,candidate.observations?.endDate);
         const fields = {
           ...candidate.fields,
+          ...(candidate.kind==='session'&&schedule?{timeslots:schedule}:{}),
           ...(candidate.kind==='session'?Object.fromEntries([['startDate','start_date'],['endDate','end_date']].flatMap(([from,to])=>{const date=publishedCalendarDate(candidate.observations?.[from!]);return date?[[to!,date]]:[];})):{}),
           ...(candidate.kind === 'offering'
             ? { activity: input.activity }
@@ -330,7 +333,7 @@ export function createWorkspaceService(options: {
         return respond({
           collectionLimits,
           asOfDate:localCalendarDate(),
-          defaults:{hash:appDefaults.hash,rulesVersion:defaultDomainRules.version,skills:builtInSkills,automaticCatalog:true,automaticQuality:true},
+          defaults:{priorities,taxonomy,tags:workbook.tags,hash:appDefaults.hash,rulesVersion:defaultDomainRules.version,skills:builtInSkills,automaticCatalog:true,automaticQuality:true},
           documents:{configured:!!options.documentRuntime},
           browser: {
             configured: !!options.browserRuntime,
@@ -432,10 +435,10 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/domain')
         return respond({
-          baseline: options.domainBaseline ?? defaultDomainRules,
+          workbook,baseline: options.domainBaseline ?? defaultDomainRules,
           example: options.referenceHierarchy ?? null,
           limitations: [
-            'Bounded list and structured schedule extraction is supported. Full taxonomy validation and Povio payload conformance remain pending.',
+            'Bounded list and structured schedule extraction is supported. Workbook definitions are available for review. External publishing remains disabled.',
             'Catalog editing/import is local. Nothing is sent to Povio.'
           ]
         });

@@ -175,7 +175,7 @@ export const catalogMappingTargets: Record<
     name,
     target('activity', 'Activity', 'string', {
       nullable: false,
-      values: ['sports', 'classes', 'parties', 'camps']
+      values: ['sports', 'classes', 'parties', 'camps', 'photographers']
     }),
     target('theme_name', 'Theme · Name'),
     target('theme_description', 'Theme · Description'),

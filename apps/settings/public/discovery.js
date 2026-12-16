@@ -161,7 +161,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       if (candidate.kind === 'offering')
         select(f, 'Activity (operator selection)', 'activity', [
           ['', 'Choose an activity'],
-          ...['sports', 'classes', 'parties', 'camps'].map((k) => [k, k])
+          ...['sports', 'classes', 'parties', 'camps', 'photographers'].map((k) => [k, k])
         ]).required = true;
       if (candidate.kind === 'session')
         select(f, 'Parent offering', 'offeringId', [

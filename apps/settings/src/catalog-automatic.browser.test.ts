@@ -5,16 +5,27 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  const env=await workspaceFixture();const browser=await chromium.launch({headless:true,chromiumSandbox:true});
  try{
  const p=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Cedar test',website_url:'https://example.com'},expectedVersion:null});
- const data={'@graph':[{'@type':'Place','@id':'https://example.com/#venue',name:'Cedar venue'},{'@type':'Course','@id':'https://example.com/#camp',name:'Cedar camp',location:{'@id':'https://example.com/#venue'}},{'@type':'Event',name:'First week',isPartOf:{'@id':'https://example.com/#camp'}}]};
+ const data={'@graph':[{'@type':'Place','@id':'https://example.com/#venue',name:'Cedar venue'},{'@type':'Course','@id':'https://example.com/#camp',name:'Cedar camp',location:{'@id':'https://example.com/#venue'}},{'@type':'Event',name:'First week',startDate:'2027-06-21T09:00:00',endDate:'2027-06-21T15:00:00',isPartOf:{'@id':'https://example.com/#camp'}}]};
  await env.call('sources','POST',{providerId:p.id,url:'https://example.com/',html:'<script type="application/ld+json">'+JSON.stringify(data)+'</script>'});
  const context=await browser.newContext();await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);
  const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(env.address.origin+'/#model');
+ await page.getByRole('button',{name:'Browse all 8 worksheets'}).click();
+ await page.getByLabel('Worksheet',{exact:true}).selectOption('Categories');
+ await page.getByLabel('Search this worksheet').fill('newborn');
+ await page.getByText('2 of 33 rows',{exact:true}).waitFor();
  await page.goto(env.address.origin+'/#sources');await page.getByText('Retry or recover older saved sources',{exact:true}).click();await page.getByRole('button',{name:'Extract saved sources',exact:true}).waitFor();
  expect(await page.getByText('After collection, the app automatically extracts saved pages, builds locations, offerings and sessions, then checks catalog quality.',{exact:true}).isVisible()).toBe(true);
  await page.getByRole('button',{name:'Extract saved sources',exact:true}).click();
  await page.getByText('Drafts ready · review needed · 3 created · 0 already present · 2 need review',{exact:true}).waitFor();
  await page.getByRole('button',{name:'View quality results',exact:true}).click();await page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();expect(await page.locator('#workbench').innerText()).toContain('Automatic check');
  const off=env.db.listCatalogRecords(p.id).find(r=>r.kind==='offering')!,session=env.db.listCatalogRecords(p.id).find(r=>r.kind==='session')!;
+ await page.goto(env.address.origin+'/#catalog/edit/'+off.id);
+ await page.getByLabel('Category',{exact:true}).selectOption('camp_sports');
+ await page.getByLabel('Subcategory',{exact:true}).selectOption('Soccer');
+ await page.getByLabel('Reason for this change').fill('Verified program');
+ await page.getByRole('button',{name:'Save offering'}).click();
+ await expect.poll(()=>env.db.listCatalogRecords(p.id).find(r=>r.id===off.id)?.fields.subcategories).toEqual(['Soccer']);
  env.db.saveCatalogRecord({id:session.id,kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{...session.fields,pricing:{baseCost:300,unit:'PER_SESSION'}},expectedVersion:session.version});
  env.db.saveCatalogRecord({kind:'session',providerId:p.id,locationId:session.locationId,offeringId:off.id,fields:{name:'Cheaper week',pricing:{baseCost:200,unit:'PER_SESSION'}},expectedVersion:null});
  await page.goto(env.address.origin+'/#catalog/offering/'+off.id+'?tab=details');

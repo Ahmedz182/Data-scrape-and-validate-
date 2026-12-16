@@ -2,7 +2,7 @@ import {readableCatalogValue} from './catalog-values.js';
 import {renderRecordOverview} from './catalog-overview.js';
 import {lowestSessionPrices} from './catalog-pricing.js';
 // Catalog routes are independent screens. Browsing never modifies a record.
-export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
+export function createCatalogUI({ defaults, api, notify, helpers, onProvider, onDirty }) {
   const {
     el,
     button,
@@ -207,8 +207,12 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   }
   // Review order only. These labels never change validation or inheritance.
   const essentialFields = new Set('name website_url contact contact_override kind type activity activities category pricing location_pricing grades age_range availability booking_url registration start_date end_date timeslots is_perpetual enrollment_deadline locationId offeringId'.split(' '));
-  const supportingFields = new Set('raw_extraction scraped_at source_identity program_identity place_id geocode_precision platform platform_slug parent_company_name parent_company_url editorial tag_names logo_url msa'.split(' '));
+  const supportingFields = new Set('raw_extraction scraped_at source_identity program_identity place_id geocode_precision platform platform_slug parent_company_name parent_company_url accreditation founded_year editorial tag_names logo_url msa'.split(' '));
+  let recordKind;
+  const importance = key => defaults?.()?.priorities?.[recordKind]?.[key.split('.')[0]];
   function priorityOf(key) {
+    const rating = importance(key);
+    if (rating) return rating.endsWith('H') ? 1 : rating.endsWith('M') ? 2 : 3;
     const field = key.split('.')[0];
     return essentialFields.has(field) ? 1 : supportingFields.has(field) ? 3 : 2;
   }
@@ -216,6 +220,9 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
     const priority = priorityOf(key);
     const wrapper = el('span', undefined, 'catalog-field-label');
     const badge = el('span', ['','P1 Essential','P2 Important','P3 Supporting'][priority], 'field-priority priority-' + priority);
+    const rating = importance(key);
+    if (rating) badge.title = 'Workbook importance '+rating;
+    if (rating==='N/A') badge.textContent='N/A';
     wrapper.append(el('span', label), badge);
     return wrapper;
   }
@@ -235,9 +242,9 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
   }
   function details(record, effective) {
     const supported = {
-      provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url',
+      provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url accreditation founded_year',
       location: 'name type kind msa contact_override accessibility notes latitude longitude place_id geocode_precision source_identity',
-      offering: 'name activity category subcategories theme_name theme_description pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
+      offering: 'name activity category subcategories theme_name theme_description staffing pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
       session: 'name description is_perpetual start_date end_date timeslots availability instructor pricing grades age_range level_as_described level_normalized accessibility duration_minutes tag_names class_size_max staff_child_ratio choose_m_number enrollment_deadline registration program_identity source_identity'
     };
     const expected = new Set((supported[record.kind] + ' source_url scraped_at raw_extraction').split(' '));
@@ -941,6 +948,51 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           : 'Add the first ' + kind + ' for this ' + record.kind + '.'
     });
   }
+  function classificationEditor(form, fields, rules) {
+    const activity = form.elements.namedItem('activity');
+    const section = el('fieldset');
+    section.append(el('legend','Classification'));
+    form.append(section);
+    const categories=el('div'), children=el('div'), tags=el('details');
+    section.append(categories,children,tags);
+    let changed=false, tagsChanged=false, boxes=[];
+    function populate(initial){
+      const group = rules.taxonomy.filter(c=>c.activity===activity.value);
+      categories.replaceChildren();
+      const category=select(categories,'Category','category',[['','Needs review'],...group.map(c=>[c.id,c.name])],initial?fields.category:'');
+      function update(initialChild){
+        children.replaceChildren();
+        const current=group.find(c=>c.id===category.value);
+        if(current) children.append(el('p',current.definition,'muted'));
+        select(children,'Subcategory','subcategory',[['','Needs review'],...(current?.choices??[]).map(c=>[c,c])],initialChild?fields.subcategories?.[0]:'');
+      }
+      category.onchange=()=>{changed=true; update(false);};
+      children.onchange=()=>{changed=true;};
+      update(initial);
+      tags.replaceChildren(el('summary','Additional tags'));
+      boxes=rules.tags.filter(t=>t.activity===activity.value).map((t,i)=>{
+        const box=check(tags,t.name,'tag-'+i,initial && Array.isArray(fields.tag_names) && fields.tag_names.includes(t.name));
+        box.parentElement.title=t.definition;
+        box.onchange=()=>{tagsChanged=true;};
+        return [t.name,box];
+      });
+      if(initial && ((fields.category && !category.value) || fields.subcategories?.length>1 ||
+        (fields.subcategories?.length && !form.elements.namedItem('subcategory').value) ||
+        (fields.tag_names?.length && fields.tag_names.length!==boxes.filter(([,b])=>b.checked).length)))
+        section.append(el('p','Existing values outside the workbook are preserved until you change their selection. '+JSON.stringify([fields.category,fields.subcategories,fields.tag_names])));
+    }
+    activity.onchange=()=>{changed=tagsChanged=true;populate(false);};
+    populate(true);
+    return (target, values)=>{
+      if(changed){
+        target.category=values.category||null;
+        target.subcategories=values.subcategory?[values.subcategory]:null;
+      }
+      if(tagsChanged) target.tag_names=boxes.filter(([,b])=>b.checked).map(([name])=>name);
+      for(const key of ['category','subcategories','tag_names'])
+        if(!Object.hasOwn(target,key) && Object.hasOwn(fields,key)) target[key]=fields[key];
+    };
+  }
   function editor(existing, kind) {
     const provider = existing
       ? providerFor(existing)
@@ -998,7 +1050,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         basics,
         'Activity',
         'activity',
-        ['sports', 'classes', 'parties', 'camps'].map((k) => [
+        ['sports', 'classes', 'parties', 'camps', 'photographers'].map((k) => [
           k,
           formatLabel(k)
         ]),
@@ -1104,7 +1156,10 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         );
       relationships.append(satellites);
     }
+    const rules=defaults?.();
+    const saveClassification=kind==='offering' && rules?.taxonomy ? classificationEditor(f,e.fields,rules) : null;
     const managed = new Set([
+      ...(saveClassification ? ['category','subcategories','tag_names'] : []),
       'name',
       ...(kind === 'provider' ? ['website_url'] : []),
       ...(kind === 'location' ? ['type'] : []),
@@ -1155,6 +1210,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
           throw new Error(
             'Use the labeled form field for ' + formatLabel(key) + '.'
           );
+      saveClassification?.(fields,v);
       fields.name = v.name;
       if (kind === 'provider') fields.website_url = v.website;
       if (kind === 'offering') fields.activity = v.activity;
@@ -1290,6 +1346,7 @@ export function createCatalogUI({ api, notify, helpers, onProvider, onDirty }) {
         return;
       }
       if (record && section === record.kind) {
+        recordKind = record.kind;
         await recordScreen(record);
         return;
       }

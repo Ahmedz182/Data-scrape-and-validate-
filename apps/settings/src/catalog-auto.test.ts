@@ -16,7 +16,7 @@ it('creates explicit weekly drafts, flags conflicting prices, and excludes the h
  const holiday=p.proposals.find(x=>x.kind==='session'&&x.fields.start_date==='2027-07-05')!;
  expect((holiday.fields.timeslots as any).slots.map((s:any)=>s.dayOfWeek)).not.toContain('MONDAY');
 });
-const structured='<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Place','@id':'https://example.com/#venue',name:'Cedar venue'},{'@type':'Course','@id':'https://example.com/#course',name:'Cedar Camp',location:{'@id':'https://example.com/#venue'}},{'@type':'Event',name:'First week',isPartOf:{'@id':'https://example.com/#course'},startDate:'2027-06-21',endDate:'2027-06-25'}]})+'</script>';
+const structured='<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':'Place','@id':'https://example.com/#venue',name:'Cedar venue'},{'@type':'Course','@id':'https://example.com/#course',name:'Cedar Camp',location:{'@id':'https://example.com/#venue'}},{'@type':'Event',name:'First week',isPartOf:{'@id':'https://example.com/#course'},startDate:'2027-06-21T09:00:00',endDate:'2027-06-21T15:00:00'}]})+'</script>';
 it('extracts saved sources through the authenticated API, preserves edits on retry, and does not call a model',async()=>{
  const env=await workspaceFixture();try{
  const p=(await env.call('catalog','POST',{kind:'provider',fields:{name:'Cedar',website_url:'https://example.com'},expectedVersion:null})).data;

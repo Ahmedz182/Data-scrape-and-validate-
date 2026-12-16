@@ -26,6 +26,7 @@ let state,
   catalogDirty = false,
   previousHash = location.hash;
 const catalogUI = createCatalogUI({
+  defaults: () => state?.defaults,
   api: (...args) => api(...args),
   notify,
   helpers: {
@@ -1624,6 +1625,36 @@ function review(root) {
     )
   );
 }
+function workbookBrowser(root, book) {
+  const section = panel('Gaggle workbook',root);
+  const sheet = select(section,'Worksheet','worksheet',book.sheets.map(name=>[name,name]));
+  const search = field(section,'Search this worksheet','ruleSearch','','search');
+  const results = el('div');
+  section.append(results);
+  const draw = () => {
+    const index = sheet.selectedIndex;
+    const rows = index<4 ? book.fields.filter(row=>row.sheet===sheet.value)
+      : [book.categories,book.subcategories,book.tags,book.grades][index-4];
+    const matches = rows.filter(row=>Object.values(row).join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
+    results.replaceChildren(el('p',matches.length+' of '+rows.length+' rows'));
+    if(index===4 || index===5) results.append(el('p',book.classification[index-4]));
+    for(const row of matches){
+      const item = el('details',undefined,'catalog-advanced');
+      const title = row.note ? 'Note' : row.path || row.name || row.grade || 'Before preschool';
+      item.append(el('summary',[row.row,title,row.activity,row.category,row.importance].filter(Boolean).join(' · ')));
+      for(const [key,value] of Object.entries(row)){
+        if(['row','sheet','note'].includes(key) || value==='' || value==null) continue;
+        const line=el('p');
+        line.append(el('strong',key.replace(/[A-Z]/g,c=>' '+c.toLowerCase())+' — '),String(value));
+        item.append(line);
+      }
+      results.append(item);
+    }
+  };
+  sheet.onchange=()=>{search.value='';draw();};
+  search.oninput=draw;
+  draw();
+}
 function model(root) {
   const defaults=panel('Built-in rules & skills',root);defaults.append(el('p','Your Gaggle rules are included by default. Crawling automatically runs supported catalog extraction; all new records stay on hold for review.'));
   for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));defaults.append(row);}
@@ -1642,12 +1673,17 @@ function model(root) {
     )
   );
   p.append(
-    button('Read rule baseline', async () => {
+    button('Browse all 8 worksheets', async () => {
       detail = await api('domain');
       render();
     })
   );
-  if (detail) p.append(pre(detail));
+  if (detail?.workbook) {
+    workbookBrowser(root,detail.workbook);
+    const raw=el('details');
+    raw.append(el('summary','Baseline and reference data'),pre(detail.baseline),pre(detail.example));
+    p.append(raw);
+  }
 }
 setInterval(()=>{for(const node of document.querySelectorAll('[data-crawl-elapsed]')){const elapsed=Number(node.dataset.crawlElapsed)+Math.max(0,Date.now()-Number(node.dataset.crawlAsOf));node.textContent=(node.dataset.crawlInterrupted==='true'?'≥ ':'')+crawlDurationText(elapsed);}},1000);
 window.addEventListener('hashchange', () => run(navigate));

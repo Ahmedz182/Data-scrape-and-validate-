@@ -13,9 +13,9 @@ export const catalogInput = z.strictObject({
 });
 const common = 'source_url scraped_at raw_extraction';
 const allowed: Record<string, Set<string>> = Object.fromEntries(Object.entries({
-    provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url',
+    provider: 'name website_url description logo_url contact editorial activities platform platform_slug parent_company_name parent_company_url accreditation founded_year',
     location: 'name type kind msa contact_override accessibility notes latitude longitude place_id geocode_precision source_identity',
-    offering: 'name activity category subcategories theme_name theme_description pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
+    offering: 'name activity category subcategories theme_name theme_description staffing pricing location_pricing age_range grades level_as_described level_normalized duration_minutes offering_url program_url booking_url location_urls program_identity description policies_url editorial contact_override camp_logistics party_details required_equipment prerequisites prerequisites_requirements class_size_max accessibility registration tag_names source_identity',
     session: 'name description is_perpetual start_date end_date timeslots availability instructor pricing grades age_range level_as_described level_normalized accessibility duration_minutes tag_names class_size_max staff_child_ratio choose_m_number enrollment_deadline registration program_identity source_identity'
 }).map(([kind, fields]) => [kind, new Set((common + ' ' + fields).split(' '))]));
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -27,12 +27,12 @@ function validateFields(kind: string, fields: Record<string, unknown>) {
         const url = new URL(z.string().parse(fields.website_url));
         if (url.protocol !== 'https:' || url.username || url.password)
             throw new Error('Provider website must be credential-free HTTPS');
-        if (fields.activities !== undefined && (!Array.isArray(fields.activities) || fields.activities.some(item => !['sports', 'classes', 'parties', 'camps'].includes(String(item)))))
+        if (fields.activities !== undefined && (!Array.isArray(fields.activities) || fields.activities.some(item => !['sports', 'classes', 'parties', 'camps', 'photographers'].includes(String(item)))))
             throw new Error('Invalid activities');
     }
     if (kind === 'location' && fields.type !== undefined && !['PRIMARY', 'SECONDARY', 'DROP_OFF', 'PARKING'].includes(String(fields.type)))
         throw new Error('Invalid location type');
-    if (kind === 'offering' && !['sports', 'classes', 'parties', 'camps'].includes(String(fields.activity)))
+    if (kind === 'offering' && !['sports', 'classes', 'parties', 'camps', 'photographers'].includes(String(fields.activity)))
         throw new Error('Offering activity required');
     if (fields.level_normalized != null && !['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS'].includes(String(fields.level_normalized)))
         throw new Error('Invalid level');

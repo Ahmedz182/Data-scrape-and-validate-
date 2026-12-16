@@ -1,3 +1,4 @@
+import {prepareCatalog} from './workbook-rules.js';
 import {collectionLimits} from '../../../packages/contracts/src/collection-limits.js';
 import {localCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {GeocodingReport} from './geocoding.js';
@@ -35,7 +36,7 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   report.sourcesRead=captures.length;
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
-  const plan=buildAutomaticCatalog(captures,report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.method=plan.method;report.warnings.push(...plan.warnings);
+  const plan=prepareCatalog(buildAutomaticCatalog(captures,report.asOfDate),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   if(plan.proposals.length>collectionLimits.automaticRecords)throw Error('Automatic catalog record limit exceeded ('+collectionLimits.automaticRecords+'); review the saved sources in batches');
