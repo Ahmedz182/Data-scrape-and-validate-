@@ -395,6 +395,7 @@ it('cancels portal work with its parent crawl and prevents late publication', as
     await new Promise((r) => setTimeout(r, 30));
     expect(env.db.getWorkspaceRunState(id)).toBe('cancelled');
     expect(env.db.getWorkspaceRunState(String(portal.id))).toBe('cancelled');
+    expect(env.db.latestCatalogExtraction(providerId)).toBeNull();
     expect(env.db.listPages(providerId)).toHaveLength(1);
     expect(env.calls()).toBe(0);
   } finally {

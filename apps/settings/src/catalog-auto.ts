@@ -12,11 +12,11 @@ import type {openStorage,openSnapshots} from '../../../packages/storage/src/inde
 import {buildAutomaticCatalog,proposalFields,type CatalogCapture} from './catalog-autoplan.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
-export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>){
+export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>,crawlRunId:string|null=null){
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
- const report={defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const report={crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{

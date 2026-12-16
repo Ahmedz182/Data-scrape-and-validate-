@@ -64,3 +64,39 @@ it('ships the rule baseline and skills by default and records their immutable ve
  expect(report.defaultsHash).toBe(state.defaults.hash);expect(env.db.getConfiguration(report.defaultsHash)).toBeDefined();
  }finally{await env.close();}
 });
+
+it('automatically builds and checks drafts after a standalone crawl and links retries to their own reports',async()=>{
+ const env=await workspaceFixture(async url=>new Response(url.endsWith('/robots.txt')?'User-agent: *\nAllow: /':'<html>'+structured+'</html>',{headers:{'content-type':url.endsWith('/robots.txt')?'text/plain':'text/html'}}));
+ try{
+  const providerId=env.db.saveCatalogRecord({kind:'provider',fields:{name:'Cedar',website_url:'https://example.com'},expectedVersion:null}).id;
+  const state=async()=>(await env.call('state?providerId='+providerId)).data;
+  for(const attempt of [1,2]){
+   const {id}=(await env.call('runs','POST',{providerId,seedUrl:'https://example.com/camp',maxPages:1,maxDepth:0,consent:true})).data;
+   expect((await state()).runs[0].extraction).toBeNull();
+   expect((await env.call('run/control','POST',{providerId,id,action:'start',consent:true})).status).toBe(202);
+   await expect.poll(async()=> (await state()).runs[0].active,{timeout:5000}).toBe(false);
+   const result=await state();
+   expect(result.automaticCatalog).toMatchObject({crawlRunId:id,sourcesRead:1,quality:{state:'completed'}});
+   expect(result.runs[0].extraction).toMatchObject({runId:id,created:attempt===1?3:0,reused:attempt===1?0:3,quality:'completed'});
+   if(attempt===2)expect(result.runs[1].extraction.created).toBe(3);
+  }
+  expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+});
+
+it('processes saved schedules when another page in the crawl fails',async()=>{
+ const env=await workspaceFixture(async url=>{
+  if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /');
+  if(url.endsWith('/missing'))return new Response('Missing',{status:404});
+  return new Response('<html>'+structured+'<a href="/missing">More</a></html>',{headers:{'content-type':'text/html'}});
+ });
+ try{
+  const {providerId,id}=(await env.call('collect','POST',{url:'https://example.com/',maxPages:2,maxDepth:1,consent:true})).data;
+  const state=async()=>(await env.call('state?providerId='+providerId)).data;
+  await expect.poll(async()=> (await state()).runs[0].active,{timeout:8000}).toBe(false);
+  const result=await state();
+  expect(result.runs[0]).toMatchObject({state:'failed',done:1,failed:1,extraction:{runId:id,created:3,quality:'completed'}});
+  expect(result.automaticCatalog).toMatchObject({crawlRunId:id,sourcesRead:1,state:'review_needed'});
+  expect(env.calls()).toBe(0);
+ }finally{await env.close();}
+},12000);

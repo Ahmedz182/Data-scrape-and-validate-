@@ -77,13 +77,14 @@ export function createWorkspaceService(options: {
   const fallbackFetch=(url:string,signal?:AbortSignal)=>firecrawl.fetchHtml(url,signal);
   const crawls = new Map<string, Task>();
   const catalogBusy = new Map<string,Task>();
-  const runAutomatic = async(providerId:string,parentSignal?:AbortSignal)=>{
+  const extractionStartFailures = new Set<string>();
+  const runAutomatic = async(providerId:string,parentSignal?:AbortSignal,crawlRunId?:string)=>{
     if(catalogBusy.has(providerId))throw Error('Catalog extraction already running');
     const controller=new AbortController();
     const operation:Task={controller,task:Promise.resolve(),status:'extracting'};
     catalogBusy.set(providerId,operation);
     let result:Awaited<ReturnType<typeof extractAutomaticCatalog>>|undefined;
-    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;},signal=>geocoding.run(providerId,signal));})();
+    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;},signal=>geocoding.run(providerId,signal),crawlRunId);})();
     try{await operation.task;return result!;}finally{catalogBusy.delete(providerId);}
   };
   const extractions = new Map<string, Task>();
@@ -330,6 +331,7 @@ export function createWorkspaceService(options: {
       if (method === 'GET' && path === '/api/workspace/state') {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
+        const summaries = providerId ? db.crawlExtractionSummaries(providerId) : null;
         return respond({
           collectionLimits,
           asOfDate:localCalendarDate(),
@@ -379,6 +381,7 @@ export function createWorkspaceService(options: {
                       Number(row.failed) +
                       children.reduce((n, c) => n + Number(c.failed), 0),
                     recovered:[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id))).filter(j=>j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))).length,
+                    extraction:extractionStartFailures.has(row.id) ? {state:'start_failed'} : summaries?.get(row.id)??null,
                     operationStatus:crawls.get(String(row.id))?.status??null,
                     active: crawls.has(String(row.id))
                   };
@@ -644,6 +647,7 @@ export function createWorkspaceService(options: {
         )
           throw new Error('Seed URL must match the provider website origin');
         const policy = {
+          autoExtract: true,
           http: {
             allowedOrigins: [allowedOrigin],
             timeoutMs: 15000,
@@ -719,7 +723,8 @@ export function createWorkspaceService(options: {
         if (
           !input.consent ||
           control.state === 'cancelled' ||
-          crawls.has(input.id) ||
+          catalogBusy.has(input.providerId) ||
+          db.listWorkspaceRuns(input.providerId).some(row=>crawls.has(row.id)) ||
           crawls.size >= 2
         )
           throw new Error('Run cannot start: check consent or active work');
@@ -740,6 +745,7 @@ export function createWorkspaceService(options: {
           task: Promise.resolve(),
           status: 'running'
         };
+        extractionStartFailures.delete(input.id);
         crawls.set(input.id, operation);
         db.setWorkspaceRunState(input.id, 'running');
         operation.task = (async () => {
@@ -758,10 +764,6 @@ export function createWorkspaceService(options: {
                   ? options.browserRuntime
                   : undefined
               });
-              if(policy.autoExtract && !controller.signal.aborted && !['paused','cancelled'].includes(String(db.listWorkspaceRuns(input.providerId).find(r=>r.id===input.id)?.state))) {
-                operation.status='extracting';
-                await runAutomatic(input.providerId,controller.signal);
-              }
               return;
             }
             const raw = options.crawlTransport ?? guardedTransport;
@@ -836,7 +838,21 @@ export function createWorkspaceService(options: {
                 controller.signal.aborted ? 'paused' : 'failed'
               );
           } finally {
-            crawls.delete(input.id);
+            // Both URL collections and standalone crawls enter here. A partial crawl
+            // can still have useful sources. Legacy standalone runs lack autoExtract.
+            try {
+              const state=db.getWorkspaceRunState(input.id);
+              if (policy.autoExtract !== false && !controller.signal.aborted &&
+                  (state==='completed' || state==='failed')) {
+                operation.status='extracting';
+                await runAutomatic(input.providerId,controller.signal,input.id);
+              }
+            } catch {
+              // A startup failure may occur before a report can be persisted.
+              extractionStartFailures.add(input.id);
+            } finally {
+              crawls.delete(input.id);
+            }
           }
         })();
         return respond({ state: 'running' }, 202);

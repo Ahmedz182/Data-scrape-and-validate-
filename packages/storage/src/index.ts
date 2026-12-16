@@ -236,6 +236,23 @@ export function openStorage(path: string) {
       const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')=? ORDER BY rowid DESC LIMIT 1").get(type);
       return row ? {hash:String(row.hash),json:String(row.json)} : undefined;
     },
+    crawlExtractionSummaries(providerId: string) {
+      // Each stage is an immutable snapshot. Select the last snapshot for each crawl.
+      const rows = db.prepare(`
+        SELECT json_extract(json,'$.crawlRunId') AS runId,
+               json_extract(json,'$.state') AS state, json_extract(json,'$.stage') AS stage,
+               json_extract(json,'$.reasonCode') AS reasonCode,
+               json_extract(json,'$.created') AS created, json_extract(json,'$.reused') AS reused,
+               json_extract(json,'$.quality.state') AS quality
+        FROM configuration_versions WHERE rowid IN (
+          SELECT max(rowid) FROM configuration_versions
+          WHERE json_extract(json,'$.type')='automatic-catalog-report-v1'
+            AND json_extract(json,'$.providerId')=?
+            AND json_extract(json,'$.crawlRunId') IS NOT NULL
+          GROUP BY json_extract(json,'$.crawlRunId')
+        )`).all(providerId);
+      return new Map(rows.map(row=>[String(row.runId),row]));
+    },
     latestCatalogExtraction(providerId: string) {
       const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')='automatic-catalog-report-v1' AND json_extract(json,'$.providerId')=? ORDER BY rowid DESC LIMIT 1").get(providerId);
       return row ? { ...JSON.parse(String(row.json)), reportHash:String(row.hash) } : null;

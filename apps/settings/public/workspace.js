@@ -318,6 +318,40 @@ function needProvider(root) {
   );
   return true;
 }
+const stages = {
+  extracting:'Extracting saved pages…',
+  building_catalog:'Creating catalog drafts…',
+  geocoding:'Looking up missing coordinates…',
+  checking_quality:'Checking catalog quality…'
+};
+function extractionStatus(r) {
+  const result = r.extraction;
+  if (r.state==='paused') return 'Waiting for resume';
+  if (r.state==='cancelled') return 'Cancelled';
+  if (r.state==='running') return 'Starts after crawl';
+  if (!result) return r.active ? 'Starting extraction…' : 'No linked report';
+  if (result.state==='running') return r.active ? stages[result.stage] ?? 'Extracting…' : 'Interrupted';
+  if (result.state==='start_failed') return 'Could not start. Retry saved sources.';
+  if (result.state==='failed') return result.quality==='failed' ? 'Quality check failed' : 'Extraction failed';
+  if (result.state==='cancelled') return 'Cancelled';
+  const summary = result.state==='needs_configuration' ? (result.reasonCode==='no_readable_sources'?'Ran · no readable pages':'Ran · mapping required') :
+    result.created+' created · '+result.reused+' reused';
+  return summary+(result.quality==='completed' ? ' · Quality checked' : '');
+}
+function automaticSummary() {
+  const active = state.runs.find(r=>r.active);
+  if (active?.state==='running') return 'Crawling · Extraction and quality checks will start automatically.';
+  if (active) return extractionStatus(active);
+  const report = state.automaticCatalog;
+  const latest = state.runs[0];
+  if (latest?.extraction?.state==='start_failed' && (!report || report.startedAt<=latest.finishedAt))
+    return extractionStatus(latest);
+  if (!report) return 'Saved sources have not been converted into catalog drafts yet.';
+  if (report.state==='running') return state.automaticCatalogActive ? stages[report.stage] ?? 'Building held drafts…' :
+    'Extraction was interrupted. Extract saved sources to resume safely.';
+  const labels={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction ran · mapping required',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  return (labels[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review';
+}
 function overview(root) {
   root.append(
     el(
@@ -332,7 +366,7 @@ function overview(root) {
     [state.sources.length, 'Saved pages'],
     [
       state.extractionJobs.filter((j) => j.state === 'queued').length,
-      'Queued extractions'
+      'Queued AI jobs'
     ],
     [state.drafts.length, 'Draft revisions']
   ]) {
@@ -341,21 +375,25 @@ function overview(root) {
     grid.append(box);
   }
   root.append(grid);
+  if (providerId) {
+    const status = panel('Automatic catalog extraction',root);
+    status.append(el('p',automaticSummary()));
+    const report=state.automaticCatalog;
+    if (report?.finishedAt && !state.runs.some(r=>r.active)) {
+      status.append(el('p','Last report · '+new Date(report.finishedAt).toLocaleString()+
+        ' · '+(report.sourcesRead??'Unknown')+' pages read · Quality check '+report.quality?.state));
+    }
+    const link=el('a','View crawl and extraction details','workflow-link');
+    link.href='#sources';
+    status.append(link);
+  }
   const p = panel('Your workflow', root);
   for (const [hash, text] of [
-    [
-      'catalog',
-      '1. Add a provider, then its locations, offerings and sessions.'
-    ],
-    ['sources', '2. Save HTML or start a bounded website crawl.'],
-    [
-      'discovery',
-      '3. Inspect structured records from saved pages and add confirmed records on hold.'
-    ],
-    ['connections', '4. Configure an API account or a signed-in CLI.'],
-    ['recipes', '5. Define fields, structured schedules and evidence rules.'],
-    ['jobs', '6. Queue an extraction and confirm before sending pages.'],
-    ['review', '7. Review the draft, approve it and download the result.']
+    ['sources', '1. Start a crawl with a provider URL.'],
+    ['catalog', '2. Review the locations, offerings and sessions created automatically.'],
+    ['quality', '3. Check quality findings and missing information.'],
+    ['jobs', 'Optional · Run a configured AI extraction job.'],
+    ['review', 'Review AI drafts and export approved results.']
   ]) {
     const a = el('a', text, 'workflow-link');
     a.href = '#' + hash;
@@ -487,9 +525,11 @@ function sources(root) {
     return;
   }
   const draftCatalog = panel('Catalog extraction',root);
-  const report=state.automaticCatalog;
-  const catalogState={review_needed:'Drafts ready · review needed',needs_configuration:'Extraction ran · mapping required',failed:'Extraction failed',cancelled:'Extraction cancelled'};
-  draftCatalog.append(el('p',report ? (report.state==='running'?(state.automaticCatalogActive?({extracting:'Extracting saved pages…',building_catalog:'Creating catalog drafts…',geocoding:'Looking up missing coordinates…',checking_quality:'Checking catalog quality…'}[report.stage]??'Building held drafts…'):'Extraction was interrupted. Extract saved sources to resume safely.'):(catalogState[report.state]??report.state)+' · '+report.created+' created · '+report.reused+' already present · '+report.needsReview+' need review') : 'Saved sources have not been converted into catalog drafts yet.'));
+  const active=state.runs.find(r=>r.active);
+  const report=active && active.id!==state.automaticCatalog?.crawlRunId ? null : state.automaticCatalog;
+  draftCatalog.append(el('p',automaticSummary()));
+  if(report?.state==='review_needed' && !report.created && report.reused)
+    draftCatalog.append(el('p','Extraction finished. Matching records already existed, so your saved edits were kept.','field-note'));
   if(report){draftCatalog.append(el('p','Started '+new Date(report.startedAt).toLocaleString()+(report.finishedAt?' · Finished '+new Date(report.finishedAt).toLocaleString():report.quality?.checkedAt?' · Quality checked '+new Date(report.quality.checkedAt).toLocaleString():''),'field-note'));if(typeof report.sourcesRead==='number')draftCatalog.append(el('p',report.sourcesRead+' saved pages read for extraction.','field-note'));if(report.state==='needs_configuration')draftCatalog.append(el('p',report.reasonCode==='no_readable_sources'?'Automatic extraction ran but had no readable pages. Check the failed crawl requests.':'Automatic extraction ran, but these saved pages need a supported layout or extraction recipe before catalog records can be created.','catalog-notice'));}
   if(report?.expiredSessionsSkipped||report?.expiredOfferingsSkipped)draftCatalog.append(el('p',report.expiredSessionsSkipped+' sessions and '+report.expiredOfferingsSkipped+' camps or offerings excluded by the date rule. Current date: '+report.asOfDate+'.','catalog-notice'));
   if(report?.geocoding){const g=report.geocoding;draftCatalog.append(el('p','Coordinate lookup: '+g.state+' · '+g.updated+' updated · '+g.review+' need review · '+g.calls+' API requests','catalog-notice'));}
@@ -558,9 +598,9 @@ function sources(root) {
     notify('Source saved.');
   });
   table(
-    ['State','Started / ended','Duration', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
+    ['State','Automatic extraction','Started / ended','Duration', 'Sources saved / total', 'Failed in this run','Recovered later', 'Actions'],
     state.runs.map((r) => [
-      crawlState(r),crawlStarted(r),crawlDuration(r),
+      crawlState(r),extractionStatus(r),crawlStarted(r),crawlDuration(r),
       r.done + ' / ' + r.total,
       r.failed,
       r.recovered??0,
@@ -1692,9 +1732,9 @@ await navigate();
 setInterval(() => {
   if (
     state &&
-    (state.runs.some((r) => r.active) ||
+    (state.automaticCatalogActive || state.runs.some((r) => r.active) ||
       state.extractionJobs.some((j) => j.active)) &&
-    ['jobs', 'sources'].includes(route) &&
+    ['overview', 'jobs', 'sources'].includes(route) &&
     !$(
       '#workbench input:focus, #workbench textarea:focus, #workbench select:focus'
     )

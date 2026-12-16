@@ -369,6 +369,11 @@ it.skipIf(!enabled)(
         .waitFor();
       expect(env.db.listProviders()).toHaveLength(1);
       expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
+      await page.getByRole('cell',{name:/Ran · mapping required · Quality checked/}).waitFor();
+      await page.goto(env.address.origin+'/#overview');
+      await page.getByText(/Last report .*2 pages read .*Quality check completed/).waitFor();
+      await page.getByRole('link',{name:'View crawl and extraction details'}).click();
+      await page.getByRole('heading',{name:'Crawl progress'}).waitFor();
       expect(await page.locator('.manual-source-form').isVisible()).toBe(false);
       expect(env.calls()).toBe(0);
       expect(errors).toEqual([]);

@@ -35,5 +35,6 @@ it('never leaves the page budget or retries the homepage if the whole site is re
     const result=await crawl(path,'Disallow: /',maxPages,maxDepth);
     expect(result.requests).toEqual(['https://example.com/robots.txt']);
     expect(result.run).toMatchObject({state:'failed',total,done:0});
+    expect(result.report).toMatchObject({crawlRunId:result.run.id,reasonCode:'no_readable_sources',quality:{state:'completed'}});
   }
 },20000);
