@@ -545,7 +545,7 @@ export function createWorkspaceService(options: {
             name: z.string().trim().min(1).max(255).optional(),
             url: z.string().trim().min(1).max(2048),
             maxPages: z.number().int().min(1).max(collectionLimits.maxPages).default(collectionLimits.defaultPages),
-            maxDepth: z.number().int().min(0).max(5).default(2),
+            maxDepth: z.number().int().min(0).max(5).default(3),
             renderJavascript: z.boolean().default(false),
             includeImageDocuments:z.boolean().default(false),
             autoExtract:z.literal(true).default(true),

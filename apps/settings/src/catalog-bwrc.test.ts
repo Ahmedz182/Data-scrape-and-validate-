@@ -83,3 +83,24 @@ it('starts extraction and quality from a URL without optional tools, then reuses
     expect(env.calls()).toBe(0);
   }finally{await env.close();}
 },12000);
+
+it('reads booking categories only from the linked tenant and keeps their unverified schedules in review',()=>{
+  const url='https://fareharbor.com/embeds/book/cedar/';
+  const link=page('camps','<a href="'+url+'">Registration</a>');
+  const portal={...page('portal','<div role="gridcell"><div role="button" aria-label="Category: Birthday Parties, View"><p data-test-id="flow-node-tile-heading">Birthday Parties</p><p>Woods • Valley • Water</p></div></div>'),sourceUrl:url+'items/?flow=2'};
+  const other={...portal,html:portal.html.replaceAll('Birthday Parties','Unrelated'),sourceUrl:url.replace('cedar','other')};
+  const plan=run([link,golf,portal,portal,other]);
+  expect(plan.scheduleReview?.filter(item=>item.sourceUrl.includes('fareharbor'))).toEqual([
+    expect.objectContaining({name:'Birthday Parties',dates:[],pricing:'',options:['Woods • Valley • Water']})]);
+  expect(plan.proposals.some(p=>p.fields.name==='Birthday Parties')).toBe(false);
+});
+
+it('keeps public and member prices with their own calendar date, excluding waitlists',()=>{
+  const url='https://fareharbor.com/embeds/book/brettonwoodsreccenter/';
+  const site=page('camps','<a href="'+url+'">Register</a>');
+  const price=(label:string,amount:string)=>'<tr data-test-id="price-preview-breakdown-customer-type"><td data-test-id="price-preview-breakdown-customer-type-price">'+amount+'</td><td><span data-test-id="price-preview-breakdown-customer-type-name">'+label+'</span></td></tr>';
+  const detail={...page('calendar','<h1 data-test-id="item-details-title">Raccoons (Day Camp)</h1><p data-test-id="item-details-subheading">Ages 7 - 9</p><section aria-label="Item description">For children ages 7–8 who love camp.</section><table>'+price('Members','$520')+price('Non-Member','$620')+price('Non-Member Waitlist','$0')+'</table><a data-test-id="price-preview-availability-link">Monday, June 14, 2027 at 9:00 AM</a>'),sourceUrl:url+'items/414839/calendar/'};
+  expect(run([site,golf,detail]).scheduleReview?.find(r=>r.name==='Raccoons (Day Camp)')).toMatchObject({
+    pricing:'$520 Members · $620 Non-Member',dates:['Monday, June 14, 2027 at 9:00 AM'],options:['Ages 7 - 9','children ages 7–8']
+  });
+});

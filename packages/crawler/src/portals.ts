@@ -18,6 +18,20 @@ const vendors: [string, string][] = [
 ];
 const matches = (host: string, domain: string) =>
   host === domain || host.endsWith('.' + domain);
+const isFareHarbor = (url: URL) =>
+  ['fareharbor.com', 'www.fareharbor.com'].includes(url.hostname);
+
+// Only the public booking directory and item detail pages belong to this crawl.
+function fareHarborDirectory(url: URL) {
+  const match = url.pathname.match(/^\/embeds\/book\/([a-z0-9-]+)(?:\/items(?:\/\d+(?:\/calendar(?:\/20\d{2}\/(?:0[1-9]|1[0-2]))?)?)?)?\/?$/i);
+  if (!match) return;
+  for (const [key, value] of url.searchParams) {
+    if (key === 'full-items' || key === 'flow') {
+      if (!['yes', 'no'].includes(value) && !(key === 'flow' && /^\d{1,12}$/.test(value))) return;
+    } else if (!/^(language|utm_\w+|gclid|fbclid)$/i.test(key)) return;
+  }
+  return '/embeds/book/' + match[1];
+}
 export function portalScope(input: string): PortalScope {
   const url = new URL(input);
   if (
@@ -33,6 +47,11 @@ export function portalScope(input: string): PortalScope {
     (url.port && url.port !== '443')
   )
     throw new Error('Public HTTPS portal required');
+  if (isFareHarbor(url)) {
+    const prefix = fareHarborDirectory(url);
+    if (!prefix) throw new Error('Public FareHarbor directory or item required');
+    return { origin: url.origin, prefix, query: {} };
+  }
   const parts = url.pathname.split('/').filter(Boolean);
   // Shared services put their tenant in the path. Never widen a tenant link to the entire service.
   const tenant =
@@ -56,6 +75,7 @@ export function portalAllows(scope: PortalScope, input: string) {
       !u.username &&
       !u.password &&
       u.origin === scope.origin &&
+      (!isFareHarbor(u) || fareHarborDirectory(u) === scope.prefix) &&
       !/%(?:2f|5c|2e|25|00)/i.test(u.pathname) &&
       (u.pathname === scope.prefix ||
         (scope.prefix !== '/' && u.pathname.startsWith(scope.prefix + '/')) ||
@@ -84,7 +104,7 @@ export function discoverPortals(html: string, base: string) {
       if (!value) return;
       const url = new URL(value, base);
       if (url.origin === new URL(base).origin) return;
-      const vendor = vendors.find(([host]) => matches(url.hostname, host))?.[1];
+      const vendor = isFareHarbor(url) ? 'FareHarbor' : vendors.find(([host]) => matches(url.hostname, host))?.[1];
       const label = [node.text(), node.attr('title'), node.attr('aria-label')]
         .filter(Boolean)
         .join(' ');
@@ -111,11 +131,15 @@ export function discoverPortals(html: string, base: string) {
         ].some((host) => matches(url.hostname, host))
       )
         return;
+      if (isFareHarbor(url) && /\bmerch(?:andise)?\b/i.test(label)) return;
       const scope = portalScope(url.href);
       url.hash = '';
       if (!portalAllows(scope, url.href)) return;
       const key = JSON.stringify(scope);
-      if (!found.has(key))
+      const previous = found.get(key);
+      const preferDirectory = isFareHarbor(url) && previous &&
+        /\/items\/\d+/.test(new URL(previous.url).pathname) && !/\/items\/\d+/.test(url.pathname);
+      if (!previous || preferDirectory)
         found.set(key, {
           url: url.href,
           vendor: vendor ?? 'Linked booking portal',

@@ -2,6 +2,7 @@ import {load,type CheerioAPI} from 'cheerio';
 import {validCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import type {CatalogCapture,CatalogPlan,CatalogProposal} from './catalog-autoplan.js';
 import {cite,tidyText} from './catalog-enrichment.js';
+import {discoverPortals,portalAllows} from '../../../packages/crawler/src/portals.js';
 import {readHours} from './catalog-listings.js';
 
 const locationKey='bwrc:campus';
@@ -30,6 +31,17 @@ function campus($:CheerioAPI,source:CatalogCapture,plan:CatalogPlan){
   cite(venue,source,'name',name);
   cite(venue,source,'kind.address',label);
   const phone=tidyText($('address').text()).match(/Admin Office:\s*(\(\d{3}\)\s*\d{3}-\d{4})/i)?.[1];
+  const logo=$('img[alt]').toArray().find(el=>$(el).attr('alt')?.trim()===name+' Logo');
+  const rawLogo=logo && $(logo).attr('src');
+  if(rawLogo && source.html.includes(rawLogo)){
+    try {
+      const url=new URL(rawLogo,source.sourceUrl);
+      if(url.origin===new URL(source.sourceUrl).origin && !url.username && !url.password){
+        plan.providerLogo=url.href;
+        cite(venue,source,'provider.logo_url',rawLogo);
+      }
+    } catch { /* A missing logo cannot prevent extracting the venue. */ }
+  }
   plan.providerName=name;
   if(phone){
     plan.providerContact={phone};
@@ -141,7 +153,7 @@ export function bwrcPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|unde
     const url=new URL(source.sourceUrl);
     if(source.document||url.protocol!=='https:'||!/^(www\.)?bwrc\.org$/.test(url.hostname))continue;
     const path=url.pathname.replace(/\/$/,'');
-    if(!/^\/(?:adventure-camps-team-building\/camps|youth-activities|junior-programs)(?:\/[^/]+)?$/.test(path))continue;
+    if(path!=='/about' && !/^\/(?:adventure-camps-team-building\/camps|youth-activities|junior-programs)(?:\/[^/]+)?$/.test(path))continue;
     const slug=path.split('/').at(-1)!;
     if(!pages.has(slug)||pages.get(slug)!.observedAt<source.observedAt)pages.set(slug,source);
   }
@@ -166,7 +178,10 @@ export function bwrcPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|unde
       const content=$('body').clone();
       content.find('br,h1,h2,h3,p,li').before(' ').after(' ');
       const age=tidyText(content.text()).match(/\bages \d{1,2}(?:\.\d+)?\s*[-–—]\s*\d{1,2}\b/i)?.[0];
-      if(dates.length)review.push({name,sourceUrl:source.sourceUrl,dates,pricing:'',options:age?[age]:[],reason:'Check daily hours and rates for these weeks.'});
+      const registration=$('strong,p').toArray().map(el=>tidyText($(el).text()))
+        .flatMap(line=>line.match(/Summer 20\d\d Registration Opens [A-Za-z]+ \d{1,2}, 20\d\d/i)??[])
+        .find(line=>line.includes('Summer '+year+' '));
+      if(dates.length)review.push({name,sourceUrl:source.sourceUrl,dates,pricing:'',options:[age,registration].filter((value):value is string=>!!value),reason:'Check daily hours and rates for these weeks.'});
     }else if(/^speciali?ty camps$/i.test(name)){
       $('br,h1,h2,h3').before('\n').after('\n');
       for(const line of $('body').text().split('\n').map(tidyText)){
@@ -175,6 +190,56 @@ export function bwrcPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|unde
       }
     }
   }
+  const about=pages.get('about');
+  if(venue && about){
+    const $=load(about.html);
+    const description=$('p').toArray().map(el=>tidyText($(el).text())).find(line=>
+      line.includes('Bretton Woods Recreation Center') && /facilities and programs/i.test(line) && line.length<=600);
+    if(description){
+      plan.providerDescription=description;
+      cite(venue,about,'provider.description',description);
+    }
+  }
+  const scopes=[...pages.values()].flatMap(source=>discoverPortals(source.html,source.sourceUrl))
+    .filter(portal=>portal.vendor==='FareHarbor').map(portal=>portal.scope);
+  const bookingReviews = new Map<string, Review[number]>();
+  for(const source of captures){
+    if(source.document || !scopes.some(scope=>portalAllows(scope,source.sourceUrl)))continue;
+    const $=load(source.html);
+    const title=tidyText($('[data-test-id="item-details-title"]').first().text());
+    if(title){
+      const age=tidyText($('[data-test-id="item-details-subheading"]').first().text());
+      const description=tidyText($('[aria-label="Item description"]').text());
+      const ageQuote=description.match(/(?:children|campers) ages? [0-9½./ –−-]+(?= who|[.,])/i)?.[0];
+      const date=tidyText($('[data-test-id="price-preview-availability-link"]').first().text());
+      const amounts:string[]=[];
+      $('[data-test-id="price-preview-breakdown-customer-type"]').each((_,el)=>{
+        const row=$(el);
+        const rate=tidyText(row.find('[data-test-id="price-preview-breakdown-customer-type-price"]').text());
+        const group=tidyText(row.find('[data-test-id="price-preview-breakdown-customer-type-name"]').text());
+        if(!rate || !/^(?:non[- ]?members?|members?)$/i.test(group))return;
+        const terms=row.children('td').last().clone();
+        terms.find('[data-test-id="price-preview-breakdown-customer-type-name"]').remove();
+        amounts.push([rate,group,tidyText(terms.text())].filter(Boolean).join(' '));
+      });
+      bookingReviews.set(title,{name:title,sourceUrl:source.sourceUrl,reason:'Check the daily end time and the dates covered by each rate.',
+        dates:date?[date]:[],pricing:date?amounts.join(' · '):'',options:[age,ageQuote].filter((v):v is string=>!!v)});
+    }
+    for(const el of $('[role="gridcell"] [role="button"]').toArray()){
+      const tile=$(el),label=tile.attr('aria-label')??'';
+      const heading=tile.find('[data-test-id="flow-node-tile-heading"]');
+      const name=tidyText(heading.text());
+      if(!name || name.length>100 || bookingReviews.has(name) || /merch store/i.test(name))continue;
+      if(!label.startsWith('Category: '+name+',') && !label.startsWith('Experience: '+name+','))continue;
+      const detail=tidyText(heading.siblings('p').first().text());
+      const pricing=tidyText(tile.find('[data-test-id="tile-price-preview"]').text());
+      bookingReviews.set(name,{name,sourceUrl:source.sourceUrl,reason:label.startsWith('Category:')?
+        'Booking category. Check individual programs for dates, hours and prices.':'Check the full schedule and public rate.',
+        dates:[],pricing,options:detail?[detail]:[]});
+    }
+  }
+  review.push(...bookingReviews.values());
+  if(scopes.length && !bookingReviews.size)plan.warnings.push('FareHarbor is linked. Its programs were unavailable in the saved booking pages.');
   if(!review.length&&!plan.proposals.length&&!pages.has('camps')&&!pages.has('summer-golf-camp'))return;
   if(venue&&plan.proposals.length)plan.proposals.unshift(venue);
   if(!pages.has('summer-golf-camp'))plan.warnings.push('The Summer Golf Camp page was missing. Scan https://www.bwrc.org/adventure-camps-team-building/camps/summer-golf-camp to check the weekly schedule.');

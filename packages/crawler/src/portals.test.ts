@@ -74,3 +74,32 @@ it('permits only public shared script/style paths beyond the linked portal tenan
     )
   ).toBe(false);
 });
+
+it('chooses a public FareHarbor directory and follows only its tenant’s listing pages', () => {
+  const root = 'https://fareharbor.com/embeds/book/cedar/';
+  const html = [
+    '<a href="'+root+'?full-items=yes%27%20target=%27_blank">Register</a>',
+    '<a href="'+root+'items/123/?flow=no">Merch Store</a>',
+    '<a href="'+root+'items/238/">Adventure Camp</a>',
+    '<a href="'+root+'?full-items=yes">Camps &amp; Programs Registration</a>'
+  ].join('');
+  const [portal, ...others] = discoverPortals(html, 'https://cedar.example/');
+  expect(others).toHaveLength(0);
+  expect(portal).toMatchObject({vendor:'FareHarbor',url:root+'?full-items=yes'});
+  for (const url of [root+'items/?flow=666934',root+'items/238/']) expect(portalAllows(portal!.scope,url)).toBe(true);
+  for (const url of [root+'items/238/checkout',root+'?token=secret',root+'?flow=other',root.replace('cedar','neighbor')+'items/238/'])
+    expect(portalAllows(portal!.scope,url)).toBe(false);
+});
+
+it('follows known BWRC tile destinations only for a visible matching title and tenant',async()=>{
+  const {parseHtml}=await import('./html.js');
+  const url='https://fareharbor.com/embeds/book/brettonwoodsreccenter/items/?flow=833377';
+  const html='<div role="gridcell"><div role="button" aria-label="Experience: Raccoons (Day Camp), Select date"><p data-test-id="flow-node-tile-heading">Raccoons (Day Camp)</p></div></div>';
+  const links=(source:string,page=html)=>parseHtml(page,source,['https://fareharbor.com']).accepted;
+  const [expected]=links(url);
+  expect(expected).toContain('/items/414839/calendar/?flow=833377&full-items=yes');
+  expect(portalAllows(portalScope(url),expected!)).toBe(true);
+  expect(portalAllows(portalScope(url),expected!.replace('/calendar/','/availability/123/book/'))).toBe(false);
+  expect(links(url.replace('brettonwoodsreccenter','other'))).toEqual([]);
+  expect(links(url,html.replace('Experience: Raccoons','Experience: Different'))).toEqual([]);
+});

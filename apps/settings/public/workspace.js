@@ -504,7 +504,7 @@ function sources(root) {
     limits,
     'Link depth',
     'depth',
-    sourceDraft.depth ?? 2,
+    sourceDraft.depth ?? 3,
     'number',
     true
   );

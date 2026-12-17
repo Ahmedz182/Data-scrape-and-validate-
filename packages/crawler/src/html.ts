@@ -1,9 +1,11 @@
+import { bwrcBookingLinks } from './bwrc-booking.js';
 import { load } from 'cheerio';
 import { collectUrls } from './index.js';
 export function parseHtml(html: string, url: string, allowedOrigins: readonly string[],includeImages=false) {
   const $ = load(html);
   $('script,style,noscript,template').remove();
   const links = $('a[href]').map((_,element) => $(element).attr('href') ?? '').get().filter(Boolean);
+  links.unshift(...bwrcBookingLinks($,new URL(url)));
   if(includeImages)links.push(...$('img[src]').map((_,element)=>$(element).attr('src')??'').get());
   const scoped=collectUrls(links,url,allowedOrigins);
   // Keep the linked season and fee table together even on navigation-heavy school pages.
