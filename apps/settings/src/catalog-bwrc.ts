@@ -51,6 +51,24 @@ function campus($:CheerioAPI,source:CatalogCapture,plan:CatalogPlan){
 }
 
 type Review=NonNullable<CatalogPlan['scheduleReview']>;
+// A golf paragraph mixes activities, eligibility, equipment and links. Use the
+// activity summary only when the same program still publishes all its facts.
+function golfOverview(name:string,paragraph:string){
+  const summaries=[
+    {name:'Half Day Golf Camp',facts:['Monday-Friday mornings','All skill levels are welcome','programs are tailored to players’ abilities'],
+      summary:'Campers play golf on weekday mornings. Instruction is tailored to each player’s skill level.'},
+    {name:'Full Day Golf Camp',facts:['After the morning portion of camp, golfers will have lunch','play 9 holes','then go to the pool'],
+      summary:'Campers spend the morning playing golf, have lunch, play nine holes and finish the day at the pool.'},
+    {name:'Full Day Golf and Day Camp',facts:['morning half day golf camp','day camp for lunch and afternoon activities','includes swimming'],
+      summary:'Campers play golf in the morning, then join day camp for lunch and afternoon activities, including swimming.'}
+  ];
+  const matching=summaries.find(entry=>normalizedName(entry.name)===normalizedName(name) &&
+    entry.facts.every(fact=>paragraph.includes(fact)));
+  if(matching)return matching.summary;
+  return paragraph.split(/(?<=[.!?])\s+/).filter(sentence=>
+    !/for more information|please visit|https?:\/\/|must be \d+ years old/i.test(sentence)).join(' ');
+}
+
 function golfSchedule($:CheerioAPI,source:CatalogCapture,asOf:string,plan:CatalogPlan,review:Review,hasVenue:boolean){
   const table=$('table').filter((_,node)=>/^weeks offered$/i.test(tidyText($(node).find('tr').first().children().first().text())));
   const paragraphs=$('p').toArray().filter(el=>!$(el).closest('table').length);
@@ -85,8 +103,9 @@ function golfSchedule($:CheerioAPI,source:CatalogCapture,asOf:string,plan:Catalo
     if(!name||columns.filter(c=>c.name===name).length!==1)continue;
     const key='bwrc:golf:'+normalizedName(name);
     const paragraph=paragraphs.find(el=>$(el).find('strong').toArray().some(s=>normalizedName($(s).text())===normalizedName(name)));
-    const overview=paragraph?tidyText($(paragraph).text()):'';
-    const ageMatches=(overview+' '+quote).matchAll(/must be (\d{1,2}) (?:yrs|years) old/ig);
+    const original=paragraph?tidyText($(paragraph).text()):'';
+    const overview=golfOverview(name,original);
+    const ageMatches=(original+' '+quote).matchAll(/must be (\d{1,2}) (?:yrs|years) old/ig);
     const ages=[...new Set(Array.from(ageMatches,m=>Number(m[1])))];
     const full=/^full day/i.test(name);
     const offering:CatalogProposal={key,kind:'offering',parentLocation:locationKey,sources:[source],evidence:[],
@@ -98,7 +117,13 @@ function golfSchedule($:CheerioAPI,source:CatalogCapture,asOf:string,plan:Catalo
         ...(full&&(lunch||bus)?{camp_logistics:{lunch:lunch??null,notes:bus??null}}:{})},
       gaps:['Confirm registration and available spaces with the golf program.']};
     cite(offering,source,'name/eligibility',quote);
-    if(overview)cite(offering,source,'description/eligibility',overview);
+    if(original){
+      cite(offering,source,'description.overview/eligibility',original);
+      const requirements=original.match(/Juniors in the full day golf camp must [^!]+!/i)?.[0];
+      const loaners=original.match(/Loaner clubs can be provided[^.]*\./i)?.[0];
+      if(requirements)offering.fields.prerequisites=requirements;
+      if(loaners)offering.fields.camp_logistics={...offering.fields.camp_logistics as object,equipment:loaners};
+    }
     if(email)cite(offering,source,'contact_override.email',email);
     if(full&&lunch)cite(offering,source,'camp_logistics.lunch',lunch);
     if(full&&bus)cite(offering,source,'camp_logistics.notes',bus);
@@ -222,7 +247,17 @@ export function bwrcPlan(captures:CatalogCapture[],asOf:string):CatalogPlan|unde
         terms.find('[data-test-id="price-preview-breakdown-customer-type-name"]').remove();
         amounts.push([rate,group,tidyText(terms.text())].filter(Boolean).join(' '));
       });
-      bookingReviews.set(title,{name:title,sourceUrl:source.sourceUrl,reason:'Check the daily end time and the dates covered by each rate.',
+      const details=$('[aria-label="Item description"] h2').filter((_,el)=>tidyText($(el).text())==='Details').first().next();
+      // Prefer a complete source sentence about what this group does. Headings,
+      // policies and eligibility claims have their own places in the review.
+      const sentences=details.find('p').toArray().flatMap(el=>
+        tidyText($(el).text()).split(/(?<=[.!?])\s+/));
+      const overview=sentences.filter(sentence=>
+        sentence.length<=350 && /[.!?]$/.test(sentence) &&
+        /\b(?:arts and crafts|nature walks?|ropes|swimming|paddl\w+|kayak\w*|obstacle courses?|hike|hiking|zip[- ]lin\w+|outdoor games|outdoor sports)\b/i.test(sentence) &&
+        !/\b(?:ages?|refund|cancell?ation|payment|registration)\b|https?:/i.test(sentence))
+        .sort((a,b)=>Number(/^campers\b/i.test(b))-Number(/^campers\b/i.test(a)))[0];
+      bookingReviews.set(title,{name:title,...(overview?{description:overview}:{}),sourceUrl:source.sourceUrl,reason:'Check the daily end time and the dates covered by each rate.',
         dates:date?[date]:[],pricing:date?amounts.join(' · '):'',options:[age,ageQuote].filter((v):v is string=>!!v)});
     }
     for(const el of $('[role="gridcell"] [role="button"]').toArray()){

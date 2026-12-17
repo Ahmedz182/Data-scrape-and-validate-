@@ -104,3 +104,12 @@ it('keeps public and member prices with their own calendar date, excluding waitl
     pricing:'$520 Members · $620 Non-Member',dates:['Monday, June 14, 2027 at 9:00 AM'],options:['Ages 7 - 9','children ages 7–8']
   });
 });
+
+it('keeps golf activities in the overview and the original eligibility and navigation text in the evidence',()=>{
+  const source={...golf,html:golf.html.replace('includes swimming. Kids must be 7 years old.',
+    'includes swimming. Campers attend morning half day golf camp and join day camp for lunch and afternoon activities. Kids must be 7 years old. For more information, please visit /day-camp.')};
+  const record=run([source]).proposals.find(p=>p.fields.name==='Full Day Golf & Day Camp')!;
+  expect(record.fields.description).toEqual({overview:'Campers play golf in the morning, then join day camp for lunch and afternoon activities, including swimming.'});
+  expect(record.fields.age_range).toMatchObject({minMonths:84});
+  expect(record.evidence.find(e=>e.field.includes('description.overview'))?.snippet).toContain('/day-camp');
+});

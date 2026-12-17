@@ -135,7 +135,7 @@ export function npsPlan(
           name,
           activity: 'camps',
           category: null,
-          description: { overview: quote },
+          description: quote === name ? null : { overview: quote },
           registration: { details: registration![0] },
           program_url: overview!.sourceUrl,
           offering_url: source.sourceUrl,

@@ -37,10 +37,10 @@ export async function buildReviewZip(db:Storage,snapshots:ReturnType<typeof open
   if(report)json('reports/extraction.json',report);
   table('quality',['Record','Severity','Code','Field','Finding','Record ID'],quality.issues.map(i=>
     [byId.get(i.recordId)?.fields.name,i.severity,i.code,i.field,i.message,i.recordId]));
-  table('programs',['Program','Review reason','Date labels','Options','Published prices','Page'],
+  table('programs',['Program','Review reason','Date labels','Options','Published prices','Page','Description'],
     list(report?.scheduleReview).map(entry=>{
       const r=object(entry);
-      return [r.name,r.reason,r.dates,r.options,r.pricing,r.sourceUrl];
+      return [r.name,r.reason,r.dates,r.options,r.pricing,r.sourceUrl,r.description];
     }));
   const description=(value:unknown)=>typeof value==='string'?value:object(value).overview;
   const packages:unknown[][]=[];

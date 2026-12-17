@@ -773,6 +773,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
         for(const program of review.programs){
           const item=el('details',undefined,'catalog-advanced');
           item.append(el('summary',program.name+' · '+program.reason));
+          if(program.description)item.append(el('p',program.description));
           if(program.dates.length)item.append(el('p',program.dates.join(' · ')));
           if(program.options.length)item.append(el('p',program.options.join(' · ')));
           if(program.pricing)item.append(el('strong','Published rates for this schedule'),el('p',program.pricing));
