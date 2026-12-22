@@ -18,6 +18,7 @@ let state,
   recipeId = '',
   detail = null,
   catalogDirty = false,
+  toolsOpen = null,
   previousHash = location.hash;
 const catalogUI = createCatalogUI({
   defaults: () => state?.defaults,
@@ -256,6 +257,7 @@ async function navigate() {
     return;
   }
   catalogDirty = false;
+  toolsOpen = null;
   previousHash = location.hash;
   const section = location.hash.slice(1).split(/[/?]/)[0];
   route = Object.hasOwn(routes, section)
@@ -283,21 +285,30 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 function render() {
+  // Sidebar: everyday screens stay visible, optional tools sit in a disclosure that
+  // opens on its own when one of them is current, and Settings is pinned last.
   const nav = $('#workspace-nav');
   nav.replaceChildren();
-  const more=el('details',undefined,'more-screens');
-  const toggle=el('summary',secondaryRoutes.has(route)?routes[route]:'More');
-  const menu=el('div');
-  more.append(toggle,menu);
-  more.addEventListener('keydown',event=>{if(event.key==='Escape'){more.open=false;toggle.focus();}});
-  more.addEventListener('focusout',event=>{if(!more.contains(event.relatedTarget))more.open=false;});
-  for (const [id, label] of Object.entries(routes)) {
-    const a = el('a', label);
+  const link = (id) => {
+    const a = el('a', routes[id], 'nav-link');
     a.href = '#' + id;
     if (id === route) a.setAttribute('aria-current', 'page');
-    (secondaryRoutes.has(id)?menu:nav).append(a);
+    return a;
+  };
+  const primary = el('div', undefined, 'nav-group');
+  const more = el('details', undefined, 'more-screens nav-group');
+  const toggle = el('summary', 'More tools');
+  const menu = el('div');
+  more.append(toggle, menu);
+  more.open = toolsOpen ?? (secondaryRoutes.has(route) && route !== 'connections');
+  more.addEventListener('toggle', () => { toolsOpen = more.open; });
+  for (const id of Object.keys(routes)) {
+    if (id === 'connections') continue;
+    (secondaryRoutes.has(id) ? menu : primary).append(link(id));
   }
-  nav.append(more);
+  const pinned = el('div', undefined, 'nav-group nav-pinned');
+  pinned.append(link('connections'));
+  nav.append(primary, more, pinned);
   const mobileNav=el('label','Go to','workspace-mobile-nav'),mobileSelect=el('select');
   mobileSelect.setAttribute('aria-label','Workspace screen');
   for(const [id,label] of Object.entries(routes)){const option=el('option',label);option.value=id;option.selected=id===route;mobileSelect.append(option);}
@@ -431,7 +442,7 @@ function overview(root) {
     ['quality','Check missing or uncertain details'],
     ['review','Download your data']
   ]){
-    const link=el('a',text+' →','workflow-link');
+    const link=el('a',text,'workflow-link');
     link.href='#'+hash;
     p.append(link);
   }
@@ -584,7 +595,7 @@ function sources(root) {
       draftCatalog.append(el('p','Open the provider catalog to check '+countLabel(report.scheduleReview.length,'schedule')+' under “Schedules needing review”.','catalog-notice'));
     }else if(report.state==='needs_configuration'){
       const message=report.reasonCode==='no_readable_sources'?'Open Details in scan history to check which pages failed.':
-        'Try scanning the direct schedule link or use More → Find missing records.';
+        'Try scanning the direct schedule link or open Find missing records under More tools.';
       draftCatalog.append(el('p',message,'catalog-notice'));
     }
   }

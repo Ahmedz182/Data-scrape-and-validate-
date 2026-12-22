@@ -8,11 +8,15 @@
   <script type="module" src="/workspace.js"></script>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">S</span>Scraper<span class="local-label">Local workspace</span></a><span class="topbar-section">On this computer</span></header>
-  <nav id="workspace-nav" aria-label="Workspace"></nav>
+  <div class="app-shell">
+  <header class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Scraper</span></a>
+    <nav id="workspace-nav" aria-label="Workspace"></nav>
+    <p class="sidebar-foot"><span class="local-dot" aria-hidden="true"></span>Runs only on this computer</p>
+  </header>
   <main>
     <div id="workbench" hidden></div>
-    <div id="connections-heading" class="page-heading" hidden><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>Settings</h1><p class="intro">Connect an AI account or find coordinates from street addresses.</p></div><span class="device-label">On this computer</span></div>
+    <div id="connections-heading" class="page-heading" hidden><div><h1>Settings</h1><p class="intro">Connect an AI account or find coordinates from street addresses.</p></div></div>
     <nav id="key-summary" aria-label="Connection shortcuts" hidden>
       <button type="button" data-target="editor-title">AI connection <span id="ai-summary">Checking…</span></button>
       <button type="button" data-target="geocoding-title"><span id="place-service">Address lookup</span> <span id="place-summary">Checking…</span></button>
@@ -22,7 +26,7 @@
     <div id="workspace" class="workspace" hidden>
       <aside class="connections"><div class="section-heading"><h2>Your connections</h2><span id="profile-count" class="count">0</span></div><div id="profile-list" class="profile-list"></div><button id="add-profile" class="add-button" type="button"><span aria-hidden="true">＋</span>Add connection</button><p class="sidebar-note">Choose an API key or a signed-in command-line app.</p></aside>
       <section class="editor" aria-labelledby="editor-title">
-        <div class="editor-heading"><div><p id="editor-kicker" class="eyebrow">NEW CONNECTION</p><h2 id="editor-title">Add an AI account</h2></div><span id="dirty-label" class="muted" hidden>Unsaved changes</span></div>
+        <div class="editor-heading"><div><p id="editor-kicker" class="eyebrow">New connection</p><h2 id="editor-title">Add an AI account</h2></div><span id="dirty-label" class="muted" hidden>Unsaved changes</span></div>
         <div class="editor-grid">
           <form id="profile-form" class="profile-form">
             <fieldset><legend>Provider</legend><div class="provider-picker">
@@ -60,7 +64,7 @@
         </div>
       </section>
       <section class="editor geocoding-editor" aria-labelledby="geocoding-title">
-        <div class="editor-heading"><div><p class="eyebrow">LOCATION DATA</p><h2 id="geocoding-title">Geocoding API</h2><p class="field-note">Fill missing latitude and longitude from published street addresses.</p></div><span id="geocoding-badge" class="badge neutral">Off</span></div>
+        <div class="editor-heading"><div><p class="eyebrow">Location data</p><h2 id="geocoding-title">Geocoding API</h2><p class="field-note">Fill missing latitude and longitude from published street addresses.</p></div><span id="geocoding-badge" class="badge neutral">Off</span></div>
         <form id="geocoding-form" class="profile-form">
           <div class="limits-grid"><label>Geocoding provider<select id="geocoding-provider"><option value="google_places">Google Places</option><option value="opencage">OpenCage</option></select></label><label>Maximum requests per run<input id="geocoding-limit" type="number" min="1" max="100" value="25" required></label></div>
           <label for="geocoding-key"><span id="geocoding-key-label">Google Places API key</span> <span id="geocoding-key-status" class="muted">Not added</span></label>
@@ -75,7 +79,7 @@
         <p id="opencage-geocoding-note" class="field-note" hidden>Geocoding by <a href="https://opencagedata.com/" target="_blank" rel="noreferrer">OpenCage</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. <a href="https://opencagedata.com/credits" target="_blank" rel="noreferrer">Data credits</a>. Results can be stored locally. An OpenCage plan is required for ongoing use.</p>
       </section>
       <section class="editor geocoding-editor" aria-labelledby="firecrawl-title">
-        <div class="editor-heading"><div><p class="eyebrow">BLOCKED WEBSITES</p><h2 id="firecrawl-title">Firecrawl fallback</h2><p class="field-note">Retry a blocked public page once through Firecrawl.</p></div><span id="firecrawl-badge" class="badge neutral">Off</span></div>
+        <div class="editor-heading"><div><p class="eyebrow">Blocked websites</p><h2 id="firecrawl-title">Firecrawl fallback</h2><p class="field-note">Retry a blocked public page once through Firecrawl.</p></div><span id="firecrawl-badge" class="badge neutral">Off</span></div>
         <form id="firecrawl-form" class="profile-form">
           <label for="firecrawl-key"><span>Firecrawl API key</span> <span id="firecrawl-key-status" class="muted">Not added</span></label>
           <input id="firecrawl-key" type="password" autocomplete="new-password" spellcheck="false" pattern="[A-Za-z0-9_\-]{16,256}" placeholder="Paste your Firecrawl API key">
@@ -88,6 +92,7 @@
     </div>
     <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
   </main>
-  <dialog id="live-dialog"><form method="dialog"><p class="eyebrow">LIVE CONNECTION TEST</p><h2>Run a small extraction?</h2><p>This sends a made-up camp price to <strong id="live-provider-name"></strong>. It won’t read your projects or crawl websites.</p><p>The test uses your API credits or CLI subscription quota. It does not approve or publish any extracted records.</p><label class="consent-row"><input id="live-consent" type="checkbox">I understand this uses my selected account.</label><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="confirm-live" value="run" class="primary" disabled>Run test</button></div></form></dialog>
+  </div>
+  <dialog id="live-dialog"><form method="dialog"><p class="eyebrow">Live connection test</p><h2>Run a small extraction?</h2><p>This sends a made-up camp price to <strong id="live-provider-name"></strong>. It won’t read your projects or crawl websites.</p><p>The test uses your API credits or CLI subscription quota. It does not approve or publish any extracted records.</p><label class="consent-row"><input id="live-consent" type="checkbox">I understand this uses my selected account.</label><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="confirm-live" value="run" class="primary" disabled>Run test</button></div></form></dialog>
 </body>
 </html>

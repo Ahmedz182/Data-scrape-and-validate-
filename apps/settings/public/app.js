@@ -140,7 +140,7 @@ function selectProfile(entry) {
     if (p.kind === 'api') form.elements.credentialEnv.value = p.credentialEnv; else form.elements.executable.value = p.executable;
   }
   $('#profile-id').readOnly = !!entry; $('#dirty-label').hidden = true;
-  $('#editor-kicker').textContent = entry ? connectionName(entry).toUpperCase() : 'NEW CONNECTION';
+  $('#editor-kicker').textContent = entry ? connectionName(entry) : 'New connection';
   $('#editor-title').textContent = entry ? entry.profile.id : 'Add an AI account';
   $('#save-status').textContent = entry ? 'Changes stay on this computer.' : 'Sign-in checks don’t run automatically.';
   updateMode(); form.elements.credentialEnv.dataset.provider=provider(); renderList(); renderChecks();

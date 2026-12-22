@@ -557,7 +557,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
   function providers() {
     const entries = records.filter((r) => r.kind === 'provider');
     heading(
-      'BUSINESS CATALOG',
+      'Business catalog',
       'Providers',
       'Open a provider to browse its locations, offerings, and sessions.',
       [
@@ -680,7 +680,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
     crumbs.push([name(record), null]);
     trail(crumbs);
     heading(
-      kinds[record.kind].toUpperCase(),
+      kinds[record.kind],
       name(record),
       record.kind === 'provider'
         ? record.fields.website_url
@@ -1019,7 +1019,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
     };
   }
   function addProvider() {
-    heading('NEW PROVIDER','Add provider','Enter the name and website. We’ll collect public pages, build catalog drafts and check their quality.');
+    heading('New provider','Add provider','Enter the name and website. We’ll collect public pages, build catalog drafts and check their quality.');
     const form=el('form',undefined,'work-form catalog-editor');
     const name=field(form,'Provider name','name','','text',true);
     name.maxLength=255;
@@ -1068,7 +1068,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
       [existing ? 'Edit ' + name(existing) : 'Add ' + kind, null]
     ]);
     heading(
-      existing ? 'EDIT ' + kind.toUpperCase() : 'NEW ' + kind.toUpperCase(),
+      existing ? 'Editing ' + kind : 'New ' + kind,
       existing ? 'Edit ' + name(existing) : 'Add ' + kind,
       'Tell us what changed so your team can follow the history.'
     );
@@ -1323,7 +1323,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
   function importScreen() {
     trail([['Import hierarchy', null]]);
     heading(
-      'CATALOG IMPORT',
+      'Catalog import',
       'Import a provider hierarchy',
       'Upload a nested Gaggle JSON file. Every imported record starts on hold.'
     );
@@ -1364,7 +1364,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
     message = 'This record is unavailable or the link is invalid.'
   ) {
     trail([['Record unavailable', null]]);
-    heading('CATALOG', 'Record unavailable', message, [
+    heading('Catalog', 'Record unavailable', message, [
       link('Back to providers', '#catalog', 'secondary')
     ]);
   }

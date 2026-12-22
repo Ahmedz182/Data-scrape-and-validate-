@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Redesign the workspace UI: a persistent sidebar shows every screen (optional tools in a disclosure, Settings pinned), a slim provider context bar, one consistent stylesheet with design tokens replacing layered overrides, sentence-case labels, and highlighter yellow reserved for items that need review. Mobile keeps a top bar with a screen picker.
+- Harden the local server: model listing only reads a provider's own credential variable; readable messages from rejected actions reach the UI while validation and storage internals stay hidden; non-JSON replies no longer show parser errors; Firecrawl replies are size-capped; workspace state no longer re-reads runs and portals per row.
 - Add a local Settings UI with guarded loopback API, private session launch, API/CLI profile editing, memory-only pasted keys, sign-in checks, explicit consent/cancellation for live tests and immutable verification history (migration 12). Add HTTP security, verification, migration and responsive browser tests. Record actual installed-provider results without relaxing sandbox protections.
 - Adopt the supplied Gaggle internal model, illustrative hierarchy and Povio mapping as the provisional current reference baseline. Preserve exact reference files and source hashes; document nested-model gaps and missing per-field/live OpenAPI inputs.
 - Add API and CLI profiles for OpenAI/Codex, Anthropic/Claude Code and Gemini, secret-free persistent settings (migration 11), bounded invocation/request handling, and an explicit opt-in live smoke test. Default tests use mocks/local fixture processes; authenticated live compatibility remains unverified.
