@@ -29,6 +29,7 @@ import { workspaceSettings } from './workspace-settings.js';
 import { createScanQueue, websiteAddresses, type QueueItem } from './scan-queue.js';
 import { readXlsx } from './rule-import.js';
 import { catalogSummary, catalogWorkbook } from './xlsx-export.js';
+import { createTemplateChecks } from './template-checks.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -110,7 +111,9 @@ export function createWorkspaceService(options: {
     for (const d of (open?.differs ?? []) as { id: string }[]) flagged.add(d.id);
     return records.filter((r) => r.onHold && !r.effectiveDiscarded && !r.expired && !flagged.has(r.id));
   };
-  let ruleFlagged = (_providerId: string): string[] => [];
+  const templateChecks = createTemplateChecks(db);
+  const templateIssues = (providerId: string) => templateChecks.check(db.listCatalogRecords(providerId, localCalendarDate()));
+  const ruleFlagged = (providerId: string): string[] => templateIssues(providerId).map((i) => i.recordId);
   const dismissedChanges = workspaceSettings(db, 'workspace-dismissed-changes-v1', { reports: {} as Record<string, string[]> });
   // The latest scan's comparison, minus differences already handled: a record
   // edited since the scan (version moved on) or dismissed with "Keep mine".
@@ -209,7 +212,7 @@ export function createWorkspaceService(options: {
       finishedAt: reportForLatest ? report?.finishedAt ?? null : latest?.finishedAt ?? null,
       created: reportForLatest ? report?.created ?? 0 : 0,
       updated: reportForLatest ? report?.updated ?? 0 : 0,
-      toCheck: quality?.state === 'completed' ? Number(quality.errors) + Number(quality.reviewItems) : null,
+      toCheck: quality?.state === 'completed' ? Number(quality.errors) + Number(quality.reviewItems) + templateIssues(providerId).length : null,
       schedulesToCheck: reportForLatest ? report?.scheduleReview?.length ?? 0 : 0,
       notes: reportForLatest ? (report?.warnings ?? []).slice(0, 5) : []
     };
@@ -560,6 +563,18 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/catalog/history')
         return respond(db.catalogHistory(id.parse(search.get('id'))));
+      if (method === 'GET' && path === '/api/workspace/rule-checks') {
+        const providerId = search.get('providerId');
+        const templates = templateChecks.plans();
+        if (!providerId) return respond({ templates, issues: [] });
+        provider(z.uuid().parse(providerId));
+        return respond({ templates, issues: templateIssues(providerId) });
+      }
+      if (method === 'PUT' && path === '/api/workspace/rule-checks') {
+        const input = z.strictObject({ recipeId: z.uuid(), enabled: z.boolean() }).parse(body);
+        templateChecks.setEnabled(input.recipeId, input.enabled);
+        return respond({ templates: templateChecks.plans() });
+      }
       if (method === 'GET' && path === '/api/workspace/summary') {
         const providerId = z.uuid().parse(search.get('providerId'));
         provider(providerId);
@@ -1610,7 +1625,7 @@ export function createWorkspaceService(options: {
           const root = records.find((r) => r.kind === 'provider');
           if (!root) throw new Error('No Gaggle catalog provider exists');
           const base = String(root.fields.name ?? 'Provider').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'Provider';
-          return { status: 200, data: catalogWorkbook(db, records, providerId), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName: base + '-catalog.xlsx' };
+          return { status: 200, data: catalogWorkbook(db, records, providerId, templateIssues(providerId)), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName: base + '-catalog.xlsx' };
         }
         const review=search.get('kind')==='review';
         if(review && (catalogBusy.has(providerId)||db.listWorkspaceRuns(providerId).some(row=>crawls.has(String(row.id)))))

@@ -1884,11 +1884,51 @@ function workbookBrowser(root, book) {
   search.oninput=draw;
   draw();
 }
+// Use AI templates (including rules imported from a file) as extra checks.
+function templateRuleSettings(root){
+  const section=panel('Your template rules',root);
+  section.id='template-rules';
+  section.append(el('p','Turn on a template to check every scan against its required details. Anything missing shows on Quality and stays on hold.'));
+  const list=el('div',undefined,'template-rule-list');
+  section.append(list);
+  const show=(templates)=>{
+    if(!list.isConnected)return;
+    list.replaceChildren();
+    if(!templates.length){
+      const empty=el('p','No templates yet. ');
+      const link=el('a','Make rules from a file');link.href='#recipes';
+      empty.append(link,document.createTextNode(' on AI templates, then turn them on here.'));
+      list.append(empty);return;
+    }
+    for(const t of templates){
+      const row=el('div',undefined,'template-rule');
+      const label=el('label',undefined,'check-row');
+      const box=el('input');box.type='checkbox';box.checked=t.enabled;
+      box.disabled=!t.checks.length;
+      label.append(box,el('span','Check scans against “'+t.name+'”'));
+      row.append(label);
+      const notes=[];
+      if(t.checks.length)notes.push('Checks '+t.checks.map(c=>c.label.toLowerCase()).join(', ')+'.');
+      if(t.unchecked.length)notes.push((t.checks.length?'Not checked automatically: ':'None of its required details match catalog fields, so it cannot check scans: ')+t.unchecked.map(f=>f.replace(/_/g,' ')).join(', ')+'.');
+      if(!t.checks.length&&!t.unchecked.length)notes.push('This template has no required details to check.');
+      row.append(el('p',notes.join(' '),'field-note'));
+      box.addEventListener('change',()=>run(async()=>{
+        box.disabled=true;
+        try{show((await api('rule-checks','PUT',{recipeId:t.id,enabled:box.checked})).templates);notify(box.checked?'Scans are now checked against “'+t.name+'”.':'Stopped checking against “'+t.name+'”.');}
+        catch(e){box.checked=!box.checked;box.disabled=false;throw e;}
+      }));
+      list.append(row);
+    }
+  };
+  list.append(el('p','Loading templates…','muted'));
+  run(async()=>show((await api('rule-checks')).templates));
+}
 function model(root) {
   const defaults=panel('Automatic checks',root);defaults.append(el('p','Every scan is checked automatically. Results stay on hold until you review them.'));
   const checks=el('details',undefined,'catalog-advanced');
   checks.append(el('summary','See how each check works'));defaults.append(checks);
   for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));checks.append(row);}
+  templateRuleSettings(root);
 
   const p = panel('Field guide', root);
   p.append(
@@ -1975,6 +2015,28 @@ function quality(root) {
     results.append(button('Download quality report',()=>download(report,'catalog-quality.json')));
   };
   section.append(button('Run quality checks',async()=>show(await api('catalog/quality?providerId='+encodeURIComponent(owner)))));
+  // The slot belongs to this render only; a later render replaces it.
+  const slot=el('div');root.append(slot);
+  run(async()=>{
+    const {templates,issues}=await api('rule-checks?providerId='+encodeURIComponent(owner));
+    if(providerId!==owner||!slot.isConnected)return;
+    const on=templates.filter(t=>t.enabled);
+    if(!on.length&&!templates.length)return;
+    const box=panel('Your template rules',slot);
+    box.id='template-results';
+    const settings=el('a',on.length?'Change which templates are checked':'Choose templates to check');settings.href='#model';
+    if(!on.length){box.append(el('p','Your templates are not used as checks yet.'),settings);return;}
+    box.append(el('p','Checked against '+on.map(t=>'“'+t.name+'”').join(', ')+'. '+(issues.length?issues.length+' missing detail'+(issues.length===1?'':'s')+'.':'Nothing missing.')));
+    const records=new Map(state.records.map(r=>[r.id,r]));
+    if(issues.length)table(['Record','Detail','What to check'],issues.slice(0,100).map(i=>{
+      const record=records.get(i.recordId);
+      const link=el('a',record?.fields.name??'Unknown record','quality-record');
+      if(record)link.href='#catalog/'+record.kind+'/'+i.recordId+'?tab=details';
+      return [link,i.field.replace(/[._]/g,' '),i.message];
+    }),box);
+    if(issues.length>100)box.append(el('p','Showing the first 100. Download Excel for everything.','field-note'));
+    box.append(settings);
+  });
   if(state.automaticCatalog?.quality?.state==='completed')run(async()=>show(await api('catalog/quality/latest?providerId='+encodeURIComponent(owner)),true));
   else section.append(el('p','The next completed crawl will create and check its catalog automatically. You can also recheck existing records here.','muted'));
 }

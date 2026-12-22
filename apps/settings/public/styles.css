@@ -326,6 +326,13 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
   body.printing-summary .summary-text { max-height: none; overflow: visible; border: 0; background: none; padding: 0; }
 }
 
+/* ---------- Template rules ---------- */
+.template-rule-list { display: grid; gap: 10px; }
+.template-rule { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface); }
+.template-rule .check-row { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.template-rule .check-row input { width: 18px; height: 18px; flex: none; }
+.template-rule .field-note { margin: 6px 0 0 28px; }
+
 /* ---------- Compare with previous scan ---------- */
 .change-flag {
   align-self: flex-start; padding: 4px 10px; border: 1px solid var(--rule-strong); border-radius: 4px;

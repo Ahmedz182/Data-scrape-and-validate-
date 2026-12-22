@@ -91,7 +91,7 @@ const address = (location: Record<string, unknown>) => {
 const times = (v: unknown) => Array.isArray(v) ? v.map((t) => { const o = obj(t); return [text(o.days ?? o.day), [o.start ?? o.startTime, o.end ?? o.endTime].filter(Boolean).join('–')].filter(Boolean).join(' '); }).filter(Boolean).join('; ') : text(v);
 const status = (r: Records[number]) => r.effectiveDiscarded ? 'Archived' : r.expired ? 'Ended' : r.onHold || r.effectiveHold ? 'On hold' : 'Approved';
 
-export function catalogWorkbook(db: Storage, records: Records, providerId: string) {
+export function catalogWorkbook(db: Storage, records: Records, providerId: string, extraIssues: { recordId: string; field: string; message: string }[] = []) {
   const byId = new Map(records.map((r) => [r.id, r]));
   const provider = byId.get(providerId)!;
   const live = records.filter((r) => !r.effectiveDiscarded);
@@ -110,7 +110,7 @@ export function catalogWorkbook(db: Storage, records: Records, providerId: strin
       ['Description', text(provider.fields.description)],
       ['Locations', locations.length], ['Programs', offerings.length], ['Sessions', sessions.length],
       ['On hold for review', live.filter((r) => r.kind !== 'provider' && (r.onHold || r.effectiveHold)).length],
-      ['Problems to fix', quality.errors], ['Details to check', quality.reviewItems],
+      ['Problems to fix', quality.errors], ['Details to check', quality.reviewItems + extraIssues.length],
       ['Last scan', report?.finishedAt ? new Date(report.finishedAt).toISOString().slice(0, 16).replace('T', ' ') : ''],
       ['Downloaded', new Date().toISOString().slice(0, 16).replace('T', ' ')],
       ['Note', 'Includes records still on hold. Confirm dates, prices and availability before publishing.']
@@ -131,7 +131,7 @@ export function catalogWorkbook(db: Storage, records: Records, providerId: strin
         return [name(s.offeringId), text(s.fields.name), name(s.locationId), text(s.fields.start_date), text(s.fields.end_date), times(s.fields.timeslots), ages(s.fields.age_range),
           p.baseCost as Cell, text(p.currency), text(s.fields.availability), status(s), text(s.fields.source_url), s.id];
       }) },
-    { name: 'Checks', headers: ['Record', 'Type', 'Severity', 'Detail', 'Finding', 'Record ID'], rows: quality.issues.map((i) => {
+    { name: 'Checks', headers: ['Record', 'Type', 'Severity', 'Detail', 'Finding', 'Record ID'], rows: [...quality.issues, ...extraIssues.map((i) => ({ ...i, severity: 'review' as const }))].map((i) => {
       const r = byId.get(i.recordId);
       return [text(r?.fields.name), ({ provider: 'Provider', location: 'Location', offering: 'Program', session: 'Session' } as Record<string, string>)[r?.kind ?? ''] ?? '',
         i.severity === 'error' ? 'Problem to fix' : 'Check', i.field, i.message, i.recordId];
