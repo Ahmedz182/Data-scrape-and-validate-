@@ -13,11 +13,29 @@ import type {openStorage,openSnapshots} from '../../../packages/storage/src/inde
 import {buildAutomaticCatalog,proposalFields,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
+// Compare-with-last-scan support. Values are kept whole (for "use new value") but
+// skipped when very large so reports stay small.
+const IGNORED=new Set(['raw_extraction','source_url']);
+const sameValue=(a:unknown,b:unknown)=>JSON.stringify(a??null)===JSON.stringify(b??null);
+export type FieldChange={field:string;before:unknown;after:unknown};
+export function fieldChanges(before:Record<string,unknown>,after:Record<string,unknown>,keys:Iterable<string>):FieldChange[]{
+ const out:FieldChange[]=[];
+ for(const field of new Set(keys)){
+  if(IGNORED.has(field)||sameValue(before[field],after[field]))continue;
+  if(JSON.stringify(before[field]??null).length+JSON.stringify(after[field]??null).length>40_000)continue;
+  out.push({field,before:before[field]??null,after:after[field]??null});
+ }
+ return out;
+}
+export type ScanChanges={compared:boolean;added:{id:string;kind:string;name:string}[];updated:{id:string;kind:string;name:string;fields:FieldChange[]}[];differs:{id:string;kind:string;name:string;version:number;fields:FieldChange[]}[];missing:{id:string;kind:string;name:string}[]};
 export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>,crawlRunId:string|null=null){
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
  const report={scheduleReview:[] as NonNullable<CatalogPlan["scheduleReview"]>,crawlRunId,defaultsHash:appDefaults.hash,type:'automatic-catalog-report-v1',id:randomUUID(),providerId,asOfDate:localCalendarDate(),expiredSessionsSkipped:0,expiredOfferingsSkipped:0,sourcesRead:0,reasonCode:null as string|null,startedAt:Date.now(),finishedAt:null as number|null,stage:'extracting',geocoding:null as GeocodingReport|null,quality:{state:'pending',reportHash:null as string|null,checkedAt:null as number|null,records:0,errors:0,reviewItems:0},state:'running',method:'pending',created:0,reused:0,updated:0,needsReview:0,skipped:0,warnings:[] as string[],records:[] as {id:string;kind:string;created:boolean}[]};
+ const earlier=db.listCatalogRecords(providerId,localCalendarDate()).filter(r=>r.kind!=='provider'&&!r.effectiveDiscarded&&!r.expired&&r.fields.raw_extraction);
+ const changes:ScanChanges={compared:earlier.length>0,added:[],updated:[],differs:[],missing:[]};
+ Object.assign(report,{changes});
  const save=()=>db.saveConfiguration(createConfigurationSnapshot(report));
  save();onStage?.(report.stage);
  try{
@@ -98,11 +116,21 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
        onHold:true,reason:'Updated automatic draft from saved pages'});
      result={record:saved,created:false};
      report.updated++;
+     const diff=fieldChanges(previous.fields,saved.fields,[...Object.keys(previous.fields),...Object.keys(saved.fields)]);
+     if(diff.length&&changes.updated.length<200)changes.updated.push({id:saved.id,kind:p.kind,name:String(saved.fields.name),fields:diff});
+   }
+   if(result.created&&changes.compared&&changes.added.length<200)changes.added.push({id:result.record.id,kind:p.kind,name:String(fields.name)});
+   if(!result.created&&result.record.version===previous.version){
+    const diff=fieldChanges(result.record.fields,fields,Object.keys(p.fields));
+    if(diff.length&&changes.differs.length<200)changes.differs.push({id:result.record.id,kind:p.kind,name:String(result.record.fields.name),version:result.record.version,fields:diff});
    }
    parents.set(p.key,result.record.id);report[result.created?'created':'reused']++;report.records.push({id:result.record.id,kind:p.kind,created:result.created});
    if(p.gaps.length)report.needsReview++;
    if(!result.created&&Object.entries(p.fields).some(([key,value])=>JSON.stringify(result.record.fields[key])!==JSON.stringify(value)))report.warnings.push('Existing '+p.kind+' “'+String(p.fields.name)+'” was preserved; compare the current source before editing.');
   }
+  const seenNow=new Set(report.records.map(r=>r.id));
+  for(const old of earlier)if(!seenNow.has(old.id)&&changes.missing.length<200)changes.missing.push({id:old.id,kind:old.kind,name:String(old.fields.name)});
+  if(!plan.proposals.length)changes.missing=[];
   report.warnings=[...new Set(report.warnings)].slice(0,100);
   report.reasonCode=plan.proposals.length?null:captures.length?'mapping_required':'no_readable_sources';
   if(!captures.length)report.warnings.push('Automatic extraction ran, but there were no readable saved pages to map. Check crawl failures or import an authorized saved source.');

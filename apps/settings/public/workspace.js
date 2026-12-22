@@ -1,6 +1,7 @@
 import { createDiscoveryUI } from './discovery.js';
 import { createCatalogUI } from './catalog.js';
 import { createHomeUI } from './home.js';
+import { renderComparison } from './compare.js';
 import { request, notify, initializeConnections } from './app.js';
 const $ = (s) => document.querySelector(s);
 const routes = {
@@ -609,6 +610,7 @@ function sources(root) {
   }));
   if(report)recovery.append(button('Download scan report',()=>download(report,'catalog-extraction-report.json')));
   if(report?.quality?.state!=='completed')draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
+  if (state.comparison) renderComparison(root, state.comparison, { el, button, api, refresh, notify, providerId });
   const crawl = panel('Scan history', root);
   if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested pages saved across all scans · '+state.coverage.unread+' unread','field-note'));
   crawl.classList.add('crawl-progress');

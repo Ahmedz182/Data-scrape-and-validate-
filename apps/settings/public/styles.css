@@ -299,6 +299,28 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 .how-it-works strong { font-size: 15px; }
 .how-it-works span { font-size: 14px; line-height: 1.55; color: var(--muted); }
 
+/* ---------- Compare with previous scan ---------- */
+.change-flag {
+  align-self: flex-start; padding: 4px 10px; border: 1px solid var(--rule-strong); border-radius: 4px;
+  background: var(--surface); color: var(--ink-2); font-size: 13px; font-weight: 600; text-align: left;
+}
+.change-flag:hover { border-color: var(--action); color: var(--action); }
+.change-flag.has-differs { border-color: #e2c23d; background: #fff8d6; color: var(--mark-ink); }
+.compare-summary { font-weight: 600; }
+.compare-group { margin-top: 14px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.compare-group > summary { font-weight: 650; font-size: 15px; }
+.compare-card { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--surface); }
+.compare-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.compare-card-head a { font-weight: 650; overflow-wrap: anywhere; }
+.compare-table table { min-width: 0 !important; }
+.compare-table td { vertical-align: top; overflow-wrap: anywhere; }
+.compare-table td:first-child { width: 22%; font-weight: 600; }
+.compare-old { color: var(--muted); }
+.compare-new { background: #fff8d6; }
+.compare-card .actions { margin-top: 10px; }
+.compare-list { margin: 8px 0 0; padding-left: 18px; }
+.compare-list li { margin: 4px 0; }
+
 /* ---------- Website scans, quality, review, discovery, recipes ---------- */
 .rescan { border-block: 1px solid var(--rule); padding: 14px 0; }
 .rescan > summary { font-weight: 650; color: var(--action); }

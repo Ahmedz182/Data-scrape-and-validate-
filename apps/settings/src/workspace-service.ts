@@ -25,6 +25,7 @@ import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { compareReviewValues } from './review-comparison.js';
 import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js';
+import { workspaceSettings } from './workspace-settings.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -96,6 +97,29 @@ export function createWorkspaceService(options: {
   const extractions = new Map<string, Task>();
   const adapters = new Map<string, ReturnType<typeof createProviderAdapter>>();
   let ruleImportBusy = false;
+  // Held records that passed every automatic check and need no human decision.
+  const readyToApprove = (providerId: string) => {
+    const records = db.listCatalogRecords(providerId, localCalendarDate());
+    // The click itself is the person's source confirmation, so only that item is set aside.
+    const flagged = new Set(auditCatalog(records).issues.filter((i) => i.code !== 'confirmation_required').map((i) => i.recordId));
+    for (const id of ruleFlagged(providerId)) flagged.add(id);
+    const open = scanComparison(providerId);
+    for (const d of (open?.differs ?? []) as { id: string }[]) flagged.add(d.id);
+    return records.filter((r) => r.onHold && !r.effectiveDiscarded && !r.expired && !flagged.has(r.id));
+  };
+  let ruleFlagged = (_providerId: string): string[] => [];
+  const dismissedChanges = workspaceSettings(db, 'workspace-dismissed-changes-v1', { reports: {} as Record<string, string[]> });
+  // The latest scan's comparison, minus differences already handled: a record
+  // edited since the scan (version moved on) or dismissed with "Keep mine".
+  const scanComparison = (providerId: string) => {
+    const report = db.latestCatalogExtraction(providerId);
+    const changes = report?.changes;
+    if (!report || !changes?.compared) return null;
+    const records = new Map(db.listCatalogRecords(providerId).map((r) => [r.id, r]));
+    const dismissed = new Set(dismissedChanges.read().reports[report.id] ?? []);
+    const differs = (changes.differs as { id: string; version: number }[]).filter((d) => records.get(d.id)?.version === d.version && !dismissed.has(d.id));
+    return { reportId: report.id, finishedAt: report.finishedAt ?? null, added: changes.added, updated: changes.updated, missing: (changes.missing as { id: string }[]).filter((m) => records.has(m.id) && !records.get(m.id)!.effectiveDiscarded), differs };
+  };
   const snapshots = () => {
     if (!options.snapshots) throw new Error('Snapshots are unavailable');
     return options.snapshots;
@@ -420,7 +444,9 @@ export function createWorkspaceService(options: {
             counts: { locations: count('location'), offerings: count('offering'), sessions: count('session') },
             onHold: live.filter((r) => r.onHold).length,
             updatedAt: Math.max(0, ...mine.map((r) => Number(r.updatedAt) || 0)),
-            scan: scanStatus(p.id)
+            scan: scanStatus(p.id),
+            readyToApprove: readyToApprove(p.id).length,
+            changes: (() => { const c = scanComparison(p.id); return c ? { added: c.added.length, updated: c.updated.length, differs: c.differs.length, missing: c.missing.length } : null; })()
           };
         });
         const rank = (p: (typeof providers)[number]) => Math.max(p.scan.startedAt ?? 0, p.updatedAt);
@@ -458,6 +484,7 @@ export function createWorkspaceService(options: {
             : [],
           coverage:providerId?db.crawlCoverage(providerId):null,
           automaticCatalog: providerId ? db.latestCatalogExtraction(providerId) : null,
+          comparison: providerId ? scanComparison(providerId) : null,
           automaticCatalogActive:providerId?catalogBusy.has(providerId):false,
           sources: providerId ? db.listPages(providerId) : [],
           extractionJobs: providerId
@@ -492,6 +519,38 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/catalog/history')
         return respond(db.catalogHistory(id.parse(search.get('id'))));
+      if (method === 'POST' && path === '/api/workspace/catalog/approve-ready') {
+        const input = z.strictObject({ providerId: z.uuid(), consent: z.literal(true) }).parse(body);
+        let approved = 0;
+        for (const record of readyToApprove(input.providerId)) {
+          db.saveCatalogRecord({ id: record.id, kind: record.kind, providerId: input.providerId, locationId: record.locationId, offeringId: record.offeringId,
+            satelliteIds: record.satelliteIds, fields: record.fields, expectedVersion: record.version, onHold: false, reason: 'Approved in bulk: confirmed by the reviewer, no other issues' });
+          approved++;
+        }
+        const left = db.listCatalogRecords(input.providerId, localCalendarDate()).filter((r) => r.onHold && !r.effectiveDiscarded && !r.expired).length;
+        return respond({ approved, stillOnHold: left });
+      }
+      if (method === 'POST' && path === '/api/workspace/scan/compare') {
+        // "Use new value" applies what the latest scan found to a record you kept;
+        // "Keep mine" hides that difference. Applied records go back on hold.
+        const input = z.strictObject({ providerId: z.uuid(), recordId: z.uuid(), action: z.enum(['use_new', 'keep']) }).parse(body);
+        const comparison = scanComparison(input.providerId);
+        const entry = (comparison?.differs as { id: string; version: number; fields: { field: string; after: unknown }[] }[] | undefined)?.find((d) => d.id === input.recordId);
+        if (!comparison || !entry) throw new Error('This difference is no longer open. The record may have changed since the scan.');
+        if (input.action === 'keep') {
+          const value = dismissedChanges.read();
+          const reports: Record<string, string[]> = { ...value.reports, [comparison.reportId]: [...(value.reports[comparison.reportId] ?? []), entry.id] };
+          value.reports = Object.fromEntries(Object.entries(reports).slice(-50));
+          dismissedChanges.write(value);
+          return respond({ kept: true });
+        }
+        const record = db.listCatalogRecords(input.providerId).find((r) => r.id === entry.id)!;
+        const fields = { ...record.fields };
+        for (const change of entry.fields) { if (change.after === null) delete fields[change.field]; else fields[change.field] = change.after as never; }
+        const saved = db.saveCatalogRecord({ id: record.id, kind: record.kind, providerId: input.providerId, locationId: record.locationId, offeringId: record.offeringId,
+          satelliteIds: record.satelliteIds, fields, expectedVersion: record.version, onHold: true, reason: 'Used values found in the latest website scan' });
+        return respond({ record: saved });
+      }
       if (method === 'POST' && path === '/api/workspace/rules/import') {
         // Reads a rules file locally, then asks the chosen AI connection to draft a
         // template. Returns a draft only; saving goes through the recipes endpoint.

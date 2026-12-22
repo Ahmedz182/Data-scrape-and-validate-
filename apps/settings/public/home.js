@@ -1,3 +1,4 @@
+import { changeSummary } from './compare.js';
 // Home: one box to scan a website, live progress, and every provider with the one
 // next step that matters. Scans run the whole pipeline on their own: reading pages
 // and booking links, building the catalog, looking up addresses, checking quality.
@@ -196,6 +197,16 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
       if (s.finishedAt) parts.push('scanned ' + new Date(s.finishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
       if (parts.length) node.append(el('p', parts.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.', 'provider-meta'));
     }
+    if (provider.changes && s.phase === 'ready') {
+      const c = provider.changes;
+      const summary = changeSummary(c);
+      if (summary) {
+        const changed = el('button', 'Since last scan: ' + summary, 'change-flag' + (c.differs ? ' has-differs' : ''));
+        changed.type = 'button';
+        changed.addEventListener('click', () => openProvider(provider.id, '#sources'));
+        node.append(changed);
+      }
+    }
     const checks = (s.toCheck ?? 0) + (s.schedulesToCheck ?? 0);
     if (checks) {
       const flag = el('button', plural(checks, 'detail') + ' to check', 'check-flag');
@@ -206,7 +217,16 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
 
     const buttons = el('div', undefined, 'provider-actions');
     const scanAgain = (cls) => action(s.phase === 'new' ? 'Scan website' : 'Scan again', () => scan(home, provider.website, ''), cls);
-    if (s.phase === 'ready') buttons.append(link('See programs', '#catalog/provider/' + provider.id, 'primary'), reviewButton(provider.id, provider.name), scanAgain('secondary'));
+    if (s.phase === 'ready' && provider.readyToApprove) {
+      const n = provider.readyToApprove;
+      buttons.append(action('Approve ' + plural(n, 'ready record'), async () => {
+        if (!confirm('Approve ' + plural(n, 'record') + ' with no problems found? By approving you confirm they match the website. Records with anything else to check stay on hold.')) return;
+        const result = await api('catalog/approve-ready', 'POST', { providerId: provider.id, consent: true });
+        notify(plural(result.approved, 'record') + ' approved.' + (result.stillOnHold ? ' ' + result.stillOnHold + ' still need a look.' : ''));
+        await refresh();
+      }, 'primary'));
+    }
+    if (s.phase === 'ready') buttons.append(link('See programs', '#catalog/provider/' + provider.id, provider.readyToApprove ? 'secondary' : 'primary'), reviewButton(provider.id, provider.name), scanAgain('secondary'));
     else if (s.phase === 'paused') buttons.append(action('Continue', () => control(provider, 'start'), 'primary'), scanAgain('secondary'));
     else if (s.phase === 'interrupted') buttons.append(action('Finish scan', async () => { notify('Finishing with the pages already read…'); await api('catalog/extract', 'POST', { providerId: provider.id, consent: true }); await refresh(); }, 'primary'), scanAgain('secondary'));
     else buttons.append(scanAgain('primary'));

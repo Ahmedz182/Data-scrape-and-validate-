@@ -56,3 +56,25 @@ it('says when a website could not be read and when a scan was stopped', async ()
     await env.close();
   }
 });
+
+it('approves only held records that passed every check', async () => {
+  const env = await workspaceFixture(async (url) => url.endsWith('/robots.txt') ? new Response('User-agent: *\nAllow: /') : new Response(page, { headers: { 'content-type': 'text/html' } }));
+  try {
+    const started = (await env.call('collect', 'POST', { url: 'orchard.example', consent: true })).data;
+    const home = await waitFor(async () => (await env.call('home')).data, (h) => h.providers[0].scan.phase === 'ready');
+    const ready = home.providers[0].readyToApprove;
+    expect(ready).toBeGreaterThan(0);
+    const records = env.db.listCatalogRecords(started.providerId);
+    const flagged = new Set((await env.call('catalog/quality?providerId=' + started.providerId)).data.issues.filter((i: { code: string }) => i.code !== 'confirmation_required').map((i: { recordId: string }) => i.recordId));
+    expect(ready).toBe(records.filter((r) => r.onHold && !flagged.has(r.id)).length);
+    expect((await env.call('catalog/approve-ready', 'POST', { providerId: started.providerId })).status).toBe(400);
+    const result = (await env.call('catalog/approve-ready', 'POST', { providerId: started.providerId, consent: true })).data;
+    expect(result.approved).toBe(ready);
+    const after = env.db.listCatalogRecords(started.providerId);
+    for (const record of after) expect(record.onHold).toBe(flagged.has(record.id));
+    expect(result.stillOnHold).toBe(after.filter((r) => r.onHold).length);
+    expect((await env.call('home')).data.providers[0].readyToApprove).toBe(0);
+  } finally {
+    await env.close();
+  }
+});

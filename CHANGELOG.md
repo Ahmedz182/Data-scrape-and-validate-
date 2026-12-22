@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Compare a re-scan with the earlier data: each scan now records what was added, refreshed, not found, and where the website disagrees with a record you kept, with old and new values side by side. "Use new value" applies the found values (record goes back on hold); "Keep mine" hides the difference. Home shows a "Since last scan" summary.
+- Approve in bulk: one click approves held records with no problems found (the click is the reviewer's source confirmation); anything with another issue or an open scan difference stays on hold.
 - Make rules from a file: upload an Excel workbook (every sheet), Word, Markdown, text, CSV or PDF on AI templates. The file is read locally (bounded ZIP/XML reader, no new dependencies; PDFs via the document reader), its text goes to the chosen AI connection only after consent, and the result opens as a draft template to check before saving. Long files are sent in parts within the connection's call limit.
 - Plain language on the optional tools: AI templates, AI tasks, Find missing records and Data rules explain what they are for, hide expert settings under Advanced, and show friendly statuses (Waiting to start, Done, Read, Not read) instead of internal states.
 - Add a one-click Home screen: paste a website and press Scan. Reading pages and booking links, finding programs, looking up addresses and checking quality all run on their own, with live progress steps. Each provider card shows one plain status and the next step (See programs, Continue, Finish scan or Scan again). Backed by a new `/api/workspace/home` summary endpoint with tests.
