@@ -128,7 +128,7 @@ export function createSettingsServer(options: {
         const chunks: Buffer[] = []; let bytes = 0;
         for await (const chunk of req) {
           bytes += chunk.length;
-          if (bytes > (url.pathname.startsWith('/api/workspace/') ? 524_288 : 32_768)) { send(413, { error: 'request_too_large' }); return; }
+          if (bytes > (url.pathname === '/api/workspace/rules/import' ? 11_300_000 : url.pathname.startsWith('/api/workspace/') ? 524_288 : 32_768)) { send(413, { error: 'request_too_large' }); return; }
           chunks.push(chunk);
         }
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');

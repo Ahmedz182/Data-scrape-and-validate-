@@ -24,6 +24,7 @@ import { discoverStructuredData } from '../../../packages/crawler/src/structured
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { compareReviewValues } from './review-comparison.js';
+import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -94,6 +95,7 @@ export function createWorkspaceService(options: {
   };
   const extractions = new Map<string, Task>();
   const adapters = new Map<string, ReturnType<typeof createProviderAdapter>>();
+  let ruleImportBusy = false;
   const snapshots = () => {
     if (!options.snapshots) throw new Error('Snapshots are unavailable');
     return options.snapshots;
@@ -490,6 +492,35 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/catalog/history')
         return respond(db.catalogHistory(id.parse(search.get('id'))));
+      if (method === 'POST' && path === '/api/workspace/rules/import') {
+        // Reads a rules file locally, then asks the chosen AI connection to draft a
+        // template. Returns a draft only; saving goes through the recipes endpoint.
+        const input = z.strictObject({
+          fileName: z.string().trim().min(1).max(255),
+          data: z.string().min(1).max(Math.ceil(RULE_FILE_LIMIT / 3) * 4 + 4).regex(/^[A-Za-z0-9+/]+=*$/),
+          profileId: z.string().min(1).max(200),
+          consent: z.literal(true)
+        }).parse(body);
+        const selected = db.listProviderProfiles().find((entry) => entry.profile.id === input.profileId);
+        if (!selected?.profile.enabled) throw new Error('Choose an AI connection that is turned on in Settings.');
+        if (ruleImportBusy) throw new Error('Another file is being read. Wait for it to finish, then try again.');
+        ruleImportBusy = true;
+        try {
+          const bytes = Buffer.from(input.data, 'base64');
+          const document = await readRuleDocument(input.fileName, bytes, options.documentRuntime);
+          const adapter = createProviderAdapter(selected.profile, { ...options.dependencies, environment: options.environment });
+          const result = await draftRules(input.fileName, document, adapter, { maxCalls: adapter.usage().maxCalls });
+          return respond({
+            ...result,
+            fileName: input.fileName,
+            kind: document.kind,
+            characters: document.text.length,
+            sheets: document.sheets.map((sheet) => ({ name: sheet.name, rows: sheet.rows.length }))
+          });
+        } finally {
+          ruleImportBusy = false;
+        }
+      }
       if (method === 'PUT' && path === '/api/workspace/recipes') {
         const input = z
           .strictObject({

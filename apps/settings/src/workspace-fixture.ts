@@ -33,7 +33,14 @@ export async function workspaceFixture(
         calls++;
         const data = JSON.parse(JSON.parse(String(init?.body)).input).data;
         extractionTargets.push(structuredClone(data.target ?? null));
-        const facts = {
+        // Rule imports ask for a template; answer from the rows that were sent.
+        const facts = data.recordKey === 'rule-import' ? { facts: [{
+          recordKey: 'rule-import', fieldPath: 'template', status: 'inferred', confidence: null, evidence: [],
+          value: { name: 'Imported rules', fields: String(data.sources[0].text).split('\n').filter((line: string) => line.includes(' | ') && !line.startsWith('Field')).map((line: string) => {
+            const [name, instruction, required] = line.split(' | ');
+            return { name, type: 'string', required: required === 'Yes', instruction, allowGuess: false };
+          }) }
+        }] } : {
           facts: [
             {
               recordKey: data.recordKey,

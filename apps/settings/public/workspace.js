@@ -786,6 +786,66 @@ function sources(root) {
     );
   }
 }
+// Import rules from any document: the file is read on this computer, its text goes
+// to the chosen AI connection, and the answer opens as a draft template to check.
+function ruleImport(root) {
+  const box = panel('Make rules from a file', root);
+  box.classList.add('rule-import');
+  box.append(el('p', 'Upload your rules as an Excel workbook (every sheet is read), Word, Markdown, text, CSV or PDF file. The AI turns them into a template you can check and change before saving.'));
+  const connections = profiles.filter((p) => p.profile.enabled);
+  if (!connections.length) {
+    const link = el('a', 'Add an AI connection in Settings', 'secondary');
+    link.href = '#connections';
+    box.append(el('p', 'You need an AI connection first.', 'field-note'), link);
+    return;
+  }
+  const form = el('form', undefined, 'work-form rule-import-form');
+  const fileLabel = el('label', 'Rules file');
+  const file = el('input');
+  Object.assign(file, { type: 'file', name: 'rulesFile', accept: '.xlsx,.xlsm,.docx,.md,.markdown,.txt,.csv,.pdf' });
+  fileLabel.append(file);
+  form.append(fileLabel);
+  const connection = select(form, 'AI connection', 'ruleProfileId', connections.map((p) => [p.profile.id, p.profile.id + ' · ' + p.profile.model]));
+  const go = el('button', 'Make rules', 'primary');
+  go.type = 'submit';
+  const status = el('p', '', 'field-note');
+  status.setAttribute('role', 'status');
+  form.append(go, status);
+  box.append(form, el('p', 'Files up to 8 MB. PDFs need the document reader, which you can turn on in Settings.', 'field-note'));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(async () => {
+      const chosen = file.files[0];
+      if (!chosen) throw new Error('Choose a rules file first.');
+      if (chosen.size > 8 * 1024 * 1024) throw new Error('Choose a file smaller than 8 MB.');
+      if (!confirm('The text of “' + chosen.name + '” will be sent to ' + connection.value + ' to draft the rules. This uses your AI account. Continue?')) return;
+      go.disabled = true;
+      go.textContent = 'Reading the file…';
+      status.textContent = 'Reading the file and asking the AI. Large files can take a minute.';
+      try {
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+          reader.onerror = () => reject(new Error('The file could not be opened. Try choosing it again.'));
+          reader.readAsDataURL(chosen);
+        });
+        const result = await api('rules/import', 'POST', { fileName: chosen.name, data, profileId: connection.value, consent: true });
+        recipeId = '';
+        editing = result.draft;
+        const count = result.draft.rules.length;
+        const sheets = result.sheets.length > 1 ? ' from ' + result.sheets.length + ' sheets' : '';
+        render();
+        notify(count + (count === 1 ? ' rule' : ' rules') + ' drafted' + sheets + '. Check them below, then press Save template.' +
+          (result.complete ? '' : ' Only part of a long file was read; raise the connection’s call limit in Settings to read more.'));
+        document.querySelector('.recipe-fields')?.closest('.work-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } finally {
+        go.disabled = false;
+        go.textContent = 'Make rules';
+        status.textContent = '';
+      }
+    });
+  });
+}
 function recipes(root) {
   const p = panel('Templates', root);
   p.append(
@@ -814,10 +874,11 @@ function recipes(root) {
     ]),
     p
   );
+  ruleImport(root);
   if (!editing) return;
   const e = editing,
     f = el('form', undefined, 'work-form'),
-    editor = panel(e.name ? 'Edit template' : 'New template', root);
+    editor = panel(recipeId ? 'Edit template' : e.rules?.length ? 'Check the drafted template' : 'New template', root);
   editor.append(f);
   field(f, 'Template name', 'name', e.name ?? '', 'text', true);
   const targetKind = select(
