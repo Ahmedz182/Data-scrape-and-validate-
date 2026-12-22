@@ -29,6 +29,7 @@
   --r-control: 6px;
   --r-panel: 10px;
   --focus: 0 0 0 3px rgba(14, 94, 91, .28);
+  color-scheme: light dark;
   --font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-family: var(--font);
   font-size: 16px;
@@ -885,4 +886,57 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* ---------- Skip link ---------- */
+.skip-link {
+  position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 16px; border-radius: var(--r-control);
+  background: var(--mark); color: var(--ink); font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(0, 0, 0, .2);
+}
+.skip-link:focus { top: 12px; outline: none; box-shadow: var(--focus), 0 8px 20px rgba(0, 0, 0, .2); }
+main:focus { outline: none; }
+
+/* ---------- Dark mode: follows the computer's setting ----------
+   Same "proofreader's desk" idea on dark paper: highlighter yellow still marks
+   what needs a person. Light-only surfaces below are remapped to the tokens. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e3ebe9; --ink-2: #c2cfcc; --muted: #9aaca8; --faint: #77908b;
+    --paper: #0e1615; --surface: #16211f; --sunken: #1c2927; --rule: #293936; --rule-strong: #3a4e4a;
+    --pine: #0a2627; --pine-2: #113536;
+    --action: #48b8ad; --action-hover: #66cbc1; --action-tint: #15322e;
+    --mark: #ffd84d; --mark-soft: #342d12; --mark-ink: #f3dc8a;
+    --ok: #6fd39d; --ok-tint: #14301f; --bad: #ff8f80; --bad-tint: #3a1b17; --info: #95bce8; --info-tint: #16283c;
+    --focus: 0 0 0 3px rgba(72, 184, 173, .45);
+  }
+  .primary, .catalog-empty > a:not(.secondary), .catalog-list-heading a.primary { color: #04211e; }
+  /* Text on full highlighter yellow stays dark in both themes. */
+  .blocked, .catalog-status.held, .key-indicator.pending, .check-flag, .check-flag:hover, mark, .review-source-context mark, .skip-link { color: #2b2300; }
+  #feedback, .feedback { background: #e3ebe9; color: #0e1615; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
+  #feedback.error, .feedback.error { background: #ffb4a8; color: #2a0d09; }
+  dialog { background: var(--surface); }
+  dialog::backdrop, .summary-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  th, .catalog-history-item > summary { background: var(--sunken); }
+  td, .provider-facts, .readable-day, .readable-charge, .readable-source, .record-schedule > div, .record-source,
+  .record-collection-item, .record-charge { border-color: var(--rule); }
+  tbody tr:hover td, table tr:not(:first-child):hover td { background: var(--sunken); }
+  input:not([type=radio]):not([type=checkbox]):hover, select:hover, textarea:hover,
+  .secondary:hover:not(:disabled), .provider-picker span:hover, .mode-picker span:hover { border-color: var(--faint); }
+  .catalog-status.archived { background: #26302f; color: #a9b5b2; }
+  .catalog-status.expired { background: #33281c; color: #e3b98a; }
+  .catalog-notice, .record-review { background: var(--mark-soft); border-color: #6b5a1c; color: var(--mark-ink); }
+  .record-review li { color: var(--mark-ink); }
+  .catalog-expired-notice { background: #2e241a; color: #e8c49c; }
+  .effective-values td:nth-child(3) { background: var(--sunken); }
+  .history-comparison td:last-child { background: #15291f; }
+  .provider-picker input:checked + span, .mode-picker input:checked + span { background: var(--action-tint); }
+  .profile-button:hover { background: rgba(255, 255, 255, .06); }
+  .openai { background: #17322a; color: #8fd8b4; }
+  .claude { background: #36251c; color: #f0b892; }
+  .gemini { background: #1c2740; color: #a9c0f0; }
+  .google-maps-attribution { color: #b3bcbb; }
+  .provider-card.is-active { border-color: #2f6b64; }
+  .quality-record, .record-all-fields, .record-external { text-decoration-color: rgba(72, 184, 173, .45); }
+  #workspace input[type=password]::placeholder { color: var(--faint); }
+  img, svg { color-scheme: light; }
 }

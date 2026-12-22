@@ -24,7 +24,7 @@ it.skipIf(!enabled)('scans a pasted list of websites and sets an automatic re-sc
     await page.getByText('Scan many websites', { exact: true }).click();
     await page.getByRole('button', { name: 'Add to scan list', exact: true }).click();
     await page.getByText('Paste website addresses or choose a list first.').waitFor();
-    await page.getByLabel('Website addresses, one per line').fill('one.example\ntwo.example\nthree.example');
+    await page.getByLabel('List of websites, one per line').fill('one.example\ntwo.example\nthree.example');
     await page.getByRole('button', { name: 'Add to scan list', exact: true }).click();
     await page.getByText(/^3 websites added to the scan list\./).waitFor();
     // Two run at once; the third waits its turn.

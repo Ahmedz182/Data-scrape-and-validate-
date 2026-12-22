@@ -1957,6 +1957,8 @@ function model(root) {
   }
 }
 setInterval(()=>{for(const node of document.querySelectorAll('[data-crawl-elapsed]')){const elapsed=Number(node.dataset.crawlElapsed)+Math.max(0,Date.now()-Number(node.dataset.crawlAsOf));node.textContent=(node.dataset.crawlInterrupted==='true'?'≥ ':'')+crawlDurationText(elapsed);}},1000);
+// The skip link moves focus without touching the hash, which drives the screens.
+document.querySelector('[data-skip]')?.addEventListener('click',(event)=>{event.preventDefault();const main=document.getElementById('main');main.focus();main.scrollIntoView();});
 window.addEventListener('hashchange', () => run(navigate));
 await navigate();
 // Poll only while work is active, and preserve forms and detailed review state.

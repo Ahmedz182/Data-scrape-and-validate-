@@ -31,6 +31,50 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
   let draft = { url: '', name: '' };
   let timer = null;
 
+  // ---- Finish alerts: in-app message always; tab title count and a desktop
+  // notification (if turned on) while this tab is in the background.
+  const lastPhase = new Map();
+  const baseTitle = document.title;
+  let unseen = 0;
+  const ALERT_KEY = 'scraper.finishAlerts';
+  const canNotify = () => typeof Notification !== 'undefined';
+  const alertsOn = () => canNotify() && Notification.permission === 'granted' && localStorage.getItem(ALERT_KEY) === 'on';
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; document.title = baseTitle; } });
+  function finished(provider) {
+    const s = provider.scan;
+    const body = s.phase === 'ready'
+      ? provider.name + ': ' + plural(provider.counts?.offerings ?? 0, 'program') + ' and ' + plural(provider.counts?.sessions ?? 0, 'session') + ' found.' + ((s.toCheck ?? 0) ? ' ' + plural(s.toCheck, 'detail') + ' to check.' : '')
+      : provider.name + ': ' + (STATUS[s.phase] ?? STATUS.failed)[0] + '.';
+    notify('Scan finished. ' + body);
+    if (document.hidden) {
+      unseen++;
+      document.title = '(' + unseen + ') Scan finished · ' + baseTitle;
+      if (alertsOn()) {
+        const note = new Notification('Scan finished', { body, tag: 'scan-' + provider.id });
+        note.onclick = () => { window.focus(); openProvider(provider.id); note.close(); };
+      }
+    }
+  }
+  function watch(providers) {
+    for (const p of providers) {
+      const before = lastPhase.get(p.id);
+      if (before && ACTIVE.has(before) && !ACTIVE.has(p.scan.phase) && p.scan.phase !== 'queued') finished(p);
+      lastPhase.set(p.id, p.scan.phase);
+    }
+  }
+  function alertToggle() {
+    if (!canNotify() || Notification.permission === 'denied') return null;
+    const on = alertsOn();
+    return action(on ? 'Turn off finish alerts' : 'Alert me when scans finish', async () => {
+      if (on) { localStorage.setItem(ALERT_KEY, 'off'); notify('Finish alerts are off.'); await refresh(); return; }
+      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Alerts are blocked by your browser. You will still see a message here when a scan finishes.');
+      localStorage.setItem(ALERT_KEY, 'on');
+      notify('You will get an alert when a scan finishes, even if this tab is in the background.');
+      await refresh();
+    }, 'text-button alert-toggle');
+  }
+
   const action = (text, run, cls = 'secondary') => {
     const b = el('button', text, cls);
     b.type = 'button';
@@ -90,7 +134,7 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     form.append(row, more);
     const bulk = el('details', undefined, 'home-name home-bulk');
     bulk.append(el('summary', 'Scan many websites'));
-    const listLabel = el('label', 'Website addresses, one per line');
+    const listLabel = el('label', 'List of websites, one per line');
     const list = el('textarea');
     Object.assign(list, { name: 'bulk', rows: 5, placeholder: 'sunrisekids.com\norchardarts.org\nbayswim.co.uk' });
     list.spellcheck = false;
@@ -157,8 +201,22 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     return plural(s.pagesRead, 'page') + ' read. Turning them into locations, programs and sessions…';
   }
 
+  // Pages a site refused: say whether Firecrawl can help, or what went wrong with it.
+  function blockedNote(s, home) {
+    if (!s.blockedPages) return '';
+    const pages = plural(s.blockedPages, 'page') + (s.blockedPages === 1 ? ' was' : ' were') + ' blocked by the website.';
+    if (s.firecrawlProblem === 'account_or_quota') return pages + ' Firecrawl refused the request too. Check your Firecrawl key or plan in Settings, then scan again.';
+    if (s.firecrawlProblem === 'unavailable') return pages + ' Firecrawl could not be reached. Try scanning again later.';
+    if (!home.firecrawl) return pages + ' Add a Firecrawl key in Settings to read blocked pages, then scan again.';
+    return pages + ' Firecrawl could not read them either.';
+  }
   function guidance(provider, home) {
     const s = provider.scan;
+    const blocked = blockedNote(s, home);
+    if (blocked && ['ready', 'nothing_found', 'unreachable'].includes(s.phase)) {
+      if (s.phase === 'ready') return blocked;
+      return (s.phase === 'unreachable' ? 'We could not open the website’s pages. ' : 'Some pages could not be read. ') + blocked;
+    }
     switch (s.phase) {
       case 'new': return 'Scan the website to collect its programs.';
       case 'queued': return 'On the scan list. It starts on its own when a slot is free.';
@@ -222,6 +280,7 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     node.append(facts(provider));
     const message = guidance(provider, home);
     if (message) node.append(el('p', message, 'provider-guidance'));
+    if (s.blockedPages && (!home.firecrawl || s.firecrawlProblem === 'account_or_quota')) node.append(link('Open Settings', '#connections', 'text-link'));
     if (s.phase === 'ready') {
       const parts = [];
       if (s.created || s.updated) parts.push(plural(s.created, 'new record') + (s.updated ? ', ' + s.updated + ' updated' : ''));
@@ -374,10 +433,15 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
       queueSection(root, home);
       if (home.queue?.length) schedule();
       const providers = home.providers.filter((p) => !p.archived);
+      watch(providers);
       const running = providers.filter((p) => ACTIVE.has(p.scan.phase));
       if (running.length) {
         const section = el('section', undefined, 'home-section');
-        section.append(el('h2', running.length === 1 ? 'Scanning now' : plural(running.length, 'scan') + ' running'));
+        const top = el('div', undefined, 'home-section-head');
+        top.append(el('h2', running.length === 1 ? 'Scanning now' : plural(running.length, 'scan') + ' running'));
+        const toggle = alertToggle();
+        if (toggle) top.append(toggle);
+        section.append(top);
         const grid = el('div', undefined, 'provider-grid');
         for (const p of running) grid.append(card(p, home));
         section.append(grid);

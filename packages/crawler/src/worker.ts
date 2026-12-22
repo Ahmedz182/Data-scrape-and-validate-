@@ -182,7 +182,7 @@ export async function processNextJob(
     let html = Buffer.from(body).toString('utf8');
     if (classifyPage(html).kind === 'blocked') {
       const replacement=usedFallback?null:await viaFallback();
-      if(!replacement)throw new Error('Access challenge');
+      if(!replacement)throw new Error('access_challenge');
       rawHash=hash=await snapshots.save(replacement);
       html=replacement.toString('utf8');
     }
@@ -200,7 +200,7 @@ export async function processNextJob(
           }
         );
         if (page.classification.kind === 'blocked')
-          throw new Error('Access challenge');
+          throw new Error('access_challenge');
         if (page.rendered) {
           rendered = true;
           finalUrl = page.url;

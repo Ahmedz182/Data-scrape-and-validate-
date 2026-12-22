@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Blocked pages: Home says how many pages a website blocked and what to do: add a Firecrawl key (with an "Open Settings" link), check the Firecrawl key or plan when Firecrawl refused, or try later when it was unreachable. Pages behind an access challenge are now recorded as `access_challenge`.
+- Finish alerts: a message on Home when a scan finishes; while the tab is in the background the tab title shows a count, and "Alert me when scans finish" adds a desktop notification.
+- Accessibility and dark mode: a "Skip to main content" link as the first Tab stop, and a dark theme that follows the computer's setting. A browser test checks WCAG AA text contrast on the main screens in both themes.
 - Template rules as checks: on Data rules, turn on any AI template (including rules made from a file) to check every scan against its required details. Fields are matched through the template's catalog mapping or by name (booking_url, "Ages"); anything that cannot be matched is listed as not checked automatically. Missing details show on Quality, count in Home's "to check", appear in the Excel Checks sheet, and keep the record out of bulk approval.
 - Download Excel: one workbook per provider with Summary, Locations, Programs, Sessions and Checks sheets, bold frozen filterable headers and readable values (ages, prices, addresses, times). Text stays text, so spreadsheet formulas never run.
 - Provider summary: a plain overview (locations, programs with ages, prices and dates, review status) in a dialog with Copy and Print; printing shows only the summary.

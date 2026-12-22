@@ -30,7 +30,7 @@ jobs:
         env:
           RUN_BROWSER_TESTS: '1'
       - name: Verify workspace on desktop and mobile
-        run: npx vitest run apps/settings/src/ui.browser.test.ts apps/settings/src/workspace.browser.test.ts apps/settings/src/catalog.browser.test.ts apps/settings/src/catalog-automatic.browser.test.ts apps/settings/src/discovery.browser.test.ts apps/settings/src/rule-import.browser.test.ts apps/settings/src/scan-compare.browser.test.ts apps/settings/src/scan-queue.browser.test.ts apps/settings/src/xlsx-export.browser.test.ts apps/settings/src/template-checks.browser.test.ts --maxWorkers=1
+        run: npx vitest run apps/settings/src/ui.browser.test.ts apps/settings/src/workspace.browser.test.ts apps/settings/src/catalog.browser.test.ts apps/settings/src/catalog-automatic.browser.test.ts apps/settings/src/discovery.browser.test.ts apps/settings/src/rule-import.browser.test.ts apps/settings/src/scan-compare.browser.test.ts apps/settings/src/scan-queue.browser.test.ts apps/settings/src/xlsx-export.browser.test.ts apps/settings/src/template-checks.browser.test.ts apps/settings/src/theme.browser.test.ts apps/settings/src/finish-alerts.browser.test.ts --maxWorkers=1
         env:
           RUN_SETTINGS_BROWSER_TESTS: '1'
   isolated-browser:

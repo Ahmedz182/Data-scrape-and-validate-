@@ -186,6 +186,11 @@ export function createWorkspaceService(options: {
     const pagesRead = group.reduce((n, r) => n + Number(r.done), 0);
     const pagesTotal = group.reduce((n, r) => n + Number(r.total), 0);
     const pagesFailed = group.reduce((n, r) => n + Number(r.failed), 0);
+    // Why pages failed, in the words Home needs: the site blocked automated visits,
+    // or Firecrawl (the fallback reader) refused or was unavailable.
+    const codes = pagesFailed ? group.flatMap((r) => db.listCrawlJobs(String(r.id))).filter((j) => j.state === 'failed').map((j) => String(j.failureCode ?? '')) : [];
+    const blockedPages = codes.filter((c) => /^(http_status_(403|429|503)|access_challenge|firecrawl_)/.test(c)).length;
+    const firecrawlProblem = codes.includes('firecrawl_account_or_quota') ? 'account_or_quota' : codes.includes('firecrawl_unavailable') ? 'unavailable' : null;
     const report = db.latestCatalogExtraction(providerId);
     const reportForLatest = report && (!latest || report.crawlRunId === latest.id || !report.crawlRunId || (report.startedAt ?? 0) >= (latest.finishedAt ?? latest.startedAt ?? 0));
     const building = catalogBusy.get(providerId);
@@ -207,7 +212,7 @@ export function createWorkspaceService(options: {
     return {
       phase,
       runId: latest ? String(latest.id) : null,
-      pagesRead, pagesTotal, pagesFailed,
+      pagesRead, pagesTotal, pagesFailed, blockedPages, firecrawlProblem,
       startedAt: latest?.startedAt ?? report?.startedAt ?? null,
       finishedAt: reportForLatest ? report?.finishedAt ?? null : latest?.finishedAt ?? null,
       created: reportForLatest ? report?.created ?? 0 : 0,
