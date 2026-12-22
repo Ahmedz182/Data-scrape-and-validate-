@@ -26,6 +26,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { compareReviewValues } from './review-comparison.js';
 import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js';
 import { workspaceSettings } from './workspace-settings.js';
+import { createScanQueue, websiteAddresses, type QueueItem } from './scan-queue.js';
+import { readXlsx } from './rule-import.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -211,6 +213,37 @@ export function createWorkspaceService(options: {
       notes: reportForLatest ? (report?.warnings ?? []).slice(0, 5) : []
     };
   };
+  // Bulk and scheduled scans go through the same collect endpoint as a single scan.
+  const queueMessages: Record<string, string> = {
+    website_url_invalid: 'This is not a valid https website address.',
+    provider_archived: 'This provider is archived. Restore it to scan again.',
+    renderer_not_configured: 'Extra browser support is not set up.'
+  };
+  const scanQueue = createScanQueue(db, async (item: QueueItem) => {
+    if (crawls.size >= 2) return 'busy';
+    try {
+      await service.handle('/api/workspace/collect', 'POST', new URLSearchParams(), {
+        url: item.url, ...(item.name ? { name: item.name } : {}), consent: true, renderJavascript: !!options.browserRuntime
+      });
+      return 'started';
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'crawl_busy') return crawls.size >= 2 ? 'busy' : 'later';
+      if (code === 'catalog_busy') return 'later';
+      return { failed: queueMessages[code] ?? (code && /^[A-Z]/.test(code) && code.length < 200 ? code : 'The scan could not start.') };
+    }
+  });
+  const lastScanAt = (providerId: string) => db.listWorkspaceRuns(providerId)[0]?.startedAt ?? null;
+  const queueTick = () => {
+    try {
+      scanQueue.dueRescans(db.listProviders().map((p) => ({ id: p.id, website: p.website, lastScanAt: lastScanAt(p.id),
+        active: catalogBusy.has(p.id) || db.listWorkspaceRuns(p.id).some((row) => crawls.has(String(row.id))) })));
+      void scanQueue.pump();
+    } catch { /* storage closed or busy; try again next tick */ }
+  };
+  const queueTimer = setInterval(queueTick, 60_000);
+  queueTimer.unref?.();
+  setImmediate(queueTick);
   const service = {
     invalidateProfiles(profileId?: string) {
       adapters.clear();
@@ -221,6 +254,7 @@ export function createWorkspaceService(options: {
         }
     },
     async close() {
+      clearInterval(queueTimer);
       await geocoding.close();
       for (const [id, task] of crawls) {
         db.setWorkspaceRunState(id, 'paused');
@@ -444,8 +478,10 @@ export function createWorkspaceService(options: {
             counts: { locations: count('location'), offerings: count('offering'), sessions: count('session') },
             onHold: live.filter((r) => r.onHold).length,
             updatedAt: Math.max(0, ...mine.map((r) => Number(r.updatedAt) || 0)),
-            scan: scanStatus(p.id),
+            scan: (() => { const status = scanStatus(p.id); if (!['reading', 'finding', 'addresses', 'checking'].includes(status.phase) && scanQueue.has(p.website)) status.phase = 'queued'; return status; })(),
             readyToApprove: readyToApprove(p.id).length,
+            rescan: scanQueue.schedule(p.id),
+            nextScanAt: scanQueue.nextScanAt(p.id, lastScanAt(p.id)),
             changes: (() => { const c = scanComparison(p.id); return c ? { added: c.added.length, updated: c.updated.length, differs: c.differs.length, missing: c.missing.length } : null; })()
           };
         });
@@ -457,6 +493,8 @@ export function createWorkspaceService(options: {
           documents: { configured: !!options.documentRuntime },
           firecrawl: firecrawl.state().credentialReady,
           busy: crawls.size >= 2,
+          queue: scanQueue.items(),
+          queueFailures: scanQueue.failures(),
           providers
         });
       }
@@ -519,6 +557,40 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/catalog/history')
         return respond(db.catalogHistory(id.parse(search.get('id'))));
+      if (method === 'POST' && path === '/api/workspace/collect/bulk') {
+        const input = z.strictObject({
+          text: z.string().max(2_000_000).optional(),
+          file: z.strictObject({ name: z.string().min(1).max(255), data: z.string().min(1).max(Math.ceil(RULE_FILE_LIMIT / 3) * 4 + 4).regex(/^[A-Za-z0-9+/]+=*$/) }).optional(),
+          consent: z.literal(true)
+        }).parse(body);
+        let text = input.text ?? '';
+        if (input.file) {
+          const bytes = Buffer.from(input.file.data, 'base64');
+          text += '\n' + (bytes.readUInt32LE(0) === 0x04034b50 ? readXlsx(bytes).flatMap((sheet) => sheet.rows.map((row) => row.join(' '))).join('\n') : bytes.toString('utf8'));
+        }
+        const { found, invalid } = websiteAddresses(text);
+        if (!found.length) throw new Error('No website addresses were found. Put one address per line, like sunrisekids.com.');
+        if (found.length > 200) throw new Error('Add up to 200 websites at a time.');
+        const queued = scanQueue.add(found.map((url) => ({ url, reason: 'bulk' as const })));
+        void scanQueue.pump();
+        return respond({ found: found.length, queued, alreadyWaiting: found.length - queued, invalid: invalid.slice(0, 20) });
+      }
+      if (method === 'POST' && path === '/api/workspace/queue/remove') {
+        const input = z.strictObject({ url: z.string().min(1).max(2048) }).parse(body);
+        scanQueue.remove(input.url);
+        return respond({ removed: true });
+      }
+      if (method === 'POST' && path === '/api/workspace/queue/clear') {
+        scanQueue.clear();
+        return respond({ cleared: true });
+      }
+      if (method === 'POST' && path === '/api/workspace/rescan-schedule') {
+        const input = z.strictObject({ providerId: z.uuid(), every: z.enum(['off', 'weekly', 'monthly']) }).parse(body);
+        provider(input.providerId);
+        scanQueue.setSchedule(input.providerId, input.every);
+        queueTick();
+        return respond({ every: input.every, nextScanAt: scanQueue.nextScanAt(input.providerId, lastScanAt(input.providerId)) });
+      }
       if (method === 'POST' && path === '/api/workspace/catalog/approve-ready') {
         const input = z.strictObject({ providerId: z.uuid(), consent: z.literal(true) }).parse(body);
         let approved = 0;
@@ -1008,6 +1080,7 @@ export function createWorkspaceService(options: {
               extractionStartFailures.add(input.id);
             } finally {
               crawls.delete(input.id);
+              setImmediate(() => void scanQueue.pump().catch(() => undefined));
             }
           }
         })();

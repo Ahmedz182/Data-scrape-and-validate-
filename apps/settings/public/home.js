@@ -11,6 +11,7 @@ const STEPS = [
 ];
 const STATUS = {
   new: ['Not scanned yet', 'neutral'],
+  queued: ['Waiting to scan', 'neutral'],
   reading: ['Reading the website', 'running'],
   finding: ['Finding programs', 'running'],
   addresses: ['Looking up addresses', 'running'],
@@ -87,6 +88,35 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     more.append(nameLabel);
     if (draft.name) more.open = true;
     form.append(row, more);
+    const bulk = el('details', undefined, 'home-name home-bulk');
+    bulk.append(el('summary', 'Scan many websites'));
+    const listLabel = el('label', 'Website addresses, one per line');
+    const list = el('textarea');
+    Object.assign(list, { name: 'bulk', rows: 5, placeholder: 'sunrisekids.com\norchardarts.org\nbayswim.co.uk' });
+    list.spellcheck = false;
+    listLabel.append(list);
+    const fileLabel = el('label', 'Or choose a list (CSV, text or Excel)');
+    const file = el('input');
+    Object.assign(file, { type: 'file', name: 'bulkFile', accept: '.csv,.txt,.xlsx,.xlsm,text/csv,text/plain' });
+    fileLabel.append(file);
+    const add = action('Add to scan list', async () => {
+      const chosen = file.files?.[0];
+      if (!list.value.trim() && !chosen) throw new Error('Paste website addresses or choose a list first.');
+      if (chosen && chosen.size > 8 * 1024 * 1024) throw new Error('Choose a list smaller than 8 MB.');
+      const data = chosen ? await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.onerror = () => reject(new Error('That file could not be read.'));
+        reader.readAsDataURL(chosen);
+      }) : null;
+      const result = await api('collect/bulk', 'POST', { ...(list.value.trim() ? { text: list.value } : {}), ...(data ? { file: { name: chosen.name, data } } : {}), consent: true });
+      list.value = '';
+      file.value = '';
+      notify(plural(result.queued, 'website') + ' added to the scan list.' + (result.alreadyWaiting ? ' ' + result.alreadyWaiting + ' already waiting.' : '') + ' Two scan at a time, on their own.');
+      await refresh();
+    }, 'secondary');
+    bulk.append(listLabel, fileLabel, add);
+    form.append(bulk);
     for (const input of [url, name]) input.addEventListener('input', () => { draft = { url: url.value, name: name.value }; });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -131,6 +161,7 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     const s = provider.scan;
     switch (s.phase) {
       case 'new': return 'Scan the website to collect its programs.';
+      case 'queued': return 'On the scan list. It starts on its own when a slot is free.';
       case 'paused': return 'Paused after ' + plural(s.pagesRead, 'page') + '. Continue when you are ready.';
       case 'interrupted': return 'The app closed before this scan finished. Finish it to use the pages already read.';
       case 'stopped': return 'This scan was stopped. Scan again to start fresh.';
@@ -229,6 +260,11 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
     if (s.phase === 'ready') buttons.append(link('See programs', '#catalog/provider/' + provider.id, provider.readyToApprove ? 'secondary' : 'primary'), reviewButton(provider.id, provider.name), scanAgain('secondary'));
     else if (s.phase === 'paused') buttons.append(action('Continue', () => control(provider, 'start'), 'primary'), scanAgain('secondary'));
     else if (s.phase === 'interrupted') buttons.append(action('Finish scan', async () => { notify('Finishing with the pages already read…'); await api('catalog/extract', 'POST', { providerId: provider.id, consent: true }); await refresh(); }, 'primary'), scanAgain('secondary'));
+    else if (s.phase === 'queued') buttons.append(action('Remove from list', async () => {
+      const item = home.queue.find((q) => q.url.replace(/^https:\/\/(www\.)?/, '').split('/')[0] === provider.website.replace(/^https:\/\/(www\.)?/, '').split('/')[0]);
+      if (item) await api('queue/remove', 'POST', { url: item.url });
+      await refresh();
+    }, 'secondary'));
     else buttons.append(scanAgain('primary'));
     if (s.runId) {
       const details = el('button', 'Scan details', 'text-button');
@@ -237,7 +273,66 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
       buttons.append(details);
     }
     node.append(buttons);
+    if (s.phase !== 'new' && s.phase !== 'queued') node.append(rescanControl(provider));
     return node;
+  }
+
+  function queueSection(root, home) {
+    if (!home.queue?.length && !home.queueFailures?.length) return;
+    const section = el('section', undefined, 'home-section work-panel home-queue');
+    const top = el('div', undefined, 'home-section-head');
+    top.append(el('h2', 'Waiting to scan'), el('span', plural(home.queue.length, 'website'), 'count'));
+    section.append(top);
+    if (home.queue.length) {
+      section.append(el('p', 'These start on their own, two at a time.', 'field-note'));
+      const ul = el('ul', undefined, 'queue-list');
+      for (const item of home.queue.slice(0, 50)) {
+        const li = el('li');
+        li.append(el('span', item.url.replace(/^https?:\/\//, ''), 'queue-url'), el('span', item.reason === 'schedule' ? 'Automatic re-scan' : 'Added from a list', 'muted'),
+          action('Remove', async () => { await api('queue/remove', 'POST', { url: item.url }); await refresh(); }, 'text-button'));
+        ul.append(li);
+      }
+      section.append(ul);
+      if (home.queue.length > 50) section.append(el('p', 'And ' + (home.queue.length - 50) + ' more.', 'field-note'));
+      section.append(action('Clear the list', async () => { if (confirm('Remove every website from the scan list? Scans already running continue.')) { await api('queue/clear', 'POST', {}); await refresh(); } }, 'text-button'));
+    }
+    if (home.queueFailures?.length) {
+      const d = el('details', undefined, 'compare-group');
+      d.append(el('summary', 'Could not start (' + home.queueFailures.length + ')'));
+      const ul = el('ul', undefined, 'queue-list');
+      for (const f of home.queueFailures) {
+        const li = el('li');
+        li.append(el('span', f.url.replace(/^https?:\/\//, ''), 'queue-url'), el('span', f.message, 'muted'),
+          action('Dismiss', async () => { await api('queue/remove', 'POST', { url: f.url }); await refresh(); }, 'text-button'));
+        ul.append(li);
+      }
+      d.append(ul);
+      section.append(d);
+    }
+    root.append(section);
+  }
+
+  function rescanControl(provider) {
+    const wrap = el('label', undefined, 'rescan-control');
+    wrap.append(el('span', 'Scan again automatically'));
+    const select = el('select');
+    for (const [value, text] of [['off', 'Off'], ['weekly', 'Every week'], ['monthly', 'Every month']]) {
+      const option = el('option', text);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = provider.rescan ?? 'off';
+    select.addEventListener('change', async () => {
+      select.disabled = true;
+      try {
+        const result = await api('rescan-schedule', 'POST', { providerId: provider.id, every: select.value });
+        notify(result.nextScanAt ? 'Next automatic scan: ' + new Date(result.nextScanAt).toLocaleDateString(undefined, { dateStyle: 'medium' }) + '.' : 'Automatic scans are off for ' + provider.name + '.');
+        await refresh();
+      } catch (error) { notify(error.message, true); select.value = provider.rescan ?? 'off'; } finally { select.disabled = false; }
+    });
+    wrap.append(select);
+    if (provider.nextScanAt) wrap.append(el('span', 'Next: ' + new Date(provider.nextScanAt).toLocaleDateString(undefined, { dateStyle: 'medium' }), 'muted'));
+    return wrap;
   }
 
   function howItWorks(root) {
@@ -276,6 +371,8 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
       heading.append(intro);
       root.append(heading);
       hero(root, home);
+      queueSection(root, home);
+      if (home.queue?.length) schedule();
       const providers = home.providers.filter((p) => !p.archived);
       const running = providers.filter((p) => ACTIVE.has(p.scan.phase));
       if (running.length) {

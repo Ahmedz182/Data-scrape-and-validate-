@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Scan many websites: paste addresses or upload a CSV, text or Excel list on Home. They wait on a scan list (kept across restarts) and start on their own, two at a time; sites that could not start are listed with the reason.
+- Automatic re-scans: each provider card has "Scan again automatically" (off, every week, every month) with the next date. Due providers join the scan list, checked every minute while the app is open.
 - Compare a re-scan with the earlier data: each scan now records what was added, refreshed, not found, and where the website disagrees with a record you kept, with old and new values side by side. "Use new value" applies the found values (record goes back on hold); "Keep mine" hides the difference. Home shows a "Since last scan" summary.
 - Approve in bulk: one click approves held records with no problems found (the click is the reviewer's source confirmation); anything with another issue or an open scan difference stays on hold.
 - Make rules from a file: upload an Excel workbook (every sheet), Word, Markdown, text, CSV or PDF on AI templates. The file is read locally (bounded ZIP/XML reader, no new dependencies; PDFs via the document reader), its text goes to the chosen AI connection only after consent, and the result opens as a draft template to check before saving. Long files are sent in parts within the connection's call limit.

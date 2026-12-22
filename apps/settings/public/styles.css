@@ -299,6 +299,21 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 .how-it-works strong { font-size: 15px; }
 .how-it-works span { font-size: 14px; line-height: 1.55; color: var(--muted); }
 
+/* ---------- Scan list and automatic re-scans ---------- */
+.home-bulk { display: grid; gap: 12px; }
+.home-bulk[open] > summary { margin-bottom: 4px; }
+.home-bulk textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; }
+.home-bulk > button { justify-self: start; }
+.queue-list { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
+.queue-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface); }
+.queue-url { font-weight: 600; overflow-wrap: anywhere; }
+.rescan-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.rescan-control select { width: auto; min-width: 0; padding: 4px 8px; font-size: 13px; }
+@media (max-width: 760px) {
+  .queue-list li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .queue-list li > button { justify-self: start; }
+}
+
 /* ---------- Compare with previous scan ---------- */
 .change-flag {
   align-self: flex-start; padding: 4px 10px; border: 1px solid var(--rule-strong); border-radius: 4px;
