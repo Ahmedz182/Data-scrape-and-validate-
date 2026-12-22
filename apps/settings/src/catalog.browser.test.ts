@@ -172,7 +172,7 @@ it.skipIf(!enabled)(
       expect(await page.locator('#workbench img').count()).toBe(0);
       expect(await page.locator('.catalog-facts dd').evaluateAll(nodes=>nodes.every(node=>node.scrollHeight<=node.clientHeight+1))).toBe(true);
       const labels=await page.locator('#workbench dt .catalog-field-label > span:first-child').allTextContents();
-      for(const [label,priority] of [['Start date','P1 Essential'],['Staff-to-child ratio','P2 Important'],['Captured evidence','P3 Supporting']] as const){
+      for(const [label,priority] of [['Start date','High'],['Staff-to-child ratio','Medium'],['Captured evidence','Low']] as const){
         expect(await page.locator('#workbench dt').filter({hasText:label}).first().locator('.field-priority').innerText()).toMatch(new RegExp(priority,'i'));
       }
       expect(labels).toContain('Staff-to-child ratio');
@@ -222,7 +222,7 @@ it.skipIf(!enabled)(
         .getByRole('heading', { name: 'Value sources', exact: true })
         .waitFor();
       const pricingRow = page.getByRole('row').filter({
-        has: page.getByRole('cell', { name: 'Pricing P1 Essential', exact: true })
+        has: page.getByRole('cell', { name: 'Pricing High', exact: true })
       });
       expect(await pricingRow.textContent()).toContain('25');
       expect(await pricingRow.textContent()).toContain('Inherited from');
@@ -232,7 +232,7 @@ it.skipIf(!enabled)(
           .count()
       ).toBe(1);
       const tagsRow = page.getByRole('row').filter({
-        has: page.getByRole('cell', { name: 'Tag names P3 Supporting', exact: true })
+        has: page.getByRole('cell', { name: 'Tag names Low', exact: true })
       });
       expect(await tagsRow.textContent()).toContain('Empty list');
       expect(await tagsRow.textContent()).toContain('This record');

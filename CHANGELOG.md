@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- README: a screen-by-screen guide with screenshots of every screen (`docs/screenshots/`), what each shows and step-by-step instructions, plus a three-step quick start. Old screen names (Overview, More → Settings, Model & rules) were updated.
+- Field value badges now read **High**, **Medium** and **Low** (from the workbook's H/M/L ratings) instead of “P1 Essential”, “P2 Important” and “P3 Supporting”.
 - Modern glass finish: the Geist font (SIL Open Font License, bundled in `apps/settings/public/fonts`, nothing loaded from the internet), frosted-glass sidebar, panels, cards and tables over a soft colour wash, rounder corners and lighter headings. Works in light and dark mode; browsers without blur support fall back to solid white panels.
 - New look and logo: a simple blue logo tile (list lines with a yellow check) in the sidebar and as the browser tab icon. Main screens use a clean white sidebar with a soft blue highlight on the current screen, a blue action colour, and white rounded panels for the Home and Website scans forms. The provider picker is a single quiet "Provider" line. Review & exports offers three described choices (Spreadsheet, Review pack, Data for another system). Dark mode and phone layouts were updated to match, and the contrast test passes in both themes.
 - Author credit: “© 2026 Ahmed Fayyaz” with a link to https://ahmedfayyaz.vercel.app and iamahmedfayyaz@gmail.com in the sidebar (page footer on phones), the Excel Summary sheet and the provider summary. Added a LICENSE (all rights reserved) and author details in package.json and the README.

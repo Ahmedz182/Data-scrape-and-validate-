@@ -219,7 +219,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
   function labeledField(key, label = formatLabel(key)) {
     const priority = priorityOf(key);
     const wrapper = el('span', undefined, 'catalog-field-label');
-    const badge = el('span', ['','P1 Essential','P2 Important','P3 Supporting'][priority], 'field-priority priority-' + priority);
+    const badge = el('span', ['','High','Medium','Low'][priority], 'field-priority priority-' + priority);
     const rating = importance(key);
     if (rating) badge.title = 'Workbook importance '+rating;
     if (rating==='N/A') badge.textContent='N/A';
@@ -301,7 +301,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
     else facts(essentials, (record.kind === 'provider'
       ? ['website_url','activities','contact'] : ['kind','type','contact_override','accessibility'])
       .map(key => [formatLabel(key), effectiveNode(key === 'contact_override' ? 'contact' : key), key]));
-    essentials.append(el('p', 'Review P1 fields first. Search for P1, P2 or P3 to narrow the list. Inherited values show their source.', 'muted'));
+    essentials.append(el('p', 'Review High value fields first. Search for High, Medium or Low to narrow the list. Inherited values show their source.', 'muted'));
     const observations=record.fields.raw_extraction?.observations;
     if(observations && typeof observations==='object' && !Array.isArray(observations)){
       const published=[['durationText','Published duration'],['audienceText','Published audience'],['inclusionsText','Package inclusions'],['bookingMethod','How to book'],['serviceAreaText','Service area'],['logisticsText','Setup & arrangements'],['careAndTransportText','Care & transport options'],['paymentAndRefundText','Payment & refunds'],['discountText','Published discounts']]
