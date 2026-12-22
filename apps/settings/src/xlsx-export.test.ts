@@ -40,7 +40,7 @@ it('downloads the catalog as Excel and shows a plain summary', async () => {
     expect(get('Sessions')[1]![3]).toBe('2099-06-22');
     expect(get('Checks').length).toBeGreaterThan(1);
     expect(get('Summary').find((r) => r[0] === 'Sessions')?.[1]).toBe('2');
-    expect(get('Summary').find((r) => r[0] === 'Made with Scraper')?.[1]).toBe('© 2026 Ahmed Fayyaz · https://github.com/Ahmedz182');
+    expect(get('Summary').find((r) => r[0] === 'Made with Scraper')?.[1]).toBe('© 2026 Ahmed Fayyaz · https://ahmedfayyaz.vercel.app · iamahmedfayyaz@gmail.com');
 
     const summary = (await env.call('summary?providerId=' + providerId)).data.text as string;
     expect(summary).toMatch(/^orchard\.example\nhttps:\/\/orchard\.example/);
@@ -48,7 +48,7 @@ it('downloads the catalog as Excel and shows a plain summary', async () => {
     expect(summary).toContain('• Orchard studio');
     expect(summary).toMatch(/• Drawing camp — ages 6–9, \$105.*2 sessions, 2099-06-22/);
     expect(summary).toMatch(/on hold for review\./);
-    expect(summary.split('\n').at(-1)).toBe('Made with Scraper · © 2026 Ahmed Fayyaz · https://github.com/Ahmedz182');
+    expect(summary.split('\n').at(-1)).toBe('Made with Scraper · © 2026 Ahmed Fayyaz · https://ahmedfayyaz.vercel.app · iamahmedfayyaz@gmail.com');
     expect((await env.call('summary?providerId=00000000-0000-4000-8000-000000000000')).status).toBeGreaterThanOrEqual(400);
   } finally {
     await env.close();

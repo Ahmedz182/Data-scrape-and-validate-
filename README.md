@@ -206,7 +206,11 @@ The URL foundation passed [CI run #54](https://github.com/Ahmedz182/Data-scrape-
 
 ## Author
 
-Built by **Ahmed Fayyaz** — [portfolio and projects](https://github.com/Ahmedz182).
+Built by **Ahmed Fayyaz**
+
+- Portfolio: [ahmedfayyaz.vercel.app](https://ahmedfayyaz.vercel.app)
+- Email: [iamahmedfayyaz@gmail.com](mailto:iamahmedfayyaz@gmail.com)
+- GitHub: [Ahmedz182](https://github.com/Ahmedz182)
 
 © 2026 Ahmed Fayyaz. All rights reserved. See [LICENSE](LICENSE).
 

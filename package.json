@@ -2,7 +2,7 @@
   "name": "data-scrape-and-validate",
   "version": "0.1.3",
   "private": true,
-  "author": "Ahmed Fayyaz (https://github.com/Ahmedz182)",
+  "author": "Ahmed Fayyaz <iamahmedfayyaz@gmail.com> (https://ahmedfayyaz.vercel.app)",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "workspaces": [
