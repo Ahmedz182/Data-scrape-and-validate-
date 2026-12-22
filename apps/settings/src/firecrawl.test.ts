@@ -27,3 +27,13 @@ it('reports account and availability failures as codes',async()=>{
   await expect(createFirecrawlService(env,async()=>new Response('{}',{status:402})).fetchHtml('https://example.com/')).rejects.toThrow('firecrawl_account_or_quota');
   await expect(createFirecrawlService(env,async()=>new Response('{}',{status:500})).fetchHtml('https://example.com/')).rejects.toThrow('firecrawl_unavailable');
 });
+
+it('refuses oversized fallback responses instead of buffering them',async()=>{
+  const env={FIRECRAWL_API_KEY:'fc-environmentkey12345'};
+  const declared=async()=>new Response('{}',{headers:{'content-length':'50000000'}});
+  await expect(createFirecrawlService(env,declared).fetchHtml('https://example.com/')).rejects.toThrow('firecrawl_response_too_large');
+  const chunk=new Uint8Array(1_000_000).fill(32);let sent=0;
+  const streamed=async()=>new Response(new ReadableStream({pull(controller){if(sent++<20)controller.enqueue(chunk);else controller.close();}}));
+  await expect(createFirecrawlService(env,streamed).fetchHtml('https://example.com/')).rejects.toThrow('firecrawl_response_too_large');
+  expect(sent).toBeLessThan(15);
+});

@@ -16,7 +16,7 @@ const messages = {
 };
 const errors = { offering_expired:'This camp or offering has only past dates. No new record was created.', past_start_unconfirmed:'This start date is in the past. Confirm a current or future end date before creating the record.', session_expired:'This published session has ended. It is excluded from current offers; existing history is retained.', model_list_unavailable:'Could not load account models. Check the API key, account access and connection.', credential_missing:'Add your API key before loading account models.', draft_source_unavailable: 'The saved source could not be read or verified. Choose another capture or collect the page again.', draft_source_mismatch: 'The saved page text does not match this draft. Re-run extraction from a verified capture before relying on this evidence.', draft_quote_missing: 'This quotation is missing from the saved page text. Re-run extraction and check the source.', renderer_not_configured: 'Provision the isolated browser runtime before enabling JavaScript rendering.', renderer_changed: 'The browser runtime changed or is unavailable. Start a new crawl with the current runtime.', not_found: 'This action needs the updated local server. Restart the app and reconnect using the private launch file.', request_too_large: 'This request is too large. Use a smaller file.', crawl_busy: 'A crawl is already running for this provider, or the app is busy. Wait or cancel it first.', provider_archived: 'Restore this provider in Catalog before starting a crawl.', website_url_invalid: 'Enter a public HTTPS website URL without embedded credentials.', profile_changed: 'This connection changed elsewhere. Select it again to reload before saving.', verification_busy: 'A check is already running. Wait or cancel it first.',
   live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
-  workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
+  catalog_busy: 'Catalog extraction is running for this provider. Try again when it finishes.', document_runtime_changed: 'The document reader changed since this scan started. Start a new scan.', json_required: 'The request was not sent as JSON. Refresh and try again.', local_access_required: 'Open Scraper from this computer’s local address.', verification_missing: 'This check is no longer available. Run it again.', api_profile_required: 'Keys can only be added to API connections.', invalid_credential: 'This key contains invalid characters.', firecrawl_response_too_large: 'Firecrawl returned a page that is too large to save.', workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
 let state = { profiles: [], discovery: [] };
 const accountModelChoices=new Map();
 let selected = null;
@@ -30,10 +30,12 @@ function notify(message, error = false) {
 }
 async function request(path, method = 'GET', body) {
   const response = await fetch(path, { method, credentials: 'same-origin', ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
-  const data = await response.json();
+  // Proxies, crashes and size limits can answer with non-JSON; never surface a parser error.
+  let data = {};
+  try { data = await response.json(); } catch { if (response.ok) throw new Error('The app sent an unreadable response. Refresh and try again.'); }
   if (!response.ok) {
     if (response.status === 401) { $('#key-summary').hidden=true; $('#workbench').hidden = true; $('#connections-heading').hidden = true; $('#workspace').hidden = true; $('#session-gate').hidden = false; }
-    throw new Error(errors[data.error] ?? 'The app could not complete this request.');
+    throw new Error(errors[data.error] && !(data.error === 'invalid_request' && data.message) ? errors[data.error] : data.message ?? errors[data.error] ?? 'The app could not complete this request.');
   }
   return data;
 }

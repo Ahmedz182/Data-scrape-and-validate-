@@ -10,10 +10,10 @@ const profile = { id: 'api', kind: 'api', provider: 'openai', enabled: true, mod
 const success: typeof fetch = async () => Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ facts: [{ recordKey: 'practice-camp', fieldPath: 'price', status: 'observed', value: 40, confidence: null,
   evidence: [{ sourceUrl: 'https://example.com/practice-camp', pageVersionId: 'synthetic-connection-check-v1', snippet: '40 dollars' }] }] }) }] }] });
 
-async function setup(transport: typeof fetch = success) {
+async function setup(transport: typeof fetch = success, environment: Record<string, string> = { PATH: '' }) {
   const directory = await mkdtemp(join(tmpdir(), 'settings-http-'));
   const db = openStorage(join(directory, 'settings.sqlite'));
-  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment: { PATH: '' }, verificationDependencies: { fetch: transport } });
+  const app = createSettingsServer({ storage: db, staticDirectory: resolve('apps/settings/public'), environment, verificationDependencies: { fetch: transport } });
   let address;
   try { address = await app.listen(); } catch (error) { db.close(); await rm(directory, { recursive: true, force: true }); throw error; }
   const connection = await fetch(address.connectUrl, { redirect: 'manual' });
@@ -150,4 +150,26 @@ it('refreshes the private launch file for another browser without allowing link 
     db.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+it('lists account models only with a provider credential and never sends unrelated environment secrets', async () => {
+  const seen: string[] = [];
+  const models: typeof fetch = async (_url, init) => { seen.push(new Headers(init?.headers).get('authorization') ?? ''); return Response.json({ data: [{ id: 'gpt-fixture' }] }); };
+  const env = await setup(models, { PATH: '', OPENAI_API_KEY: 'openai-fixture-key', GITHUB_TOKEN: 'unrelated-secret' });
+  try {
+    expect((await env.call('/api/models', 'POST', { provider: 'openai', credentialEnv: 'GITHUB_TOKEN' })).status).toBe(400);
+    expect(seen.join(' ')).not.toContain('unrelated-secret');
+    expect((await env.call('/api/models', 'POST', { provider: 'openai', credentialEnv: 'OPENAI_API_KEY' })).status).toBe(200);
+    expect(seen.at(-1)).toContain('openai-fixture-key');
+  } finally { await env.cleanup(); }
+});
+
+it('explains rejected workspace actions without exposing validation internals', async () => {
+  const env = await setup();
+  try {
+    const unknown = await (await env.call('/api/workspace/catalog/quality?providerId=' + crypto.randomUUID())).json();
+    expect(unknown).toEqual({ error: 'invalid_request', message: 'Unknown provider' });
+    const malformed = await (await env.call('/api/workspace/catalog/quality?providerId=not-a-uuid')).json();
+    expect(malformed).toEqual({ error: 'invalid_request' });
+  } finally { await env.cleanup(); }
 });

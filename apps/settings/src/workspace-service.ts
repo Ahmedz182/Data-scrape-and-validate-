@@ -55,6 +55,10 @@ type Task = {
   status: string;
 };
 const id = z.string().min(1).max(200);
+// A stored website may be empty or malformed (older imports); never let one bad row break lookups.
+const siteHost = (website: unknown) => {
+  try { return new URL(String(website)).hostname.replace(/^www\./, ''); } catch { return null; }
+};
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export function createWorkspaceService(options: {
   storage: Storage;
@@ -108,6 +112,32 @@ export function createWorkspaceService(options: {
     )
       throw new Error('Unknown provider run');
     return result;
+  };
+  // Collect run rows once per request; portals are child runs reported under their root crawl.
+  const workspaceRuns = (providerId: string) => {
+    const all = db.listWorkspaceRuns(providerId);
+    const portals = db.listPortals(providerId);
+    const portalRoot = new Map(portals.map((p) => [String(p.id), String(p.rootRunId)]));
+    const summaries = db.crawlExtractionSummaries(providerId);
+    const sum = (rows: typeof all, key: 'total' | 'done' | 'needsBrowser' | 'failed') =>
+      rows.reduce((n, r) => n + Number(r[key]), 0);
+    return all.filter((row) => !portalRoot.has(String(row.id))).map((row) => {
+      const group = [row, ...all.filter((child) => portalRoot.get(String(child.id)) === String(row.id))];
+      const jobs = group.flatMap((r) => db.listCrawlJobs(String(r.id)));
+      const failedJobs = jobs.filter((j) => j.state === 'failed');
+      return {
+        ...row,
+        failureCodes: [...new Set(failedJobs.filter((j) => j.failureCode).map((j) => String(j.failureCode)))],
+        total: sum(group, 'total'),
+        done: sum(group, 'done'),
+        needsBrowser: sum(group, 'needsBrowser'),
+        failed: sum(group, 'failed'),
+        recovered: failedJobs.filter((j) => db.isCrawlJobRecovered(providerId, String(j.id))).length,
+        extraction: extractionStartFailures.has(row.id) ? { state: 'start_failed' } : summaries?.get(row.id) ?? null,
+        operationStatus: crawls.get(String(row.id))?.status ?? null,
+        active: crawls.has(String(row.id))
+      };
+    });
   };
   const service = {
     invalidateProfiles(profileId?: string) {
@@ -332,7 +362,6 @@ export function createWorkspaceService(options: {
       if (method === 'GET' && path === '/api/workspace/state') {
         const providerId = search.get('providerId');
         const records = db.listCatalogRecords(providerId ?? undefined);
-        const summaries = providerId ? db.crawlExtractionSummaries(providerId) : null;
         return respond({
           collectionLimits,
           asOfDate:localCalendarDate(),
@@ -348,46 +377,7 @@ export function createWorkspaceService(options: {
           structuredFieldTemplates,
           catalogMappingTargets,
           recipes: db.listRecipes(),
-          runs: providerId
-            ? db
-                .listWorkspaceRuns(providerId)
-                .filter(
-                  (row) =>
-                    !db.listPortals(providerId).some((p) => p.id === row.id)
-                )
-                .map((row) => {
-                  const children = db
-                    .listWorkspaceRuns(providerId)
-                    .filter((child) =>
-                      db
-                        .listPortals(providerId)
-                        .some(
-                          (p) => p.id === child.id && p.rootRunId === row.id
-                        )
-                    );
-                  const jobs=[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id)));
-                  return {
-                    ...row,
-                    failureCodes:[...new Set(jobs.filter(j=>j.state==='failed'&&j.failureCode).map(j=>String(j.failureCode)))],
-                    total:
-                      Number(row.total) +
-                      children.reduce((n, c) => n + Number(c.total), 0),
-                    done:
-                      Number(row.done) +
-                      children.reduce((n, c) => n + Number(c.done), 0),
-                    needsBrowser:
-                      Number(row.needsBrowser) +
-                      children.reduce((n, c) => n + Number(c.needsBrowser), 0),
-                    failed:
-                      Number(row.failed) +
-                      children.reduce((n, c) => n + Number(c.failed), 0),
-                    recovered:[row,...children].flatMap(r=>db.listCrawlJobs(String(r.id))).filter(j=>j.state==='failed'&&db.isCrawlJobRecovered(providerId,String(j.id))).length,
-                    extraction:extractionStartFailures.has(row.id) ? {state:'start_failed'} : summaries?.get(row.id)??null,
-                    operationStatus:crawls.get(String(row.id))?.status??null,
-                    active: crawls.has(String(row.id))
-                  };
-                })
-            : [],
+          runs: providerId ? workspaceRuns(providerId) : [],
           portals: providerId
             ? db.listPortals(providerId).map(({ scopeJson, ...entry }) => entry)
             : [],
@@ -521,20 +511,19 @@ export function createWorkspaceService(options: {
         const page = db.getPageObservation(providerId, pageId);
         if (!page) throw new Error('Unknown source');
         const bytes = await snapshots().read(page.snapshotHash, 5000000);
-        db.recordPageClassification(
-          providerId,
-          pageId,
-          classifyPage(bytes.toString('utf8')).kind
-        );
-        const parsed = parseHtml(bytes.toString('utf8'), page.sourceUrl, [
+        const html = bytes.toString('utf8');
+        const classification = classifyPage(html);
+        db.recordPageClassification(providerId, pageId, classification.kind);
+        const parsed = parseHtml(html, page.sourceUrl, [
           new URL(page.sourceUrl).origin
         ]);
+        const listed = db.listPages(providerId).find((p) => p.id === pageId);
         return respond({
           ...page,
-          rawHash:db.listPages(providerId).find(p=>p.id===pageId)?.rawHash??null,
-          document:JSON.parse(String(db.listPages(providerId).find(p=>p.id===pageId)?.documentJson??'null')),
+          rawHash: listed?.rawHash ?? null,
+          document: JSON.parse(String(listed?.documentJson ?? 'null')),
           title: parsed.title,
-          classification: classifyPage(bytes.toString('utf8')),
+          classification,
           text: parsed.text.slice(0, 40000),
           previewTruncated: parsed.text.length > 40000
         });
@@ -569,11 +558,7 @@ export function createWorkspaceService(options: {
         url.hash = '';
         let owner = db
           .listProviders()
-          .find(
-            (p) =>
-              new URL(p.website).hostname.replace(/^www\./, '') ===
-              url.hostname.replace(/^www\./, '')
-          );
+          .find((p) => siteHost(p.website) === url.hostname.replace(/^www\./, ''));
         if (
           owner &&
           db
@@ -1204,6 +1189,7 @@ export function createWorkspaceService(options: {
           .update(parsed.text)
           .digest('hex');
         if (
+          !sourceDocument ||
           parsed.text.length > 100000 ||
           textSha256 !== sourceDocument.textSha256
         )

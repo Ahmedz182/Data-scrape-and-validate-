@@ -235,7 +235,7 @@ function download(snapshot, name) {
   a.href = url;
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 async function refresh() {
   if (route === 'catalog') {
@@ -623,7 +623,7 @@ function sources(root) {
   crawl.classList.add('crawl-progress');
   crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts active crawling.','field-note'));
   if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older crawls have no recorded start or end time. New crawls record both.','field-note'));
-  if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','The site restricts some URLs. For a blocked starting page, new website crawls try the homepage if depth and page limits allow. Open Details to see skipped URLs. ','catalog-notice');const link=el('a','View robots rules');link.href=new URL('/robots.txt',provider.website).href;link.target='_blank';link.rel='noreferrer';note.append(link);crawl.append(note);}
+  if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','The site restricts some URLs. For a blocked starting page, new website crawls try the homepage if depth and page limits allow. Open Details to see skipped URLs. ','catalog-notice');let robots=null;try{robots=new URL('/robots.txt',provider.website).href;}catch{}if(robots){const link=el('a','View robots rules');link.href=robots;link.target='_blank';link.rel='noreferrer';note.append(link);}crawl.append(note);}
   const needsBrowser = state.sources.filter(
     (s) => s.classification === 'dynamic_candidate'
   ).length;

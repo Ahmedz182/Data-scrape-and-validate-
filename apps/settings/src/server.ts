@@ -16,6 +16,15 @@ type Storage = ReturnType<typeof openStorage>;
 type Operation = { id: string; profileId: string; kind: 'authentication' | 'live'; state: 'running' | 'finished'; result?: VerificationResult; controller: AbortController; task: Promise<void> };
 const same = (a: string, b: string) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
 const token = () => randomBytes(32).toString('hex');
+const defaultCredentialEnv = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY' } as const;
+const workspaceCodes = new Set(['session_expired', 'offering_expired', 'past_start_unconfirmed', 'draft_source_unavailable', 'draft_source_mismatch', 'draft_quote_missing', 'crawl_busy', 'catalog_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed', 'document_runtime_changed']);
+// Messages our own code throws with `Error('…')` are written for people and safe to show.
+// Validation, JSON and SQLite errors carry internals, so they stay behind a generic code.
+function userMessage(error: unknown) {
+  if (!(error instanceof Error) || error.constructor !== Error || 'code' in error) return undefined;
+  const message = error.message.trim();
+  return message && message.length <= 200 && !/sqlite|constraint|undefined|null|\bat \w|[{}<>]/i.test(message) && /^[A-Z]/.test(message) ? message : undefined;
+}
 
 // Replace the private file atomically. A simultaneous open must never see
 // a partially written URL, and the desktop launcher reads the same file.
@@ -134,7 +143,11 @@ export function createSettingsServer(options: {
       if(req.method==='GET'&&url.pathname==='/api/discovery'){send(200,await discover(true));return;}
       if(req.method==='POST'&&url.pathname==='/api/models'){
         const input=z.strictObject({provider:z.enum(['openai','anthropic','gemini']),credentialEnv:z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/),secret:z.string().max(16384).optional()}).parse(body);
-        const key=input.secret?.trim()||environment[input.credentialEnv];
+        // Only read a variable that is already a credential for this provider; any other
+        // environment value (tokens for unrelated services) must never be sent to a model host.
+        const knownVariable=input.credentialEnv===defaultCredentialEnv[input.provider]||options.storage.listProviderProfiles()
+          .some(entry=>entry.profile.kind==='api'&&entry.profile.provider===input.provider&&entry.profile.credentialEnv===input.credentialEnv);
+        const key=input.secret?.trim()||(knownVariable?environment[input.credentialEnv]:undefined);
         if(!key){send(400,{error:'credential_missing'});return;}
         try{send(200,await listAccountModels(input.provider,key,options.verificationDependencies?.fetch??fetch));}catch{send(400,{error:'model_list_unavailable'});}return;
       }
@@ -216,9 +229,11 @@ export function createSettingsServer(options: {
       }
       send(404, { error: 'not_found' });
     } catch (error) {
+      if (res.headersSent) { res.destroy(); return; }
       const conflict = error instanceof Error && (error.message.includes('refresh') || error.message === 'profile_changed');
-      const workspaceCode = error instanceof Error && ['session_expired', 'offering_expired', 'past_start_unconfirmed', 'draft_source_unavailable', 'draft_source_mismatch', 'draft_quote_missing', 'crawl_busy', 'provider_archived', 'website_url_invalid', 'renderer_not_configured', 'renderer_changed'].includes(error.message) ? error.message : 'invalid_request';
-      send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode });
+      const workspaceCode = error instanceof Error && workspaceCodes.has(error.message) ? error.message : 'invalid_request';
+      const message = conflict || workspaceCode !== 'invalid_request' ? undefined : userMessage(error);
+      send(conflict ? 409 : 400, { error: conflict ? (req.url?.startsWith('/api/workspace/') ? 'workspace_changed' : 'profile_changed') : workspaceCode, ...(message ? { message } : {}) });
     }
   });
   server.requestTimeout = 15_000; server.headersTimeout = 10_000;
