@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 /* Scraper — "proofreader's desk".
    Calm ink on cool paper. Highlighter yellow is reserved for anything a person
    must look at: needs review, on hold, pending, quoted evidence, current screen. */
@@ -28,11 +35,11 @@
   --bad-tint: #fbe9e7;
   --info: #2f5a86;
   --info-tint: #e6eef8;
-  --r-control: 6px;
-  --r-panel: 10px;
+  --r-control: 10px;
+  --r-panel: 16px;
   --focus: 0 0 0 3px rgba(36, 72, 200, .28);
   color-scheme: light dark;
-  --font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font: "Geist", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.5;
@@ -1030,3 +1037,70 @@ h1, .catalog-heading h1 { font-size: 32px; font-weight: 700; letter-spacing: -.0
   .home-go { color: #0b1430; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+
+/* =====================================================================
+   Glass and minimal finish. A soft colour wash sits on a fixed layer behind
+   the page; panels are frosted glass over it. Text is measured against the
+   solid page colour, so panels stay readable without the wash.
+   ===================================================================== */
+:root {
+  --glass: rgba(255, 255, 255, .62);
+  --glass-strong: rgba(255, 255, 255, .8);
+  --glass-edge: rgba(255, 255, 255, .85);
+  --glass-line: rgba(27, 36, 51, .08);
+  --glass-shadow: 0 10px 40px -18px rgba(36, 56, 120, .28), 0 1px 0 rgba(255, 255, 255, .6) inset;
+  --wash-1: rgba(96, 128, 255, .26);
+  --wash-2: rgba(160, 120, 255, .18);
+  --wash-3: rgba(56, 189, 248, .18);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass: rgba(24, 32, 50, .58);
+    --glass-strong: rgba(24, 32, 50, .78);
+    --glass-edge: rgba(255, 255, 255, .09);
+    --glass-line: rgba(255, 255, 255, .07);
+    --glass-shadow: 0 12px 40px -16px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 255, 255, .05) inset;
+    --wash-1: rgba(80, 110, 255, .22);
+    --wash-2: rgba(150, 90, 255, .16);
+    --wash-3: rgba(40, 160, 220, .12);
+  }
+}
+body { background: transparent; letter-spacing: -.005em; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(55vw 45vh at 12% -5%, var(--wash-1), transparent 70%),
+    radial-gradient(45vw 50vh at 100% 15%, var(--wash-2), transparent 70%),
+    radial-gradient(60vw 55vh at 55% 110%, var(--wash-3), transparent 70%);
+}
+h1, .catalog-heading h1 { font-weight: 600; letter-spacing: -.035em; }
+h2, h3, .work-panel > h2, .home-section h2, .home-hero h2 { font-weight: 600; letter-spacing: -.025em; }
+.brand { font-weight: 600; letter-spacing: -.03em; }
+
+.sidebar, .home-hero, .provider-card, .crawl-start-form, .export-choice,
+.table-wrap, .catalog-metrics, .metric-grid, .catalog-list, .record-summary, .quality-summary {
+  background-color: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+.sidebar { border-width: 0 1px 0 0; box-shadow: none; }
+.home-hero, .crawl-start-form, .export-choice, .provider-card { border-radius: 20px; }
+.table-wrap, .catalog-metrics { border-radius: 16px; overflow: hidden; }
+.export-choice.is-main, .provider-card.is-active { border-color: rgba(36, 72, 200, .45); }
+#workspace-nav a, .more-screens > summary { border-radius: 10px; }
+#workspace-nav a[aria-current] { background: var(--glass-strong); box-shadow: 0 1px 2px rgba(27, 36, 51, .08), 0 0 0 1px var(--glass-line); }
+.nav-pinned, .work-toolbar, .work-panel + .work-panel { border-color: var(--glass-line); }
+.work-toolbar select, input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea { border-radius: 10px; }
+.home-hero input:not([type=checkbox]):not([type=file]) { background: var(--glass-strong); border-color: var(--glass-line); }
+button, .primary, a.primary, .secondary { border-radius: 10px; }
+.home-go { border-radius: 12px; box-shadow: 0 8px 20px -8px rgba(36, 72, 200, .55); }
+th { background: transparent; }
+@media (max-width: 760px) {
+  .sidebar { border-width: 0 0 1px 0; }
+  .home-hero, .crawl-start-form, .export-choice, .provider-card { border-radius: 16px; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar, .home-hero, .provider-card, .crawl-start-form, .export-choice, .table-wrap, .catalog-metrics, .metric-grid, .catalog-list, .record-summary, .quality-summary { background-color: var(--surface); }
+}
