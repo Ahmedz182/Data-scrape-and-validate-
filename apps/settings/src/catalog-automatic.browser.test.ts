@@ -14,10 +14,10 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  await page.getByLabel('Worksheet',{exact:true}).selectOption('Categories');
  await page.getByLabel('Search this worksheet').fill('newborn');
  await page.getByText('2 of 33 rows',{exact:true}).waitFor();
- await page.goto(env.address.origin+'/#sources');await page.getByText('Retry or recover older saved sources',{exact:true}).click();await page.getByRole('button',{name:'Extract saved sources',exact:true}).waitFor();
- expect(await page.getByText('Locations, offerings and sessions are saved as drafts and checked automatically.',{exact:true}).isVisible()).toBe(true);
- await page.getByRole('button',{name:'Extract saved sources',exact:true}).click();
- await page.getByText('Drafts ready · review needed · 3 created · 0 already present · 2 need review',{exact:true}).waitFor();
+ await page.goto(env.address.origin+'/#sources');await page.getByText('Retry with pages already saved',{exact:true}).click();await page.getByRole('button',{name:'Finish with saved pages',exact:true}).waitFor();
+ expect(await page.getByText('Locations, programs and sessions are found and checked automatically.',{exact:true}).isVisible()).toBe(true);
+ await page.getByRole('button',{name:'Finish with saved pages',exact:true}).click();
+ await page.getByText('Ready to review · 3 new · 0 unchanged · 2 need review',{exact:true}).waitFor();
  await page.getByText('1 saved page read · 1 location · 1 offering · 1 session',{exact:true}).waitFor();
  await page.getByRole('button',{name:'View quality results',exact:true}).click();await page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();expect(await page.locator('#workbench').innerText()).toContain('Automatic check');
  const off=env.db.listCatalogRecords(p.id).find(r=>r.kind==='offering')!,session=env.db.listCatalogRecords(p.id).find(r=>r.kind==='session')!;

@@ -41,7 +41,7 @@ it.skipIf(!enabled)(
       page.on('dialog', (d) => d.accept());
       await page.goto(env.address.origin);
       await page
-        .getByRole('heading', { name: 'Overview', exact: true })
+        .getByRole('heading', { name: 'Home', exact: true })
         .waitFor();
       const nav = async (name: string) => {
         const chooser=page.getByRole('combobox',{name:'Workspace screen',exact:true});
@@ -279,7 +279,7 @@ it.skipIf(!enabled)(
       });
       await page.setViewportSize({ width: 390, height: 844 });
       for (const name of [
-        'Overview',
+        'Home',
         'Catalog',
         'Website scans',
         'AI templates',
@@ -295,7 +295,7 @@ it.skipIf(!enabled)(
           )
         ).toBe(true);
       }
-      await nav('Overview');
+      await nav('Home');
       await page.screenshot({
         path: 'data/settings/qa-workspace-mobile.png',
         fullPage: true
@@ -376,12 +376,15 @@ it.skipIf(!enabled)(
         .waitFor();
       expect(env.db.listProviders()).toHaveLength(1);
       expect(env.db.listPages(env.db.listProviders()[0]!.id)).toHaveLength(2);
-      await page.getByRole('cell',{name:/No matching programs found · Quality checked/}).waitFor();
-      await page.getByText('Extraction finished. No matching programs found.',{exact:true}).waitFor();
+      await page.getByRole('cell',{name:/No programs found · Checked/}).waitFor();
+      await page.getByText('Done. No programs or dates were found.',{exact:true}).waitFor();
       await page.getByText('2 saved pages read · 0 locations · 0 offerings · 0 sessions',{exact:true}).waitFor();
       await page.goto(env.address.origin+'/#overview');
-      await page.getByText(/Last report .*2 pages read .*Quality check completed/).waitFor();
-      await page.getByRole('link',{name:'View scan details'}).click();
+      const card=page.locator('.provider-card').filter({hasText:'cedar.example'});
+      await card.getByText('No programs found',{exact:true}).waitFor();
+      expect(await card.getByText('The pages were read, but no programs or dates were recognised.',{exact:false}).isVisible()).toBe(true);
+      expect(await card.getByRole('button',{name:'Scan again',exact:true}).isVisible()).toBe(true);
+      await card.getByRole('button',{name:'Scan details'}).click();
       await page.getByRole('heading',{name:'Scan history'}).waitFor();
       expect(await page.locator('.manual-source-form').isVisible()).toBe(false);
       expect(env.calls()).toBe(0);
@@ -551,9 +554,9 @@ it.skipIf(!enabled)('shows crawl start/end times, a live active clock and explic
  const fresh=(await env.call('runs','POST',{providerId:p.id,seedUrl:'https://example.com/current',maxPages:1,maxDepth:0,consent:true})).data;await env.call('run/control','POST',{providerId:p.id,id:fresh.id,action:'start',consent:true});
  const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Karachi'});await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(env.address.origin+'/#sources');await page.getByRole('columnheader',{name:'Started / ended',exact:true}).waitFor();
  expect(await page.locator('.crawl-start-form [name=pages]').inputValue()).toBe('500');expect(await page.locator('.crawl-start-form [name=pages]').getAttribute('max')).toBe('1000');
- expect(await page.getByText('Stopped by robots check',{exact:true}).count()).toBe(2);expect(await page.locator('.crawl-timestamp time').count()).toBe(5);expect(await page.getByText('Times shown in Asia/Karachi. Duration counts active crawling.',{exact:true}).isVisible()).toBe(true);
+ expect(await page.getByText('Blocked by the website',{exact:true}).count()).toBe(2);expect(await page.locator('.crawl-timestamp time').count()).toBe(5);expect(await page.getByText('Times shown in Asia/Karachi. Duration counts only time spent reading pages.',{exact:true}).isVisible()).toBe(true);
  const clock=page.locator('[data-crawl-elapsed]');const before=await clock.innerText();await page.waitForTimeout(2100);expect(await clock.innerText()).not.toBe(before);
- await page.getByRole('row').filter({hasText:'Stopped by robots check'}).first().getByRole('button',{name:'Details',exact:true}).click();await page.getByRole('heading',{name:'Crawl details',exact:true}).waitFor();expect(await page.locator('.crawl-run-facts').innerText()).toContain('2s');expect(await page.locator('.crawl-run-facts time').count()).toBe(3);
+ await page.getByRole('row').filter({hasText:'Blocked by the website'}).first().getByRole('button',{name:'Details',exact:true}).click();await page.getByRole('heading',{name:'Scan details',exact:true}).waitFor();expect(await page.locator('.crawl-run-facts').innerText()).toContain('2s');expect(await page.locator('.crawl-run-facts time').count()).toBe(3);
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);release();for(let n=0;n<100;n++){if(env.db.getWorkspaceRunState(fresh.id)==='completed')break;await new Promise(r=>setTimeout(r,20));}expect(env.db.getWorkspaceRunState(fresh.id)).toBe('completed');expect(errors).toEqual([]);
  }finally{release();await browser.close();await env.close();}
 },30000);
@@ -577,10 +580,16 @@ it.skipIf(!enabled)('takes a name and website through to priced, checked drafts 
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     await page.goto(env.address.origin+'/#overview');
-    await page.getByRole('link',{name:'Add provider',exact:true}).click();
+    await page.getByLabel('Website address',{exact:true}).fill('orchard.example');
+    await page.getByText('Add a name (optional)',{exact:true}).click();
     await page.getByLabel('Provider name',{exact:true}).fill('My Orchard');
-    await page.getByLabel('Provider website URL',{exact:true}).fill('orchard.example');
-    await page.getByRole('button',{name:'Add provider & start scan'}).click();
+    await page.getByRole('button',{name:'Scan website',exact:true}).click();
+    // The home screen follows the scan on its own through to a ready result.
+    const card=page.locator('.provider-card').filter({hasText:'My Orchard'});
+    await card.getByText('Ready',{exact:true}).waitFor();
+    expect(await card.locator('.provider-facts').innerText()).toMatch(/Locations\s*1\s*Programs\s*1\s*Sessions\s*1/);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.goto(env.address.origin+'/#sources');
     await page.getByRole('button',{name:'View quality results'}).waitFor();
     expect(await page.getByRole('button',{name:'Start scan',exact:true}).isVisible()).toBe(false);
     await page.getByText('Scan again or enter a different website').click();

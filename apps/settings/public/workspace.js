@@ -1,9 +1,10 @@
 import { createDiscoveryUI } from './discovery.js';
 import { createCatalogUI } from './catalog.js';
+import { createHomeUI } from './home.js';
 import { request, notify, initializeConnections } from './app.js';
 const $ = (s) => document.querySelector(s);
 const routes = {
-  overview:'Overview', catalog:'Catalog', sources:'Website scans', quality:'Quality checks',
+  overview:'Home', catalog:'Catalog', sources:'Website scans', quality:'Quality checks',
   review:'Review & exports', discovery:'Find missing records', recipes:'AI templates',
   jobs:'AI tasks', model:'Data rules', connections:'Settings'
 };
@@ -11,6 +12,7 @@ const secondaryRoutes=new Set(['discovery','recipes','jobs','model','connections
 let sourceDraft = {};
 const extractionBatches = new Map();
 let state,
+  home = null,
   profiles = [],
   providerId = '',
   route,
@@ -57,6 +59,18 @@ const discoveryUI = createDiscoveryUI({
   notify,
   helpers: { el, button, field, select, check, submit, panel, table, pre },
   onChanged: () => refresh()
+});
+const homeUI = createHomeUI({
+  api: (...args) => api(...args),
+  notify,
+  helpers: { el, reviewButton },
+  openProvider: (id, hash) => {
+    providerId = id;
+    sourceDraft = {};
+    if (hash) location.hash = hash;
+  },
+  refresh: () => refresh(),
+  isCurrent: () => route === 'overview' && document.visibilityState !== 'hidden'
 });
 const api = (path, method = 'GET', body) =>
   request('/api/workspace/' + path, method, body);
@@ -179,16 +193,16 @@ function crawlDuration(run){
  if(run.timingStatus==='legacy'||run.elapsedMs==null)return el('span','Not recorded','muted');
  if(run.startedAt==null)return el('span','Not started','muted');
  const n=el('span',(run.timingStatus==='interrupted'?'≥ ':'')+crawlDurationText(run.elapsedMs),'crawl-duration');
- n.title=run.timingStatus==='interrupted'?'Known active time only; a previous app session was interrupted.':'Active crawling time; excludes pauses and catalog/quality checks.';
+ n.title=run.timingStatus==='interrupted'?'Known active time only; a previous app session was interrupted.':'Time spent reading pages; excludes pauses and checks.';
  if(run.state==='running'){n.dataset.crawlElapsed=String(run.elapsedMs);n.dataset.crawlAsOf=String(run.timingAsOf);n.dataset.crawlInterrupted=String(run.timingStatus==='interrupted');}
  return n;
 }
 function crawlStarted(run){const n=el('div',undefined,'crawl-timestamp');n.append(crawlTime(run.startedAt,run.createdAt==null?'Not recorded':'Not started'));if(run.finishedAt!=null){const end=el('small');end.append('Ended ',crawlTime(run.finishedAt));n.append(end);}return n;}
 function crawlState(run){
- if(run.operationStatus==='extracting')return 'Building catalog drafts';
- if(run.state==='completed'&&run.failureCodes?.includes('robots_disallowed'))return 'Completed · restricted URLs skipped';
+ if(run.operationStatus==='extracting')return 'Finding programs';
+ if(run.state==='completed'&&run.failureCodes?.includes('robots_disallowed'))return 'Done · the website blocked some pages';
  if(run.state==='failed'&&run.recovered===run.failed&&run.failed>0)return 'Earlier gaps recovered';
- if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return run.done>0?'Saved with gaps · robots restricted':'Stopped by robots check';
+ if(run.state==='failed'&&run.failureCodes?.length===1&&run.failureCodes[0]==='robots_disallowed')return run.done>0?'Partly read · the website blocked some pages':'Blocked by the website';
  if(run.needsBrowser)return run.state==='completed'?'Page saved · Extra browser support needed':run.state+' · Extra browser support needed';
  return run.state==='failed'&&run.done>0?'Saved with gaps':run.state;
 }
@@ -239,7 +253,10 @@ function download(snapshot, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 async function refresh() {
-  if (route === 'catalog') {
+  if (route === 'overview') {
+    home = await api('home');
+    if (!providerId && home.providers.length) providerId = home.providers[0].id;
+  } else if (route === 'catalog') {
     state = await api('state');
   } else {
     state = await api('state' + query());
@@ -321,10 +338,14 @@ function render() {
     run(() => catalogUI.render(root, state));
     return;
   }
+  if (route === 'overview') {
+    homeUI.render(root, home);
+    return;
+  }
   const heading = el('div', undefined, 'page-heading');
   const intro = el('div');
   intro.append(el('h1', routes[route]));
-  if(['overview','sources'].includes(route)){
+  if(route==='sources'){
     const add=el('a','Add provider','primary');
     add.href='#catalog/new/provider';
     heading.append(add);
@@ -353,7 +374,7 @@ function render() {
   toolbar.append(button('Refresh', refresh));
   if(!['model','recipes'].includes(route))root.append(toolbar);
   if (route === 'discovery') discoveryUI.render(root, state, providerId);
-  else ({ overview, sources, recipes, jobs, review, model, quality })[route](root);
+  else ({ sources, recipes, jobs, review, model, quality })[route](root);
 }
 function needProvider(root) {
   if (providerId) return false;
@@ -363,29 +384,29 @@ function needProvider(root) {
   return true;
 }
 const stages = {
-  extracting:'Extracting saved pages…',
-  building_catalog:'Creating catalog drafts…',
-  geocoding:'Looking up missing coordinates…',
-  checking_quality:'Checking catalog quality…'
+  extracting:'Finding programs…',
+  building_catalog:'Organising programs…',
+  geocoding:'Looking up addresses…',
+  checking_quality:'Checking results…'
 };
 function scanCounts(result) {
   const updated=result.updated??0;
-  return result.created+' created · '+(updated?updated+' updated · ':'')+
-    Math.max(0,result.reused-updated)+' already present';
+  return result.created+' new · '+(updated?updated+' updated · ':'')+
+    Math.max(0,result.reused-updated)+' unchanged';
 }
 function extractionStatus(r) {
   const result = r.extraction;
-  if (r.state==='paused') return 'Waiting for resume';
+  if (r.state==='paused') return 'Paused';
   if (r.state==='cancelled') return 'Cancelled';
-  if (r.state==='running') return 'Starts after crawl';
-  if (!result) return r.active ? 'Starting extraction…' : 'No linked report';
-  if (result.state==='running') return r.active ? stages[result.stage] ?? 'Extracting…' : 'Interrupted';
-  if (result.state==='start_failed') return 'Could not start. Retry saved sources.';
-  if (result.state==='failed') return result.quality==='failed' ? 'Quality check failed' : 'Extraction failed';
+  if (r.state==='running') return 'After pages are read';
+  if (!result) return r.active ? 'Starting…' : 'No results yet';
+  if (result.state==='running') return r.active ? stages[result.stage] ?? 'Finding programs…' : 'Interrupted';
+  if (result.state==='start_failed') return 'Could not start. Try again.';
+  if (result.state==='failed') return result.quality==='failed' ? 'Quality check failed' : 'Could not find programs';
   if (result.state==='cancelled') return 'Cancelled';
-  const summary = result.state==='needs_configuration' ? (result.reasonCode==='no_readable_sources'?'Ran · no readable pages':'No matching programs found') :
+  const summary = result.state==='needs_configuration' ? (result.reasonCode==='no_readable_sources'?'No pages could be read':'No programs found') :
     scanCounts(result);
-  return summary+(result.quality==='completed' ? ' · Quality checked' : '');
+  return summary+(result.quality==='completed' ? ' · Checked' : '');
 }
 function automaticSummary() {
   const active = state.runs.find(r=>r.active);
@@ -396,56 +417,15 @@ function automaticSummary() {
   if (latest?.extraction?.state==='start_failed' && (!report || report.startedAt<=latest.finishedAt))
     return extractionStatus(latest);
   if (!report) return 'No scan results yet.';
-  if (report.state==='running') return state.automaticCatalogActive ? stages[report.stage] ?? 'Building held drafts…' :
-    'Extraction was interrupted. Extract saved sources to resume safely.';
+  if (report.state==='running') return state.automaticCatalogActive ? stages[report.stage] ?? 'Finding programs…' :
+    'This scan was interrupted. Use “Finish with saved pages” below to continue.';
   if(report.state==='needs_configuration'){
-    if(report.reasonCode==='no_readable_sources')return 'Extraction finished. No saved pages could be read.';
-    if(report.scheduleReview?.length)return 'Extraction finished. Schedules need review before drafts can be created.';
-    return 'Extraction finished. No matching programs found.';
+    if(report.reasonCode==='no_readable_sources')return 'Done. None of the pages could be read.';
+    if(report.scheduleReview?.length)return 'Done. Some schedules need a quick check before they can be added.';
+    return 'Done. No programs or dates were found.';
   }
-  const labels={review_needed:'Drafts ready · review needed',failed:'Extraction failed',cancelled:'Extraction cancelled'};
+  const labels={review_needed:'Ready to review',failed:'Could not find programs',cancelled:'Stopped'};
   return (labels[report.state]??report.state)+' · '+scanCounts(report)+' · '+report.needsReview+' need review';
-}
-function overview(root) {
-  root.append(
-    el(
-      'p',
-      'Add a provider with a name and website. We’ll find programs, dates and prices, then flag anything that needs a second look.',
-      'intro'
-    )
-  );
-  const grid = el('div', undefined, 'metric-grid');
-  for (const [n, label] of [
-    ...['location','offering','session'].map(kind=>[state.records.filter(r=>r.kind===kind&&!r.effectiveDiscarded&&!r.expired).length,kind[0].toUpperCase()+kind.slice(1)+'s']),
-    [state.sources.length, 'Saved pages']
-  ]) {
-    const box = el('div', undefined, 'metric');
-    box.append(el('strong', n), el('span', label));
-    grid.append(box);
-  }
-  root.append(grid);
-  if (providerId) {
-    const status = panel('Latest scan',root);
-    status.append(el('p',automaticSummary()));
-    const report=state.automaticCatalog;
-    if (report?.finishedAt && !state.runs.some(r=>r.active)) {
-      status.append(el('p','Last report · '+new Date(report.finishedAt).toLocaleString()+
-        ' · '+(report.sourcesRead??'Unknown')+' pages read · Quality check '+report.quality?.state));
-    }
-    const link=el('a','View scan details','workflow-link');
-    link.href='#sources';
-    status.append(link);
-  }
-  const p=panel('Next steps',root);
-  for(const [hash,text] of [
-    [providerId?'catalog/provider/'+providerId:'catalog/new/provider',providerId?'Browse programs and sessions':'Add your first provider'],
-    ['quality','Check missing or uncertain details'],
-    ['review','Download your data']
-  ]){
-    const link=el('a',text,'workflow-link');
-    link.href='#'+hash;
-    p.append(link);
-  }
 }
 function sources(root) {
   const provider = state.providers.find((p) => p.id === providerId);
@@ -491,7 +471,7 @@ function sources(root) {
         'field-note'
       )
     );
-  c.append(el('p','Locations, offerings and sessions are saved as drafts and checked automatically.','catalog-notice'));
+  c.append(el('p','Locations, programs and sessions are found and checked automatically.','catalog-notice'));
   const automatic=el('input');automatic.type='hidden';automatic.name='autoExtract';automatic.value='true';c.append(automatic);
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Page limits'));
@@ -500,7 +480,7 @@ function sources(root) {
   const imageDocuments=check(options,'Read text in images','includeImageDocuments',sourceDraft.includeImageDocuments??false);
   imageDocuments.disabled=!state.documents?.configured;
   imageDocuments.addEventListener('change',()=>{sourceDraft.includeImageDocuments=imageDocuments.checked;});
-  options.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Provision the document reader to extract PDFs and images.','field-note'));
+  options.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Turn on the document reader in Settings to read PDFs and images.','field-note'));
   const max = field(
     limits,
     'Maximum pages (website + booking portals)',
@@ -582,7 +562,7 @@ function sources(root) {
   const report=active && active.id!==state.automaticCatalog?.crawlRunId ? null : state.automaticCatalog;
   draftCatalog.append(el('p',automaticSummary()));
   if(report?.state==='review_needed' && !report.created && !report.updated && report.reused)
-    draftCatalog.append(el('p','Extraction finished. Matching records already existed, so your saved edits were kept.','field-note'));
+    draftCatalog.append(el('p','Done. These programs were already saved, so your edits were kept.','field-note'));
   const countLabel=(n,label)=>n+' '+label+(n===1?'':'s');
   if(report){
     const when=time=>new Date(time).toLocaleString();
@@ -621,19 +601,19 @@ function sources(root) {
     for(const warning of report.warnings)warnings.append(el('p',warning,'field-note'));
     draftCatalog.append(warnings);
   }
-  const recovery=el('details',undefined,'catalog-advanced');recovery.append(el('summary','Retry or recover older saved sources'));draftCatalog.append(recovery);
-  recovery.append(button('Extract saved sources',async()=>{
-    notify('Building held drafts from saved sources…');
+  const recovery=el('details',undefined,'catalog-advanced');recovery.append(el('summary','Retry with pages already saved'));draftCatalog.append(recovery);
+  recovery.append(button('Finish with saved pages',async()=>{
+    notify('Finding programs in saved pages…');
     await api('catalog/extract','POST',{providerId,consent:true});
     await refresh();
   }));
-  if(report)recovery.append(button('Download extraction report',()=>download(report,'catalog-extraction-report.json')));
+  if(report)recovery.append(button('Download scan report',()=>download(report,'catalog-extraction-report.json')));
   if(report?.quality?.state!=='completed')draftCatalog.append(button('Open provider catalog',()=>{location.hash='#catalog/provider/'+providerId;}));
   const crawl = panel('Scan history', root);
   if(state.coverage?.requested) crawl.append(el('p',state.coverage.available+' of '+state.coverage.requested+' requested pages saved across all scans · '+state.coverage.unread+' unread','field-note'));
   crawl.classList.add('crawl-progress');
-  crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts active crawling.','field-note'));
-  if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older crawls have no recorded start or end time. New crawls record both.','field-note'));
+  crawl.append(el('p','Times shown in '+Intl.DateTimeFormat().resolvedOptions().timeZone+'. Duration counts only time spent reading pages.','field-note'));
+  if(state.runs.some(r=>r.timingStatus==='legacy'))crawl.append(el('p','Older scans have no recorded start or end time.','field-note'));
   if(state.runs.some(r=>r.failureCodes?.includes('robots_disallowed'))){const note=el('p','The site restricts some URLs. For a blocked starting page, new website crawls try the homepage if depth and page limits allow. Open Details to see skipped URLs. ','catalog-notice');let robots=null;try{robots=new URL('/robots.txt',provider.website).href;}catch{}if(robots){const link=el('a','View robots rules');link.href=robots;link.target='_blank';link.rel='noreferrer';note.append(link);}crawl.append(note);}
   const needsBrowser = state.sources.filter(
     (s) => s.classification === 'dynamic_candidate'
@@ -791,11 +771,11 @@ function sources(root) {
     pages
   );
   if (detail) {
-    const d = panel(detail.jobs?'Crawl details':'Source details', root);
+    const d = panel(detail.jobs?'Scan details':'Source details', root);
     if(detail.jobs) {
       if(detail.run){const r=detail.run,facts=el('dl',undefined,'crawl-run-facts');for(const [label,value] of [['Created',crawlTime(r.createdAt)],['Started',crawlTime(r.startedAt)],['Ended',crawlTime(r.finishedAt,r.state==='running'?'Still running':r.state==='paused'?'Paused':'Not recorded')],['Active duration',crawlDuration(r)]]){const pair=el('div');pair.append(el('dt',label),el('dd'));pair.lastChild.append(value);facts.append(pair);}d.append(el('p','Run '+r.id,'field-note'),facts);if(r.timingStatus==='interrupted')d.append(el('p','An earlier app session was interrupted. The duration is a lower bound.','field-note'));}
-      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File exceeded the byte budget',robots_disallowed:'Stopped by the website robots rules or an unreadable robots file',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
-      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later crawl':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
+      const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File was too large',robots_disallowed:'The website asked automated visitors not to read this page',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
+      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later scan':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
     }
     d.append(
       ...(detail.jobs?[]:[pre(detail)]),
@@ -1826,7 +1806,7 @@ setInterval(() => {
     state &&
     (state.automaticCatalogActive || state.runs.some((r) => r.active) ||
       state.extractionJobs.some((j) => j.active)) &&
-    ['overview', 'jobs', 'sources'].includes(route) &&
+    ['jobs', 'sources'].includes(route) &&
     !$(
       '#workbench input:focus, #workbench textarea:focus, #workbench select:focus'
     )

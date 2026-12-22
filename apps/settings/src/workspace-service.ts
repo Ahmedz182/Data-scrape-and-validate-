@@ -139,6 +139,52 @@ export function createWorkspaceService(options: {
       };
     });
   };
+  // One plain status per provider for the home screen. Combines the newest website
+  // crawl (and its booking-portal children), the running catalog build and the
+  // newest automatic report, so the screen never has to piece this together.
+  const catalogStages: Record<string, string> = {
+    extracting: 'finding', building_catalog: 'finding', geocoding: 'addresses', checking_quality: 'checking'
+  };
+  const scanStatus = (providerId: string) => {
+    const all = db.listWorkspaceRuns(providerId);
+    const portals = db.listPortals(providerId);
+    const portalRoot = new Map(portals.map((p) => [String(p.id), String(p.rootRunId)]));
+    const latest = all.find((row) => !portalRoot.has(String(row.id)));
+    const group = latest ? [latest, ...all.filter((r) => portalRoot.get(String(r.id)) === String(latest.id))] : [];
+    const pagesRead = group.reduce((n, r) => n + Number(r.done), 0);
+    const pagesTotal = group.reduce((n, r) => n + Number(r.total), 0);
+    const pagesFailed = group.reduce((n, r) => n + Number(r.failed), 0);
+    const report = db.latestCatalogExtraction(providerId);
+    const reportForLatest = report && (!latest || report.crawlRunId === latest.id || !report.crawlRunId || (report.startedAt ?? 0) >= (latest.finishedAt ?? latest.startedAt ?? 0));
+    const building = catalogBusy.get(providerId);
+    const crawling = latest ? crawls.get(String(latest.id)) : undefined;
+    let phase: string;
+    if (building) phase = catalogStages[building.status] ?? 'finding';
+    else if (crawling) phase = latest!.state === 'running' && crawling.status !== 'extracting' ? 'reading' : 'finding';
+    else if (!latest && !report) phase = 'new';
+    else if (latest && extractionStartFailures.has(String(latest.id))) phase = 'failed';
+    else if (latest?.state === 'paused') phase = 'paused';
+    else if (latest?.state === 'running') phase = 'interrupted';
+    else if (latest && !reportForLatest) phase = latest.state === 'cancelled' ? 'stopped' : latest.state === 'failed' && !pagesRead ? 'unreachable' : 'interrupted';
+    else if (report?.state === 'running') phase = 'interrupted';
+    else if (report?.state === 'review_needed') phase = 'ready';
+    else if (report?.state === 'needs_configuration') phase = report.reasonCode === 'no_readable_sources' ? 'unreachable' : 'nothing_found';
+    else if (report?.state === 'cancelled' || latest?.state === 'cancelled') phase = 'stopped';
+    else phase = 'failed';
+    const quality = reportForLatest ? report?.quality : null;
+    return {
+      phase,
+      runId: latest ? String(latest.id) : null,
+      pagesRead, pagesTotal, pagesFailed,
+      startedAt: latest?.startedAt ?? report?.startedAt ?? null,
+      finishedAt: reportForLatest ? report?.finishedAt ?? null : latest?.finishedAt ?? null,
+      created: reportForLatest ? report?.created ?? 0 : 0,
+      updated: reportForLatest ? report?.updated ?? 0 : 0,
+      toCheck: quality?.state === 'completed' ? Number(quality.errors) + Number(quality.reviewItems) : null,
+      schedulesToCheck: reportForLatest ? report?.scheduleReview?.length ?? 0 : 0,
+      notes: reportForLatest ? (report?.warnings ?? []).slice(0, 5) : []
+    };
+  };
   const service = {
     invalidateProfiles(profileId?: string) {
       adapters.clear();
@@ -358,6 +404,33 @@ export function createWorkspaceService(options: {
         return respond(
           resolveCatalogValues(db.listCatalogRecords(providerId), recordId)
         );
+      }
+      if (method === 'GET' && path === '/api/workspace/home') {
+        const records = db.listCatalogRecords();
+        const providers = db.listProviders().map((p) => {
+          const mine = records.filter((r) => r.providerId === p.id);
+          const root = mine.find((r) => r.kind === 'provider');
+          const live = mine.filter((r) => r.kind !== 'provider' && !r.effectiveDiscarded && !r.expired);
+          const count = (kind: string) => live.filter((r) => r.kind === kind).length;
+          return {
+            id: p.id, name: p.name, website: p.website,
+            archived: !!root?.discarded,
+            counts: { locations: count('location'), offerings: count('offering'), sessions: count('session') },
+            onHold: live.filter((r) => r.onHold).length,
+            updatedAt: Math.max(0, ...mine.map((r) => Number(r.updatedAt) || 0)),
+            scan: scanStatus(p.id)
+          };
+        });
+        const rank = (p: (typeof providers)[number]) => Math.max(p.scan.startedAt ?? 0, p.updatedAt);
+        providers.sort((a, b) => rank(b) - rank(a));
+        return respond({
+          asOfDate: localCalendarDate(),
+          browser: { configured: !!options.browserRuntime },
+          documents: { configured: !!options.documentRuntime },
+          firecrawl: firecrawl.state().credentialReady,
+          busy: crawls.size >= 2,
+          providers
+        });
       }
       if (method === 'GET' && path === '/api/workspace/state') {
         const providerId = search.get('providerId');

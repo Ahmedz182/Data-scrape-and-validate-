@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add a one-click Home screen: paste a website and press Scan. Reading pages and booking links, finding programs, looking up addresses and checking quality all run on their own, with live progress steps. Each provider card shows one plain status and the next step (See programs, Continue, Finish scan or Scan again). Backed by a new `/api/workspace/home` summary endpoint with tests.
+- Replace technical scan wording (extraction, drafts, crawl, robots) with plain language across the scans screen.
 - Redesign the workspace UI: a persistent sidebar shows every screen (optional tools in a disclosure, Settings pinned), a slim provider context bar, one consistent stylesheet with design tokens replacing layered overrides, sentence-case labels, and highlighter yellow reserved for items that need review. Mobile keeps a top bar with a screen picker.
 - Harden the local server: model listing only reads a provider's own credential variable; readable messages from rejected actions reach the UI while validation and storage internals stay hidden; non-JSON replies no longer show parser errors; Firecrawl replies are size-capped; workspace state no longer re-reads runs and portals per row.
 - Add a local Settings UI with guarded loopback API, private session launch, API/CLI profile editing, memory-only pasted keys, sign-in checks, explicit consent/cancellation for live tests and immutable verification history (migration 12). Add HTTP security, verification, migration and responsive browser tests. Record actual installed-provider results without relaxing sandbox protections.

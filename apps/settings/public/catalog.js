@@ -1036,7 +1036,7 @@ export function createCatalogUI({ defaults, startProvider, api, notify, helpers,
         const result=await startProvider(values.name.trim(),values.url.trim());
         onDirty(false);
         onProvider(result.providerId);
-        locationHash('#sources');
+        locationHash('#overview');
       } finally {button.disabled=false;}
     });
     form.append(link('Enter records manually','#catalog/new/provider?manual=1','secondary'),link('Cancel','#catalog','secondary'));
