@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Download Excel: one workbook per provider with Summary, Locations, Programs, Sessions and Checks sheets, bold frozen filterable headers and readable values (ages, prices, addresses, times). Text stays text, so spreadsheet formulas never run.
+- Provider summary: a plain overview (locations, programs with ages, prices and dates, review status) in a dialog with Copy and Print; printing shows only the summary.
 - Scan many websites: paste addresses or upload a CSV, text or Excel list on Home. They wait on a scan list (kept across restarts) and start on their own, two at a time; sites that could not start are listed with the reason.
 - Automatic re-scans: each provider card has "Scan again automatically" (off, every week, every month) with the next date. Due providers join the scan list, checked every minute while the app is open.
 - Compare a re-scan with the earlier data: each scan now records what was added, refreshed, not found, and where the website disagrees with a record you kept, with old and new values side by side. "Use new value" applies the found values (record goes back on hold); "Keep mine" hides the difference. Home shows a "Since last scan" summary.

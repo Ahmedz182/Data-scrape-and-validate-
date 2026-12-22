@@ -28,6 +28,7 @@ import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js'
 import { workspaceSettings } from './workspace-settings.js';
 import { createScanQueue, websiteAddresses, type QueueItem } from './scan-queue.js';
 import { readXlsx } from './rule-import.js';
+import { catalogSummary, catalogWorkbook } from './xlsx-export.js';
 import { z } from 'zod';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import {
@@ -274,6 +275,8 @@ export function createWorkspaceService(options: {
       | {
           status: number;
           data: unknown;
+          contentType?: string;
+          fileName?: string;
         }
       | undefined
     > {
@@ -557,6 +560,13 @@ export function createWorkspaceService(options: {
       }
       if (method === 'GET' && path === '/api/workspace/catalog/history')
         return respond(db.catalogHistory(id.parse(search.get('id'))));
+      if (method === 'GET' && path === '/api/workspace/summary') {
+        const providerId = z.uuid().parse(search.get('providerId'));
+        provider(providerId);
+        const records = db.listCatalogRecords(providerId, localCalendarDate());
+        if (!records.some((r) => r.kind === 'provider')) throw new Error('This provider has no catalog yet. Scan its website first.');
+        return respond({ text: catalogSummary(db, records, providerId) });
+      }
       if (method === 'POST' && path === '/api/workspace/collect/bulk') {
         const input = z.strictObject({
           text: z.string().max(2_000_000).optional(),
@@ -1594,6 +1604,14 @@ export function createWorkspaceService(options: {
         provider(providerId);
         if (search.get('kind') === 'approved')
           return respond(db.exportApprovedRecords(providerId));
+        if (search.get('kind') === 'xlsx') {
+          if (catalogBusy.has(providerId) || db.listWorkspaceRuns(providerId).some((row) => crawls.has(String(row.id)))) return respond({ error: 'crawl_busy' }, 409);
+          const records = db.listCatalogRecords(providerId, localCalendarDate());
+          const root = records.find((r) => r.kind === 'provider');
+          if (!root) throw new Error('No Gaggle catalog provider exists');
+          const base = String(root.fields.name ?? 'Provider').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'Provider';
+          return { status: 200, data: catalogWorkbook(db, records, providerId), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName: base + '-catalog.xlsx' };
+        }
         const review=search.get('kind')==='review';
         if(review && (catalogBusy.has(providerId)||db.listWorkspaceRuns(providerId).some(row=>crawls.has(String(row.id)))))
           return respond({error:'crawl_busy'},409);

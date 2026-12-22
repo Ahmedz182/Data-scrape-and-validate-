@@ -27,7 +27,7 @@ const STATUS = {
 const plural = (n, word, many = word + 's') => n + ' ' + (n === 1 ? word : many);
 
 export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCurrent }) {
-  const { el, reviewButton } = helpers;
+  const { el, excelButton, summaryButton } = helpers;
   let draft = { url: '', name: '' };
   let timer = null;
 
@@ -257,7 +257,7 @@ export function createHomeUI({ api, notify, helpers, openProvider, refresh, isCu
         await refresh();
       }, 'primary'));
     }
-    if (s.phase === 'ready') buttons.append(link('See programs', '#catalog/provider/' + provider.id, provider.readyToApprove ? 'secondary' : 'primary'), reviewButton(provider.id, provider.name), scanAgain('secondary'));
+    if (s.phase === 'ready') buttons.append(link('See programs', '#catalog/provider/' + provider.id, provider.readyToApprove ? 'secondary' : 'primary'), excelButton(provider.id, provider.name), summaryButton(provider.id), scanAgain('secondary'));
     else if (s.phase === 'paused') buttons.append(action('Continue', () => control(provider, 'start'), 'primary'), scanAgain('secondary'));
     else if (s.phase === 'interrupted') buttons.append(action('Finish scan', async () => { notify('Finishing with the pages already read…'); await api('catalog/extract', 'POST', { providerId: provider.id, consent: true }); await refresh(); }, 'primary'), scanAgain('secondary'));
     else if (s.phase === 'queued') buttons.append(action('Remove from list', async () => {

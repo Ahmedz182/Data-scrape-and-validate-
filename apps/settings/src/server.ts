@@ -135,7 +135,9 @@ export function createSettingsServer(options: {
       }
       const result = await workspace.handle(url.pathname, req.method ?? 'GET', url.searchParams, body);
       if (result && Buffer.isBuffer(result.data)) {
-        res.writeHead(result.status,{'content-type':'application/zip','content-disposition':'attachment; filename="provider-review.zip"'});
+        const file = result as { contentType?: string; fileName?: string };
+        const fileName = String(file.fileName ?? 'provider-review.zip').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 120);
+        res.writeHead(result.status,{'content-type':file.contentType ?? 'application/zip','content-disposition':'attachment; filename="' + fileName + '"','x-content-type-options':'nosniff'});
         res.end(result.data);
         return;
       }
