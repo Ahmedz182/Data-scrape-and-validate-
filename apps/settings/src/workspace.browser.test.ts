@@ -128,7 +128,7 @@ it.skipIf(!enabled)(
         .selectOption({ label: 'location · Venue' });
       await f.locator('fieldset input[type="checkbox"]').check();
       await f
-        .getByRole('button', { name: 'Add selection to batch', exact: true })
+        .getByRole('button', { name: 'Add to list', exact: true })
         .click();
       expect(env.calls()).toBe(0);
       expect(env.db.listExtractionJobs(env.db.listProviders()[0]!.id)).toEqual(
@@ -138,13 +138,13 @@ it.skipIf(!enabled)(
         .getByRole('button', { name: 'Remove Venue', exact: true })
         .click();
       await f
-        .getByRole('button', { name: 'Add selection to batch', exact: true })
+        .getByRole('button', { name: 'Add to list', exact: true })
         .click();
       await page
-        .getByRole('button', { name: 'Preview batch', exact: true })
+        .getByRole('button', { name: 'Preview list', exact: true })
         .click();
       await page
-        .getByRole('heading', { name: 'Ready to queue 1 job', exact: true })
+        .getByRole('heading', { name: 'Ready to save 1 task', exact: true })
         .waitFor();
       expect(env.calls()).toBe(0);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -155,7 +155,7 @@ it.skipIf(!enabled)(
       ).toBe(true);
       expect(
         await page
-          .getByRole('region', { name: 'Frozen batch preview', exact: true })
+          .getByRole('region', { name: 'Tasks to save', exact: true })
           .evaluate((node) => node.scrollWidth > node.clientWidth)
       ).toBe(true);
       await page.screenshot({
@@ -164,13 +164,13 @@ it.skipIf(!enabled)(
       });
       await page.setViewportSize({ width: 1440, height: 1050 });
       await page
-        .getByRole('button', { name: 'Queue previewed batch', exact: true })
+        .getByRole('button', { name: 'Save these tasks', exact: true })
         .click();
-      await page.getByRole('cell', { name: 'queued', exact: true }).waitFor();
+      await page.getByRole('cell', { name: 'Waiting to start', exact: true }).waitFor();
       expect(env.calls()).toBe(0);
       await page.getByRole('button', { name: 'Start', exact: true }).click();
       await page
-        .getByRole('cell', { name: 'done', exact: true })
+        .getByRole('cell', { name: 'Done', exact: true })
         .waitFor({ timeout: 15000 });
       expect(env.calls()).toBe(1);
       await nav('Review & exports');

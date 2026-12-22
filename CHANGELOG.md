@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Plain language on the optional tools: AI templates, AI tasks, Find missing records and Data rules explain what they are for, hide expert settings under Advanced, and show friendly statuses (Waiting to start, Done, Read, Not read) instead of internal states.
 - Add a one-click Home screen: paste a website and press Scan. Reading pages and booking links, finding programs, looking up addresses and checking quality all run on their own, with live progress steps. Each provider card shows one plain status and the next step (See programs, Continue, Finish scan or Scan again). Backed by a new `/api/workspace/home` summary endpoint with tests.
 - Replace technical scan wording (extraction, drafts, crawl, robots) with plain language across the scans screen.
 - Redesign the workspace UI: a persistent sidebar shows every screen (optional tools in a disclosure, Settings pinned), a slim provider context bar, one consistent stylesheet with design tokens replacing layered overrides, sentence-case labels, and highlighter yellow reserved for items that need review. Mobile keeps a top bar with a screen picker.

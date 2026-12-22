@@ -775,7 +775,7 @@ function sources(root) {
     if(detail.jobs) {
       if(detail.run){const r=detail.run,facts=el('dl',undefined,'crawl-run-facts');for(const [label,value] of [['Created',crawlTime(r.createdAt)],['Started',crawlTime(r.startedAt)],['Ended',crawlTime(r.finishedAt,r.state==='running'?'Still running':r.state==='paused'?'Paused':'Not recorded')],['Active duration',crawlDuration(r)]]){const pair=el('div');pair.append(el('dt',label),el('dd'));pair.lastChild.append(value);facts.append(pair);}d.append(el('p','Run '+r.id,'field-note'),facts);if(r.timingStatus==='interrupted')d.append(el('p','An earlier app session was interrupted. The duration is a lower bound.','field-note'));}
       const reasons={http_status_404:'Website returned 404 (file not found)',http_status_403:'Website denied access (403)',http_status_401:'Website requires sign-in (401)',http_status_429:'Website rate limit (429)',response_size_limit:'File was too large',robots_disallowed:'The website asked automated visitors not to read this page',request_timeout:'Request timed out',document_reader_not_configured:'PDF/image reader was not configured',document_timeout:'Document exceeded the time limit',document_input_limit:'Document exceeded the file-size limit',document_page_limit:'PDF exceeded the 40-page limit',document_no_text:'No readable text; review the original',document_parse_failed:'Document could not be decoded',document_password_required:'Password-protected PDF',unsupported_content_type:'Unsupported file type',collection_failed:'Request could not be completed'};
-      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later scan':j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
+      table(['URL','Type','State','Reason','Attempts'],detail.jobs.map(j=>[j.url,/\.pdf(?:[?#]|$)/i.test(j.url)?'PDF':/\.(?:png|jpe?g|webp|tiff?)(?:[?#]|$)/i.test(j.url)?'Image':'Webpage',j.recovered?'Read in a later scan':({done:'Read',failed:'Not read',queued:'Waiting',leased:'Reading',pending:'Waiting'})[j.state]??j.state,j.recovered?'Original failure retained in history':j.failureCode?(reasons[j.failureCode]??j.failureCode.replaceAll('_',' ')):j.state==='failed'?'No reason recorded for this older run':'—',j.attempts+' / '+j.maxAttempts]),d);
     }
     d.append(
       ...(detail.jobs?[]:[pre(detail)]),
@@ -787,11 +787,11 @@ function sources(root) {
   }
 }
 function recipes(root) {
-  const p = panel('Saved templates', root);
+  const p = panel('Templates', root);
   p.append(
     el(
       'p',
-      'Choose the details you want AI to find. Saved templates are optional for website scans.'
+      'A template tells the AI which extra details to look for, such as parking, age groups or what to bring. Website scans already find locations, programs, dates and prices without one.'
     )
   );
   p.append(
@@ -802,7 +802,7 @@ function recipes(root) {
     })
   );
   table(
-    ['Name', 'Fields', 'Actions'],
+    ['Name', 'Details it looks for', 'Actions'],
     state.recipes.map((r) => [
       r.name,
       Object.keys(r.schema.properties ?? {}).join(', '),
@@ -817,23 +817,23 @@ function recipes(root) {
   if (!editing) return;
   const e = editing,
     f = el('form', undefined, 'work-form'),
-    editor = panel('Template editor', root);
+    editor = panel(e.name ? 'Edit template' : 'New template', root);
   editor.append(f);
   field(f, 'Template name', 'name', e.name ?? '', 'text', true);
   const targetKind = select(
     f,
-    'Catalog mapping',
+    'Add results to',
     'targetKind',
     [
-      ['', 'Flat fields (legacy recipe)'],
-      ...Object.keys(state.catalogMappingTargets).map((k) => [k, k])
+      ['', 'Nothing (review and download only)'],
+      ...Object.keys(state.catalogMappingTargets).map((k) => [k, ({provider:'Provider details',location:'Locations',offering:'Programs',session:'Sessions'})[k] ?? k])
     ],
     e.catalogMapping?.targetKind ?? ''
   );
   f.append(
     el(
       'p',
-      'Choose a destination for each value to apply. Prices use dollars; ages use months. Other fields stay in the review and export.'
+      'For each detail, choose where it goes. Prices are in dollars and ages in months. Details without a place stay in the review and download.'
     )
   );
   const fields = el('div', undefined, 'recipe-fields');
@@ -841,13 +841,13 @@ function recipes(root) {
     row.querySelector('[name="targetPath"]')?.closest('label').remove();
     select(
       row,
-      'Catalog destination',
+      'Save into',
       'targetPath',
       [
-        ['', 'Analysis only'],
+        ['', 'Review only'],
         ...(state.catalogMappingTargets[targetKind.value] ?? []).map((t) => [
           t.path,
-          t.label + ' · ' + t.path
+          t.label
         ])
       ],
       value
@@ -867,27 +867,30 @@ function recipes(root) {
     targetPath = ''
   ) {
     const row = el('div', undefined, 'recipe-field');
-    field(row, 'Field name', 'field', name, 'text', true);
+    field(row, 'Detail name (letters, numbers and _)', 'field', name, 'text', true);
     select(
       row,
-      'Value type',
+      'Kind of value',
       'type',
-      [...['string', 'number', 'integer', 'boolean'].map((t) => [t, t]), ...Object.entries(state.structuredFieldTemplates).map(([key,schema])=>[key,schema.title])],
+      [['string','Text'],['number','Number'],['integer','Whole number'],['boolean','Yes or no'], ...Object.entries(state.structuredFieldTemplates).map(([key,schema])=>[key,schema.title])],
       type
     );
-    check(row, 'Required', 'required', required);
+    check(row, 'Must be found', 'required', required);
     field(
       row,
-      'Evidence instruction',
+      'What the AI should do',
       'instruction',
       instruction,
       'text',
       true
     );
-    check(row, 'Mandatory rule', 'mandatory', mandatory);
+    const expert = el('details', undefined, 'catalog-advanced');
+    expert.append(el('summary', 'Advanced'));
+    row.append(expert);
+    check(expert, 'Always follow this instruction', 'mandatory', mandatory);
     check(
-      row,
-      'Allow inference (requires reviewer acknowledgement)',
+      expert,
+      'Allow an educated guess (you confirm it in review)',
       'inference',
       inference
     );
@@ -904,24 +907,27 @@ function recipes(root) {
       Object.entries(state.structuredFieldTemplates).find(([,template])=>template.title===definition.title)?.[0] ?? (Array.isArray(definition.type) ? definition.type.find((t)=>t!=='null') : definition.type),
       e.schema?.required?.includes(name) ?? true,
       rule?.instruction ??
-        'Copy the value only when supported by a direct source quote.',
+        'Copy the value only when the page says it directly.',
       rule?.mandatory ?? true,
       rule?.allowInference ?? false,
       e.catalogMapping?.fields.find((pair) => pair.sourceField === name)
         ?.targetPath ?? ''
     );
   }
-  f.append(button('Add field', () => addField()));
+  f.append(button('Add another detail', () => addField()));
+  const background = el('details', undefined, 'catalog-advanced');
+  background.append(el('summary', 'Background notes for the AI (optional)'));
+  f.append(background);
   field(
-    f,
-    'Shared context',
+    background,
+    'Notes',
     'context',
     e.context?.entries?.map((x) => x.text).join('\n\n') ?? '',
     'textarea'
   );
   field(
-    f,
-    'Context character budget',
+    background,
+    'Longest notes allowed (characters)',
     'budget',
     e.context?.maxCharacters ?? 4000,
     'number',
@@ -940,7 +946,7 @@ function recipes(root) {
         Object.hasOwn(properties, name)
       )
         throw new Error(
-          'Use unique field names with letters, numbers and underscores.'
+          'Give each detail a different name using only letters, numbers and underscores.'
         );
       if (value('targetPath'))
         mappings.push({ sourceField: name, targetPath: value('targetPath') });
@@ -956,7 +962,7 @@ function recipes(root) {
     }
     if (v.targetKind && !mappings.length)
       throw new Error(
-        'Choose at least one catalog destination for this mapping.'
+        'Choose where at least one detail is saved, or pick “Nothing” above.'
       );
     await api('recipes', 'PUT', {
       ...(recipeId ? { id: recipeId } : {}),
@@ -995,7 +1001,7 @@ function recipes(root) {
     });
     editing = null;
     await refresh();
-    notify('Recipe saved.');
+    notify('Template saved.');
   });
 }
 function jobs(root) {
@@ -1005,7 +1011,7 @@ function jobs(root) {
   p.append(
     el(
       'p',
-      'Save a task first. Only Start sends selected text to your AI account and uses credits.'
+      'Ask the AI to find extra details from pages already scanned. Save a task first; only Start sends text to your AI account and uses credits.'
     )
   );
   p.append(f);
@@ -1042,11 +1048,11 @@ function jobs(root) {
     if (recordChoice.selectedIndex < 0) recordChoice.selectedIndex = 0;
   });
   const pages = el('fieldset');
-  pages.append(el('legend', 'Source pages (up to 20)'));
+  pages.append(el('legend', 'Pages to read (up to 20)'));
   for (const source of state.sources)
     check(pages, source.finalUrl, 'source-' + source.id);
   f.append(pages);
-  submit(f, 'Queue extraction', async (v, form) => {
+  submit(f, 'Save task', async (v, form) => {
     const pageIds = state.sources
       .filter((s) => form.elements['source-' + s.id].checked)
       .map((s) => s.id);
@@ -1062,7 +1068,7 @@ function jobs(root) {
       pageIds
     });
     await refresh();
-    notify('Extraction queued. No AI call has run yet.');
+    notify('Task saved. Nothing is sent to your AI account until you press Start.');
   });
   const batch = extractionBatches.get(providerId) ?? {
     rows: [],
@@ -1093,17 +1099,17 @@ function jobs(root) {
       sources.length > 20
     )
       throw new Error(
-        'Choose a connection, recipe, record, and 1–20 source pages.'
+        'Choose a connection, template, record and 1–20 pages.'
       );
     if (record.effectiveDiscarded)
       throw new Error(
-        'Restore archived records before adding them to a batch.'
+        'Restore archived records before adding them.'
       );
     if (
       recipe.catalogMapping &&
       recipe.catalogMapping.targetKind !== record.kind
     )
-      throw new Error('Choose a record matching the recipe mapping.');
+      throw new Error('Choose a record of the kind this template fills in.');
     return {
       recordKey: record.id,
       recipeId: recipe.id,
@@ -1121,28 +1127,28 @@ function jobs(root) {
     };
   }
   f.append(
-    button('Add selection to batch', () => {
+    button('Add to list', () => {
       if (batch.busy)
-        throw new Error('Wait for the current batch request to finish.');
+        throw new Error('Please wait for the current step to finish.');
       if (batch.rows.length >= 25)
-        throw new Error('A batch can contain up to 25 records.');
+        throw new Error('A list can hold up to 25 records.');
       const row = selectedRow();
       if (batch.rows.some((r) => r.recordKey === row.recordKey))
         throw new Error(
-          'This record is already in the batch. Remove its row to change its selection.'
+          'This record is already in the list. Remove its row to change it.'
         );
       batch.rows.push(row);
       batch.preview = null;
       renderBatch();
-      notify('Added to batch. No jobs or AI calls have started.');
+      notify('Added to the list. Nothing has been sent yet.');
     })
   );
   function renderBatch() {
-    batchPanel.replaceChildren(el('h2', 'Batch planner'));
+    batchPanel.replaceChildren(el('h2', 'Work on several records'));
     batchPanel.append(
       el(
         'p',
-        'Add one selection per existing record using the form above. Each row keeps its own recipe, connection and source pages. Use pages specific to each record. Draft rows stay in this browser tab until queued or cleared.'
+        'Pick a record above and add it here. Repeat for each record you want the AI to work on, then preview the list. Each row keeps its own template, connection and pages. The list stays in this tab until you save or clear it.'
       )
     );
     batchPanel.append(
@@ -1174,7 +1180,7 @@ function jobs(root) {
     );
     batchPanel.append(
       button(
-        'Clear batch',
+        'Clear list',
         () => {
           if (batch.busy) return;
           batch.rows = [];
@@ -1185,7 +1191,7 @@ function jobs(root) {
       )
     );
     batchPanel.append(
-      button('Preview batch', async () => {
+      button('Preview list', async () => {
         if (batch.busy) return;
         batch.busy = true;
         batch.preview = null;
@@ -1205,15 +1211,15 @@ function jobs(root) {
       batchPanel.append(
         el(
           'h3',
-          'Ready to queue ' +
+          'Ready to save ' +
             batch.preview.count +
-            (batch.preview.count === 1 ? ' job' : ' jobs')
+            (batch.preview.count === 1 ? ' task' : ' tasks')
         )
       );
       batchPanel.append(
         el(
           'p',
-          'This preview freezes the listed recipes and page snapshots. Queueing saves jobs only. Start each job separately to use your AI account. Catalog changes and approvals remain separate.'
+          'This is exactly what will be saved. Saving sends nothing: press Start on each task to use your AI account. Your catalog only changes after you approve results in Review.'
         )
       );
       table(
@@ -1239,7 +1245,7 @@ function jobs(root) {
       );
       batchPanel.append(
         button(
-          'Queue previewed batch',
+          'Save these tasks',
           async () => {
             if (batch.busy) return;
             batch.busy = true;
@@ -1269,20 +1275,20 @@ function jobs(root) {
       wrap.setAttribute('role', 'region');
       wrap.setAttribute(
         'aria-label',
-        i === 0 ? 'Batch selections' : 'Frozen batch preview'
+        i === 0 ? 'Records in this list' : 'Tasks to save'
       );
     }
     for (const control of batchPanel.querySelectorAll('button'))
       control.disabled = batch.busy;
   }
   renderBatch();
-  const list = panel('Jobs', root);
+  const list = panel('Tasks', root);
   table(
     ['Record', 'State', 'Attempts', 'Last result', 'Actions'],
     state.extractionJobs.map((j) => [
       state.records.find((r) => r.id === j.recordKey)?.fields.name ??
         j.recordKey,
-      j.cancelled ? 'cancelled' : j.active ? 'running' : j.state,
+      j.cancelled ? 'Cancelled' : j.active ? 'Running' : ({queued:'Waiting to start',leased:'Waiting to start',done:'Done',failed:'Failed',dead:'Failed'})[j.state] ?? j.state,
       j.attempts + ' / ' + j.maxAttempts,
       j.lastError ?? '—',
       actions(
@@ -1294,7 +1300,7 @@ function jobs(root) {
                 );
                 if (!profile)
                   throw new Error(
-                    'The original connection changed or is disabled. Queue a new extraction.'
+                    'The connection used for this task changed or was turned off. Create a new task.'
                   );
                 if (
                   !confirm(
@@ -1334,8 +1340,8 @@ function jobs(root) {
 }
 function review(root) {
   if (needProvider(root)) return;
-  const p = panel('AI drafts', root);
-  if(!state.drafts.length)p.append(el('p','No AI drafts to review. Website scans save directly to the catalog.'));
+  const p = panel('AI results', root);
+  if(!state.drafts.length)p.append(el('p','No AI results to review. Website scans add to the catalog directly.'));
   table(
     ['Record', 'Checks', 'Issues', 'Actions'],
     state.drafts.map((d) => [
@@ -1766,7 +1772,7 @@ function workbookBrowser(root, book) {
   draw();
 }
 function model(root) {
-  const defaults=panel('Automatic checks',root);defaults.append(el('p','Each scan creates drafts. Review them before sharing.'));
+  const defaults=panel('Automatic checks',root);defaults.append(el('p','Every scan is checked automatically. Results stay on hold until you review them.'));
   const checks=el('details',undefined,'catalog-advanced');
   checks.append(el('summary','See how each check works'));defaults.append(checks);
   for(const skill of state.defaults?.skills??[]){const row=el('div',undefined,'builtin-skill');row.append(el('h3',skill.name),el('p',skill.description));checks.append(row);}
@@ -1781,11 +1787,11 @@ function model(root) {
   p.append(
     el(
       'p',
-      'Search the workbook for field definitions, priorities and examples.'
+      'Look up what each field means, how important it is and examples.'
     )
   );
   p.append(
-    button('Browse all 8 worksheets', async () => {
+    button('Browse the field guide', async () => {
       detail = await api('domain');
       render();
     })
@@ -1793,7 +1799,7 @@ function model(root) {
   if (detail?.workbook) {
     workbookBrowser(root,detail.workbook);
     const raw=el('details');
-    raw.append(el('summary','Baseline and reference data'),pre(detail.baseline),pre(detail.example));
+    raw.append(el('summary','Reference files (technical)'),pre(detail.baseline),pre(detail.example));
     p.append(raw);
   }
 }

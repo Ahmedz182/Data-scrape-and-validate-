@@ -30,17 +30,17 @@ it.skipIf(!enabled)(
         .waitFor();
       await page.locator('.discovery-scan-form input[type=checkbox]').check();
       await page
-        .getByRole('button', { name: 'Find candidates', exact: true })
+        .getByRole('button', { name: 'Look for missing records', exact: true })
         .click();
       await page
-        .getByRole('heading', { name: 'Discovery candidates', exact: true })
+        .getByRole('heading', { name: 'Possible missing records', exact: true })
         .waitFor();
       expect(env.db.listCatalogRecords(env.provider.id)).toHaveLength(1);
       await page
         .getByRole('button', { name: 'Review Art studio', exact: true })
         .click();
       await page
-        .getByRole('heading', { name: 'Review candidate', exact: true })
+        .getByRole('heading', { name: 'Check this record', exact: true })
         .waitFor();
       let form = page.locator('.discovery-create-form');
       await form.locator('[name="reason"]').fill('Checked studio address');
@@ -76,7 +76,7 @@ it.skipIf(!enabled)(
       ).toBe(true);
       expect(
         await page
-          .getByRole('region', { name: 'Candidate list', exact: true })
+          .getByRole('region', { name: 'Possible records', exact: true })
           .evaluate((node) => node.scrollWidth > node.clientWidth)
       ).toBe(true);
       await page.screenshot({

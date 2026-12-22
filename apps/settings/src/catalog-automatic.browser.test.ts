@@ -10,7 +10,7 @@ it.skipIf(process.env.RUN_SETTINGS_BROWSER_TESTS!=='1')('builds saved-source dra
  const context=await browser.newContext();await context.addCookies([{name:'scraper_session',value:env.cookie.split('=')[1]!,url:env.address.origin}]);
  const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(env.address.origin+'/#model');
- await page.getByRole('button',{name:'Browse all 8 worksheets'}).click();
+ await page.getByRole('button',{name:'Browse the field guide'}).click();
  await page.getByLabel('Worksheet',{exact:true}).selectOption('Categories');
  await page.getByLabel('Search this worksheet').fill('newborn');
  await page.getByText('2 of 33 rows',{exact:true}).waitFor();

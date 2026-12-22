@@ -24,28 +24,28 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
             'Scan the provider’s website to get started.'
           )
         );
-        const link = el('a', 'Open website scans');
-        link.href = '#sources';
+        const link = el('a', 'Scan a website', 'primary');
+        link.href = '#overview';
         selection.append(link);
         return;
       }
       selection.append(form);
-      const mode=select(form,'Discovery method','mode',[['jsonld','Built-in page information'],['html','Custom page layout']]);
-      const selectors=el('fieldset');selectors.hidden=true;selectors.append(el('legend','Custom page layout'));
+      const mode=select(form,'How to look','mode',[['jsonld','Use information built into the pages (recommended)'],['html','Point to the page layout myself (technical)']]);
+      const selectors=el('fieldset');selectors.hidden=true;selectors.append(el('legend','Page layout (CSS selectors)'));
       select(selectors,'Record type','kind',[['offering','Offering'],['location','Location'],['session','Session']]);
-      field(selectors,'Repeated listing container','container','','text');field(selectors,'Name within each container','nameSelector','','text');field(selectors,'Description selector (optional)','descriptionSelector','','text');field(selectors,'Link selector (optional)','linkSelector','','text');
+      field(selectors,'Selector for each listing','container','','text');field(selectors,'Selector for the name','nameSelector','','text');field(selectors,'Selector for the description (optional)','descriptionSelector','','text');field(selectors,'Selector for the link (optional)','linkSelector','','text');
       mode.addEventListener('change',()=>{selectors.hidden=mode.value!=='html';});form.append(selectors);
       const pages = el('fieldset');
-      pages.append(el('legend', 'Source pages (up to 5)'));
+      pages.append(el('legend', 'Pages to check (up to 5)'));
       for (const source of state.sources)
         check(pages, source.finalUrl, 'page-' + source.id);
       form.append(pages);
-      submit(form, 'Find candidates', async (_values, f) => {
+      submit(form, 'Look for missing records', async (_values, f) => {
         const pageIds = state.sources
           .filter((s) => f.elements['page-' + s.id]?.checked)
           .map((s) => s.id);
         if (!pageIds.length || pageIds.length > 5)
-          throw new Error('Choose 1–5 saved source pages.');
+          throw new Error('Choose 1–5 saved pages.');
         const report = await api('discovery/scan', 'POST', {
           providerId: owner,
           pageIds,
@@ -61,7 +61,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       const saved = reports.get(owner);
       if (!saved) return;
       const { report } = saved,
-        summary = panel('Discovery candidates', root);
+        summary = panel('Possible missing records', root);
       summary.classList.add('discovery-candidates');
       summary.append(
         el(
@@ -78,13 +78,13 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
         summary.append(
           el(
             'p',
-            'No named records matched the chosen discovery method. The provider may use ordinary page text, scripts or a booking portal; this does not establish that records are absent.'
+            'Nothing new was found on these pages. The site may list programs in plain text or a booking system, so some could still be missing.'
           )
         );
         return;
       }
       table(
-        ['Type', 'Name', 'Captured source', 'Actions'],
+        ['Type', 'Name', 'Where it was found', 'Actions'],
         report.candidates.map((c) => [
           c.kind,
           c.name,
@@ -106,23 +106,23 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       const scroller = summary.querySelector('.table-wrap');
       scroller.tabIndex = 0;
       scroller.setAttribute('role', 'region');
-      scroller.setAttribute('aria-label', 'Candidate list');
+      scroller.setAttribute('aria-label', 'Possible records');
       const candidate = report.candidates.find((c) => c.key === saved.selected);
       if (!candidate) return;
-      const section = panel('Review candidate', root);
+      const section = panel('Check this record', root);
       section.append(
         el('h3', candidate.name),
         el('p', 'Suggested record type: ' + candidate.kind),
         el('p', 'Captured page: ' + candidate.source.sourceUrl),
         el(
           'p',
-          candidate.method==='html'?'HTML locator: '+candidate.pointer:'JSON-LD block '+(candidate.block+1)+' · node '+(candidate.pointer||'/')
+          candidate.method==='html'?'Found on the page at: '+candidate.pointer:'Page data block '+(candidate.block+1)+' · node '+(candidate.pointer||'/')
         )
       );
       section.append(
         el(
           'p',
-          'Review these details and choose where to save this draft.'
+          'Check these details and choose where to add this record.'
         )
       );
       for (const warning of candidate.warnings)
@@ -130,7 +130,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       const evidence = el('details');
       evidence.open = true;
       evidence.append(
-        el('summary', 'Captured values and observations'),
+        el('summary', 'Details found'),
         pre({
           proposedFields: candidate.fields,
           observations: candidate.observations,
@@ -147,7 +147,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
             'p',
             result.created
               ? 'Added to the catalog on hold.'
-              : 'A matching record already exists; its stored fields and status were retained.'
+              : 'This record already exists; nothing about it was changed.'
           )
         );
         const link = el('a', 'Open catalog record');
@@ -159,7 +159,7 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
       section.append(f);
       const records = state.records.filter((r) => !r.effectiveDiscarded);
       if (candidate.kind === 'offering')
-        select(f, 'Activity (operator selection)', 'activity', [
+        select(f, 'Activity (you choose)', 'activity', [
           ['', 'Choose an activity'],
           ...['sports', 'classes', 'parties', 'camps', 'photographers'].map((k) => [k, k])
         ]).required = true;
@@ -199,8 +199,8 @@ export function createDiscoveryUI({ api, notify, helpers, onChanged }) {
         await onChanged();
         notify(
           result.created
-            ? 'Discovered record added on hold.'
-            : 'Matching record already exists; no changes were made.'
+            ? 'Record added and held for review.'
+            : 'This record already exists; nothing was changed.'
         );
       });
     }
