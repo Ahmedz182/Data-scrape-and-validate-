@@ -607,11 +607,11 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 .editor-heading h2 { margin: 0; font-size: 21px; }
 .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 30px; }
 .profile-form { min-width: 0; }
-.provider-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.mode-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.provider-picker label, .mode-picker label { position: relative; cursor: pointer; }
+.provider-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mode-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.provider-picker label, .mode-picker label { position: relative; min-width: 0; cursor: pointer; }
 .provider-picker input, .mode-picker input { position: absolute; opacity: 0; pointer-events: none; }
-.provider-picker span { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 8px; border: 1px solid var(--rule-strong); border-radius: var(--r-control); font-size: 14px; }
+.provider-picker span { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 8px; border: 1px solid var(--rule-strong); border-radius: var(--r-control); font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .mode-picker span { display: block; min-height: 84px; padding: 14px; border: 1px solid var(--rule-strong); border-radius: var(--r-control); }
 .provider-picker span:hover, .mode-picker span:hover { border-color: #9fb0ab; }
 .provider-picker input:checked + span, .mode-picker input:checked + span { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); background: #f3f9f8; }
@@ -664,8 +664,8 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   main { padding: 30px 32px 88px; }
-  .editor-grid { grid-template-columns: 1fr; }
-  .verification { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
+  .editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .verification { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
   .verification h3, .verification-intro, .history, #cancel-check { grid-column: 1 / -1; }
   .verification-intro { margin-bottom: 6px; }
   .check-divider { display: none; }
@@ -811,6 +811,11 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
   .add-button { width: auto; min-width: 180px; }
   .sidebar-note { display: none; }
   .editor { padding: 20px 18px; }
+  .mode-picker { grid-template-columns: minmax(0, 1fr); }
+  .verification { grid-template-columns: minmax(0, 1fr); }
+  .verification > *, .check-step > div { min-width: 0; overflow-wrap: anywhere; }
+  .mode-picker span { min-height: 0; }
+  .primary, .secondary { white-space: normal; text-align: center; }
   .editor-heading h2 { font-size: 19px; }
   .provider-picker span { gap: 5px; font-size: 13px; }
   .provider-picker .provider-letter { width: 20px; height: 20px; }
