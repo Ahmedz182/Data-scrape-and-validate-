@@ -91,7 +91,7 @@ it.skipIf(!enabled)('runs local quality checks and downloads the report on deskt
   const l=env.db.saveCatalogRecord({kind:'location',providerId:p.id,fields:{name:'Quality venue'},expectedVersion:null});
   env.db.saveCatalogRecord({kind:'offering',providerId:p.id,locationId:l.id,fields:{name:'Creative Camp',activity:'camps'},expectedVersion:null});
   await env.page.goto(new URL('/#quality',env.page.url()).href);
-  await env.page.getByLabel('Business provider',{exact:true}).selectOption(p.id);
+  await env.page.getByLabel('Provider',{exact:true}).selectOption(p.id);
   await env.page.getByRole('button',{name:'Run quality checks',exact:true}).click();
   await env.page.getByRole('heading',{name:'Quality results',exact:true}).waitFor();
   expect(await env.page.locator('body').innerText()).toContain('Category needs investigation');

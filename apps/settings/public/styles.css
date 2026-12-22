@@ -3,32 +3,37 @@
    must look at: needs review, on hold, pending, quoted evidence, current screen. */
 
 :root {
-  --ink: #142026;
-  --ink-2: #33444a;
-  --muted: #5d6d6c;
-  --faint: #8a9896;
-  --paper: #f3f6f5;
+  /* Index card: ink on cool paper, blue ruled lines, a red margin rule, and
+     highlighter yellow only for what a person must look at. */
+  --ink: #1b2433;
+  --ink-2: #3a4557;
+  --muted: #5b677a;
+  --faint: #8792a5;
+  --paper: #eef1f5;
   --surface: #ffffff;
-  --sunken: #eef2f1;
-  --rule: #d9e1de;
-  --rule-strong: #c4cfcb;
-  --pine: #0f3d3e;
-  --pine-2: #164f50;
-  --action: #0e5e5b;
-  --action-hover: #0a4a48;
-  --action-tint: #e3f0ee;
-  --mark: #ffe066;
+  --sunken: #e7ebf1;
+  --rule: #d6dce5;
+  --rule-strong: #bcc5d2;
+  --pine: #1b2433;
+  --pine-2: #2a3446;
+  --action: #2448c8;
+  --action-hover: #1a37a3;
+  --action-tint: #e6ecfc;
+  --ruled: #cfdaf3;
+  --margin: #d9463b;
+  --mark: #ffe14d;
   --mark-soft: #fff6c4;
   --mark-ink: #5a4700;
-  --ok: #1e6e47;
-  --ok-tint: #e2f2e8;
-  --bad: #9b2218;
+  --ok: #1d6b45;
+  --ok-tint: #e1f2e8;
+  --bad: #b3261e;
   --bad-tint: #fbe9e7;
   --info: #2f5a86;
   --info-tint: #e6eef8;
   --r-control: 6px;
   --r-panel: 10px;
-  --focus: 0 0 0 3px rgba(14, 94, 91, .28);
+  --focus: 0 0 0 3px rgba(36, 72, 200, .28);
+  --font-display: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
   color-scheme: light dark;
   --font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-family: var(--font);
@@ -70,11 +75,6 @@ table, .metric strong, .catalog-metrics strong, .record-summary strong, time { f
   padding: 22px 14px 18px; background: var(--pine); color: #cfe0dc;
 }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
-.brand-mark { position: relative; width: 26px; height: 26px; border-radius: 7px; background: var(--mark); flex: none; }
-.brand-mark::after {
-  content: ""; position: absolute; left: 9px; top: 5px; width: 7px; height: 12px;
-  border: solid var(--pine); border-width: 0 3px 3px 0; transform: rotate(42deg);
-}
 .sidebar-foot { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 10px; font-size: 12px; color: #9fbab5; }
 .local-dot { width: 7px; height: 7px; border-radius: 50%; background: #6fd3a0; box-shadow: 0 0 0 3px rgba(111, 211, 160, .18); }
 .sidebar :focus-visible { outline-color: var(--mark); }
@@ -751,8 +751,6 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
   .app-shell { display: block; }
   .sidebar { position: sticky; z-index: 20; height: auto; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
   .brand { padding: 0; font-size: 17px; }
-  .brand-mark { width: 24px; height: 24px; }
-  .brand-mark::after { left: 8px; top: 4px; }
   .sidebar-foot { display: none; }
   #workspace-nav { flex: 0 1 auto; display: block; }
   #workspace-nav > .nav-group { display: none; }
@@ -899,7 +897,7 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
 /* ---------- Skip link ---------- */
 .skip-link {
   position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 16px; border-radius: var(--r-control);
-  background: var(--mark); color: var(--ink); font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(0, 0, 0, .2);
+  background: var(--mark); color: var(--ink); font-weight: 700; text-decoration: none; box-shadow: none;
 }
 .skip-link:focus { top: 12px; outline: none; box-shadow: var(--focus), 0 8px 20px rgba(0, 0, 0, .2); }
 main:focus { outline: none; }
@@ -909,15 +907,16 @@ main:focus { outline: none; }
    what needs a person. Light-only surfaces below are remapped to the tokens. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #e3ebe9; --ink-2: #c2cfcc; --muted: #9aaca8; --faint: #77908b;
-    --paper: #0e1615; --surface: #16211f; --sunken: #1c2927; --rule: #293936; --rule-strong: #3a4e4a;
-    --pine: #0a2627; --pine-2: #113536;
-    --action: #48b8ad; --action-hover: #66cbc1; --action-tint: #15322e;
+    --ink: #e6eaf2; --ink-2: #c4ccda; --muted: #9da8ba; --faint: #7a869b;
+    --paper: #0d1320; --surface: #151d2d; --sunken: #1b2436; --rule: #2a3549; --rule-strong: #3b475e;
+    --pine: #0b1220; --pine-2: #18223a;
+    --action: #8aa6ff; --action-hover: #a9bfff; --action-tint: #1a2547;
+    --ruled: #24314f; --margin: #f0766b;
     --mark: #ffd84d; --mark-soft: #342d12; --mark-ink: #f3dc8a;
     --ok: #6fd39d; --ok-tint: #14301f; --bad: #ff8f80; --bad-tint: #3a1b17; --info: #95bce8; --info-tint: #16283c;
-    --focus: 0 0 0 3px rgba(72, 184, 173, .45);
+    --focus: 0 0 0 3px rgba(138, 166, 255, .45);
   }
-  .primary, .catalog-empty > a:not(.secondary), .catalog-list-heading a.primary { color: #04211e; }
+  .primary, .catalog-empty > a:not(.secondary), .catalog-list-heading a.primary { color: #0b1430; }
   /* Text on full highlighter yellow stays dark in both themes. */
   .blocked, .catalog-status.held, .key-indicator.pending, .check-flag, .check-flag:hover, mark, .review-source-context mark, .skip-link { color: #2b2300; }
   #feedback, .feedback { background: #e3ebe9; color: #0e1615; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
@@ -943,8 +942,118 @@ main:focus { outline: none; }
   .claude { background: #36251c; color: #f0b892; }
   .gemini { background: #1c2740; color: #a9c0f0; }
   .google-maps-attribution { color: #b3bcbb; }
-  .provider-card.is-active { border-color: #2f6b64; }
-  .quality-record, .record-all-fields, .record-external { text-decoration-color: rgba(72, 184, 173, .45); }
+  .provider-card.is-active { border-color: #3d528f; }
+  .quality-record, .record-all-fields, .record-external { text-decoration-color: rgba(138, 166, 255, .45); }
   #workspace input[type=password]::placeholder { color: var(--faint); }
   img, svg { color-scheme: light; }
 }
+
+/* =====================================================================
+   Index card theme (main pages). Later rules here refine the base styles.
+   ===================================================================== */
+h1, h2, .home-hero h2, .provider-card h3, .export-choice h3, .catalog-heading h1 { font-family: var(--font-display); letter-spacing: -.01em; }
+h1, .catalog-heading h1 { font-size: 36px; font-weight: 600; line-height: 1.12; }
+.work-panel > h2, .home-section h2 { font-size: 22px; font-weight: 600; }
+
+/* Sidebar: a white card edge with the red margin rule; the current screen is
+   marked the way you'd mark a line on paper, with a highlighter stroke. */
+.sidebar { background: var(--surface); color: var(--ink-2); border-right: 1px solid var(--rule); box-shadow: inset -3px 0 0 var(--surface), inset -5px 0 0 var(--margin); }
+.brand { color: var(--ink); font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: -.01em; gap: 10px; }
+.brand-logo { width: 30px; height: 30px; flex: none; }
+.sidebar :focus-visible { outline-color: var(--action); }
+#workspace-nav a, .more-screens > summary { color: var(--ink-2); font-weight: 500; border-radius: 4px; }
+#workspace-nav a:hover, .more-screens > summary:hover { background: var(--sunken); color: var(--ink); }
+#workspace-nav a[aria-current] {
+  width: fit-content; padding-right: 16px; color: var(--ink); font-weight: 700; box-shadow: none;
+  background: linear-gradient(var(--mark), var(--mark)) no-repeat 6px 74% / calc(100% - 10px) 48%;
+}
+.more-screens > summary { color: var(--muted); }
+.nav-pinned { border-top-color: var(--rule); }
+.sidebar-foot { color: var(--muted); }
+.sidebar-credit { color: var(--muted); line-height: 1.6; }
+.sidebar-credit a { color: var(--action); text-decoration-color: rgba(36, 72, 200, .35); }
+.sidebar-credit a:hover { color: var(--action-hover); }
+
+/* Provider strip: which provider this screen is about, in one quiet line. */
+.work-toolbar {
+  width: 100%; max-width: none; min-width: 0; align-items: center; gap: 14px;
+  margin: -6px 0 28px; padding: 10px 0 14px; background: none; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0;
+}
+.work-toolbar label { display: flex; align-items: center; gap: 12px; flex: 0 1 auto; width: auto; min-width: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.work-toolbar select { width: auto; min-width: 240px; max-width: 420px; font-weight: 600; color: var(--ink); }
+
+/* Home: the scan box is an index card. The address is written on its first line. */
+.home-hero {
+  position: relative; padding: 30px 36px 26px 84px; color: var(--ink-2);
+  background-color: var(--surface);
+  background-image: linear-gradient(90deg, transparent 58px, var(--margin) 58px, var(--margin) 60px, transparent 60px);
+  border: 1px solid var(--rule-strong); border-radius: 6px;
+  box-shadow: 0 1px 0 var(--rule), 0 14px 32px -18px rgba(27, 36, 51, .35);
+}
+.home-hero h2 { color: var(--ink); font-size: 30px; font-weight: 600; margin: 0 0 6px; }
+.home-lede { color: var(--ink-2); }
+.home-scan-row > label, .home-name > label { color: var(--ink-2); font-weight: 600; }
+.home-hero input:not([type=checkbox]):not([type=file]) {
+  min-height: 52px; padding: 10px 2px; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; box-shadow: none;
+  background: transparent; color: var(--ink); font-family: var(--font-display); font-size: 22px;
+}
+.home-hero input:not([type=checkbox]):not([type=file]):focus { border-bottom-color: var(--action); box-shadow: 0 2px 0 var(--action); }
+.home-hero textarea { background: var(--surface); }
+.home-go { min-height: 50px; border-radius: 6px; background: var(--action); border-color: var(--action); color: #fff; }
+.home-go:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.home-name > summary { color: var(--action); }
+.home-name > summary:hover { color: var(--action-hover); }
+.home-fine { color: var(--muted); }
+
+/* Provider cards: plain cards with a status edge; no decoration. */
+.provider-card { border-radius: 6px; box-shadow: none; }
+.provider-card h3 { font-size: 20px; font-weight: 600; }
+.provider-card.is-active { border-color: var(--action); box-shadow: inset 4px 0 0 var(--action); }
+.provider-card[data-phase=ready] { box-shadow: inset 4px 0 0 var(--ok); }
+.provider-card[data-phase=unreachable], .provider-card[data-phase=failed] { box-shadow: inset 4px 0 0 var(--bad); }
+.provider-card[data-phase=nothing_found], .provider-card[data-phase=interrupted] { border-left: 1px solid var(--rule); box-shadow: inset 4px 0 0 var(--mark); }
+.provider-facts dd, .provider-facts strong { font-family: var(--font-display); }
+
+/* Website scans: the scan form sits on a card with the margin rule, like Home. */
+.crawl-start-form {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px 20px; align-items: end;
+  max-width: 880px; padding: 24px 28px 24px 64px; background: var(--surface);
+  background-image: linear-gradient(90deg, transparent 40px, var(--margin) 40px, var(--margin) 42px, transparent 42px);
+  border: 1px solid var(--rule-strong); border-radius: 6px;
+}
+.crawl-start-form > :not(label) { grid-column: 1 / -1; }
+.crawl-start-form > .scan-note { margin: 0; }
+.crawl-start-form > button[type=submit] { justify-self: start; }
+
+/* Review & exports: three described choices instead of a row of buttons. */
+.export-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+.export-choice { display: flex; flex-direction: column; gap: 8px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+.export-choice.is-main { border-color: var(--action); box-shadow: inset 0 3px 0 var(--action); }
+.export-choice h3 { margin: 0; font-size: 19px; font-weight: 600; color: var(--ink); }
+.export-choice p { margin: 0 0 8px; color: var(--ink-2); font-size: 14px; line-height: 1.55; flex: 1; }
+.export-choice > button, .export-choice > .row-actions { align-self: flex-start; }
+.export-choice .row-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+@media (max-width: 1100px) { .export-choices { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 760px) {
+  .sidebar { box-shadow: inset 0 -3px 0 var(--margin); border-right: 0; border-bottom: 1px solid var(--rule); }
+  .brand-logo { width: 26px; height: 26px; }
+  .workspace-mobile-nav { color: var(--muted); }
+  .workspace-mobile-nav select { background: var(--surface); color: var(--ink); border-color: var(--rule-strong); }
+  .home-hero { padding: 22px 18px 20px 40px; background-image: linear-gradient(90deg, transparent 22px, var(--margin) 22px, var(--margin) 24px, transparent 24px); }
+  .home-hero h2 { font-size: 24px; }
+  .crawl-start-form { grid-template-columns: minmax(0, 1fr); padding: 20px 16px 20px 40px; background-image: linear-gradient(90deg, transparent 22px, var(--margin) 22px, var(--margin) 24px, transparent 24px); }
+  .work-toolbar { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .work-toolbar label { flex-wrap: wrap; }
+  .work-toolbar select { min-width: 0; max-width: 100%; }
+  h1, .catalog-heading h1 { font-size: 28px; }
+}
+@media (prefers-color-scheme: dark) {
+  .sidebar { box-shadow: inset -3px 0 0 var(--surface), inset -5px 0 0 var(--margin); }
+  .sidebar-credit a { text-decoration-color: rgba(138, 166, 255, .45); }
+  .home-hero { box-shadow: 0 14px 32px -18px rgba(0, 0, 0, .7); }
+  .home-go { color: #0b1430; }
+  #workspace-nav a[aria-current] { color: #2b2300; }
+  .brand-logo rect { fill: #e6eaf2; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }

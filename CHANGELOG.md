@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- New look and logo: an index-card logo (red margin line, blue ruled lines, a highlighter stroke) used in the sidebar and as the browser tab icon. Main screens use ink-and-paper colours with a blue action colour, serif headings, a white sidebar edged with the red margin line, and a highlighter mark on the current screen. The Home and Website scans forms sit on index cards. The provider picker is a single quiet "Provider" line. Review & exports offers three described choices (Spreadsheet, Review pack, Data for another system). Dark mode and phone layouts were updated to match, and the contrast test passes in both themes.
 - Author credit: “© 2026 Ahmed Fayyaz” with a link to https://ahmedfayyaz.vercel.app and iamahmedfayyaz@gmail.com in the sidebar (page footer on phones), the Excel Summary sheet and the provider summary. Added a LICENSE (all rights reserved) and author details in package.json and the README.
 - Blocked pages: Home says how many pages a website blocked and what to do: add a Firecrawl key (with an "Open Settings" link), check the Firecrawl key or plan when Firecrawl refused, or try later when it was unreachable. Pages behind an access challenge are now recorded as `access_challenge`.
 - Finish alerts: a message on Home when a scan finishes; while the tab is in the background the tab title shows a count, and "Alert me when scans finish" adds a desktop notification.

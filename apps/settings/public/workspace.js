@@ -182,7 +182,7 @@ function render() {
   const toolbar = el('div', undefined, 'work-toolbar');
   const s = select(
     toolbar,
-    'Business provider',
+    'Provider',
     'provider',
     [['', 'Choose a provider'], ...state.providers.map((p) => [p.id, p.name])],
     providerId
@@ -198,7 +198,7 @@ function render() {
       await refresh();
     })
   );
-  toolbar.append(button('Refresh', refresh));
+  toolbar.append(button('Refresh', refresh, 'text-button'));
   if(!['model','recipes'].includes(route))root.append(toolbar);
   if (route === 'discovery') discoveryUI.render(root, state, providerId);
   else ({ sources, recipes, jobs, review, model, quality })[route](root);
@@ -298,7 +298,7 @@ function sources(root) {
         'field-note'
       )
     );
-  c.append(el('p','Locations, programs and sessions are found and checked automatically.','catalog-notice'));
+  c.append(el('p','Locations, programs and sessions are found and checked automatically.','field-note scan-note'));
   const automatic=el('input');automatic.type='hidden';automatic.name='autoExtract';automatic.value='true';c.append(automatic);
   const limits = el('details', undefined, 'catalog-advanced');
   limits.append(el('summary', 'Page limits'));
@@ -1230,8 +1230,8 @@ function jobs(root) {
 function review(root) {
   if (needProvider(root)) return;
   const p = panel('AI results', root);
-  if(!state.drafts.length)p.append(el('p','No AI results to review. Website scans add to the catalog directly.'));
-  table(
+  if(!state.drafts.length)p.append(el('p','No AI results to review. Website scans add to the catalog directly, so this stays empty unless you run AI tasks.','muted'));
+  else table(
     ['Record', 'Checks', 'Issues', 'Actions'],
     state.drafts.map((d) => [
       state.records.find((r) => r.id === d.recordKey)?.fields.name ??
@@ -1605,31 +1605,25 @@ function review(root) {
         })
       );
   }
-  const exports = panel('Local exports', root);
+  const exports = panel('Download the results', root);
+  exports.classList.add('export-panel');
   if(!detail)p.before(exports);
-  exports.append(
-    el(
-      'p',
-      'The catalog includes held drafts. Approved records include only the AI results you accepted.'
-    )
-  );
-  exports.append(
-    el('p','The review ZIP includes current drafts, prices, schedules, checks and saved page text. Check the contents before sharing.','field-note'),
-    reviewButton(providerId,state.providers.find(p=>p.id===providerId)?.name),
-    excelButton(providerId,state.providers.find(p=>p.id===providerId)?.name),
-    button('Download approved records', async () =>
-      download(
-        await api('export' + query() + '&kind=approved'),
-        'approved-records.json'
-      )
-    ),
-    button('Download catalog hierarchy', async () =>
-      download(
-        await api('export' + query() + '&kind=catalog'),
-        'gaggle-catalog.json'
-      )
-    )
-  );
+  exports.append(el('p','Everything stays on this computer until you download it. Downloads include records still on hold.','intro'));
+  const name=state.providers.find(p=>p.id===providerId)?.name;
+  const choices=el('div',undefined,'export-choices');
+  const choice=(title,text,action,primary=false)=>{
+    const item=el('article',undefined,'export-choice'+(primary?' is-main':''));
+    item.append(el('h3',title),el('p',text));
+    if(primary)action.className='primary';
+    item.append(action);
+    choices.append(item);
+  };
+  choice('Spreadsheet','Locations, programs, sessions and checks as an Excel workbook. Opens in Excel, Numbers or Google Sheets.',excelButton(providerId,name),true);
+  choice('Review pack','A ZIP with a readable review page, spreadsheet tables, quality checks and the text of every saved page. Check it before sharing.',reviewButton(providerId,name));
+  choice('Data for another system','JSON files for developers: the whole catalog hierarchy, or only records you approved.',actions(
+    button('Download catalog hierarchy', async () => download(await api('export' + query() + '&kind=catalog'), 'gaggle-catalog.json')),
+    button('Download approved records', async () => download(await api('export' + query() + '&kind=approved'), 'approved-records.json'), 'text-button')));
+  exports.append(choices);
 }
 function workbookBrowser(root, book) {
   const section = panel('Gaggle workbook',root);
