@@ -19,8 +19,6 @@
   --action: #2448c8;
   --action-hover: #1a37a3;
   --action-tint: #e6ecfc;
-  --ruled: #cfdaf3;
-  --margin: #d9463b;
   --mark: #ffe14d;
   --mark-soft: #fff6c4;
   --mark-ink: #5a4700;
@@ -33,7 +31,6 @@
   --r-control: 6px;
   --r-panel: 10px;
   --focus: 0 0 0 3px rgba(36, 72, 200, .28);
-  --font-display: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
   color-scheme: light dark;
   --font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-family: var(--font);
@@ -911,7 +908,6 @@ main:focus { outline: none; }
     --paper: #0d1320; --surface: #151d2d; --sunken: #1b2436; --rule: #2a3549; --rule-strong: #3b475e;
     --pine: #0b1220; --pine-2: #18223a;
     --action: #8aa6ff; --action-hover: #a9bfff; --action-tint: #1a2547;
-    --ruled: #24314f; --margin: #f0766b;
     --mark: #ffd84d; --mark-soft: #342d12; --mark-ink: #f3dc8a;
     --ok: #6fd39d; --ok-tint: #14301f; --bad: #ff8f80; --bad-tint: #3a1b17; --info: #95bce8; --info-tint: #16283c;
     --focus: 0 0 0 3px rgba(138, 166, 255, .45);
@@ -949,24 +945,19 @@ main:focus { outline: none; }
 }
 
 /* =====================================================================
-   Index card theme (main pages). Later rules here refine the base styles.
+   Clean theme (main pages). Later rules here refine the base styles.
    ===================================================================== */
-h1, h2, .home-hero h2, .provider-card h3, .export-choice h3, .catalog-heading h1 { font-family: var(--font-display); letter-spacing: -.01em; }
-h1, .catalog-heading h1 { font-size: 36px; font-weight: 600; line-height: 1.12; }
-.work-panel > h2, .home-section h2 { font-size: 22px; font-weight: 600; }
+h1, .catalog-heading h1 { font-size: 32px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+.work-panel > h2, .home-section h2 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 
-/* Sidebar: a white card edge with the red margin rule; the current screen is
-   marked the way you'd mark a line on paper, with a highlighter stroke. */
-.sidebar { background: var(--surface); color: var(--ink-2); border-right: 1px solid var(--rule); box-shadow: inset -3px 0 0 var(--surface), inset -5px 0 0 var(--margin); }
-.brand { color: var(--ink); font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: -.01em; gap: 10px; }
+/* Sidebar: white, a thin divider, and a soft blue pill for the current screen. */
+.sidebar { background: var(--surface); color: var(--ink-2); border-right: 1px solid var(--rule); }
+.brand { color: var(--ink); font-size: 19px; font-weight: 700; letter-spacing: -.02em; gap: 10px; }
 .brand-logo { width: 30px; height: 30px; flex: none; }
 .sidebar :focus-visible { outline-color: var(--action); }
-#workspace-nav a, .more-screens > summary { color: var(--ink-2); font-weight: 500; border-radius: 4px; }
+#workspace-nav a, .more-screens > summary { color: var(--ink-2); font-weight: 500; }
 #workspace-nav a:hover, .more-screens > summary:hover { background: var(--sunken); color: var(--ink); }
-#workspace-nav a[aria-current] {
-  width: fit-content; padding-right: 16px; color: var(--ink); font-weight: 700; box-shadow: none;
-  background: linear-gradient(var(--mark), var(--mark)) no-repeat 6px 74% / calc(100% - 10px) 48%;
-}
+#workspace-nav a[aria-current] { background: var(--action-tint); color: var(--action); font-weight: 650; box-shadow: none; }
 .more-screens > summary { color: var(--muted); }
 .nav-pinned { border-top-color: var(--rule); }
 .sidebar-foot { color: var(--muted); }
@@ -982,44 +973,30 @@ h1, .catalog-heading h1 { font-size: 36px; font-weight: 600; line-height: 1.12; 
 .work-toolbar label { display: flex; align-items: center; gap: 12px; flex: 0 1 auto; width: auto; min-width: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .work-toolbar select { width: auto; min-width: 240px; max-width: 420px; font-weight: 600; color: var(--ink); }
 
-/* Home: the scan box is an index card. The address is written on its first line. */
+/* Home: one clear white panel for the scan box. */
 .home-hero {
-  position: relative; padding: 30px 36px 26px 84px; color: var(--ink-2);
-  background-color: var(--surface);
-  background-image: linear-gradient(90deg, transparent 58px, var(--margin) 58px, var(--margin) 60px, transparent 60px);
-  border: 1px solid var(--rule-strong); border-radius: 6px;
-  box-shadow: 0 1px 0 var(--rule), 0 14px 32px -18px rgba(27, 36, 51, .35);
+  padding: 30px 32px 26px; color: var(--ink-2); background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 1px 2px rgba(27, 36, 51, .06);
 }
-.home-hero h2 { color: var(--ink); font-size: 30px; font-weight: 600; margin: 0 0 6px; }
+.home-hero h2 { color: var(--ink); font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 6px; }
 .home-lede { color: var(--ink-2); }
 .home-scan-row > label, .home-name > label { color: var(--ink-2); font-weight: 600; }
-.home-hero input:not([type=checkbox]):not([type=file]) {
-  min-height: 52px; padding: 10px 2px; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; box-shadow: none;
-  background: transparent; color: var(--ink); font-family: var(--font-display); font-size: 22px;
-}
-.home-hero input:not([type=checkbox]):not([type=file]):focus { border-bottom-color: var(--action); box-shadow: 0 2px 0 var(--action); }
+.home-hero input:not([type=checkbox]):not([type=file]) { min-height: 52px; font-size: 16px; background: var(--surface); color: var(--ink); }
 .home-hero textarea { background: var(--surface); }
-.home-go { min-height: 50px; border-radius: 6px; background: var(--action); border-color: var(--action); color: #fff; }
+.home-go { min-height: 52px; border-radius: 8px; background: var(--action); border-color: var(--action); color: #fff; }
 .home-go:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
 .home-name > summary { color: var(--action); }
 .home-name > summary:hover { color: var(--action-hover); }
 .home-fine { color: var(--muted); }
 
-/* Provider cards: plain cards with a status edge; no decoration. */
-.provider-card { border-radius: 6px; box-shadow: none; }
-.provider-card h3 { font-size: 20px; font-weight: 600; }
-.provider-card.is-active { border-color: var(--action); box-shadow: inset 4px 0 0 var(--action); }
-.provider-card[data-phase=ready] { box-shadow: inset 4px 0 0 var(--ok); }
-.provider-card[data-phase=unreachable], .provider-card[data-phase=failed] { box-shadow: inset 4px 0 0 var(--bad); }
-.provider-card[data-phase=nothing_found], .provider-card[data-phase=interrupted] { border-left: 1px solid var(--rule); box-shadow: inset 4px 0 0 var(--mark); }
-.provider-facts dd, .provider-facts strong { font-family: var(--font-display); }
+.provider-card { border-radius: 10px; box-shadow: none; }
+.provider-card h3 { font-size: 18px; font-weight: 650; }
+.provider-card.is-active { border-color: var(--action); }
 
-/* Website scans: the scan form sits on a card with the margin rule, like Home. */
+/* Website scans: the scan form on a white panel, two fields side by side. */
 .crawl-start-form {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px 20px; align-items: end;
-  max-width: 880px; padding: 24px 28px 24px 64px; background: var(--surface);
-  background-image: linear-gradient(90deg, transparent 40px, var(--margin) 40px, var(--margin) 42px, transparent 42px);
-  border: 1px solid var(--rule-strong); border-radius: 6px;
+  max-width: 880px; padding: 24px 28px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px;
 }
 .crawl-start-form > :not(label) { grid-column: 1 / -1; }
 .crawl-start-form > .scan-note { margin: 0; }
@@ -1027,33 +1004,29 @@ h1, .catalog-heading h1 { font-size: 36px; font-weight: 600; line-height: 1.12; 
 
 /* Review & exports: three described choices instead of a row of buttons. */
 .export-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
-.export-choice { display: flex; flex-direction: column; gap: 8px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
-.export-choice.is-main { border-color: var(--action); box-shadow: inset 0 3px 0 var(--action); }
-.export-choice h3 { margin: 0; font-size: 19px; font-weight: 600; color: var(--ink); }
+.export-choice { display: flex; flex-direction: column; gap: 8px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
+.export-choice.is-main { border-color: var(--action); }
+.export-choice h3 { margin: 0; font-size: 17px; font-weight: 650; color: var(--ink); }
 .export-choice p { margin: 0 0 8px; color: var(--ink-2); font-size: 14px; line-height: 1.55; flex: 1; }
 .export-choice > button, .export-choice > .row-actions { align-self: flex-start; }
 .export-choice .row-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 @media (max-width: 1100px) { .export-choices { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 760px) {
-  .sidebar { box-shadow: inset 0 -3px 0 var(--margin); border-right: 0; border-bottom: 1px solid var(--rule); }
+  .sidebar { border-right: 0; border-bottom: 1px solid var(--rule); }
   .brand-logo { width: 26px; height: 26px; }
   .workspace-mobile-nav { color: var(--muted); }
   .workspace-mobile-nav select { background: var(--surface); color: var(--ink); border-color: var(--rule-strong); }
-  .home-hero { padding: 22px 18px 20px 40px; background-image: linear-gradient(90deg, transparent 22px, var(--margin) 22px, var(--margin) 24px, transparent 24px); }
-  .home-hero h2 { font-size: 24px; }
-  .crawl-start-form { grid-template-columns: minmax(0, 1fr); padding: 20px 16px 20px 40px; background-image: linear-gradient(90deg, transparent 22px, var(--margin) 22px, var(--margin) 24px, transparent 24px); }
+  .home-hero { padding: 22px 18px 20px; }
+  .home-hero h2 { font-size: 22px; }
+  .crawl-start-form { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; }
   .work-toolbar { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .work-toolbar label { flex-wrap: wrap; }
   .work-toolbar select { min-width: 0; max-width: 100%; }
-  h1, .catalog-heading h1 { font-size: 28px; }
+  h1, .catalog-heading h1 { font-size: 26px; }
 }
 @media (prefers-color-scheme: dark) {
-  .sidebar { box-shadow: inset -3px 0 0 var(--surface), inset -5px 0 0 var(--margin); }
   .sidebar-credit a { text-decoration-color: rgba(138, 166, 255, .45); }
-  .home-hero { box-shadow: 0 14px 32px -18px rgba(0, 0, 0, .7); }
   .home-go { color: #0b1430; }
-  #workspace-nav a[aria-current] { color: #2b2300; }
-  .brand-logo rect { fill: #e6eaf2; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
