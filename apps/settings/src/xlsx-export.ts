@@ -3,6 +3,7 @@
 import { zipSync } from 'fflate';
 import type { openStorage } from '../../../packages/storage/src/index.js';
 import { auditCatalog } from './catalog-quality.js';
+import { creditLine } from './credit.js';
 
 type Storage = ReturnType<typeof openStorage>;
 type Records = ReturnType<Storage['listCatalogRecords']>;
@@ -113,7 +114,8 @@ export function catalogWorkbook(db: Storage, records: Records, providerId: strin
       ['Problems to fix', quality.errors], ['Details to check', quality.reviewItems + extraIssues.length],
       ['Last scan', report?.finishedAt ? new Date(report.finishedAt).toISOString().slice(0, 16).replace('T', ' ') : ''],
       ['Downloaded', new Date().toISOString().slice(0, 16).replace('T', ' ')],
-      ['Note', 'Includes records still on hold. Confirm dates, prices and availability before publishing.']
+      ['Note', 'Includes records still on hold. Confirm dates, prices and availability before publishing.'],
+      ['Made with Scraper', creditLine()]
     ] },
     { name: 'Locations', headers: ['Location', 'Address', 'Type', 'Latitude', 'Longitude', 'Programs', 'Status', 'Notes', 'Location ID'], rows: locations.map((l) => [
       text(l.fields.name), address(l.fields), text(obj(l.fields.kind).kind ?? l.fields.type), l.fields.latitude as Cell, l.fields.longitude as Cell,
@@ -176,5 +178,6 @@ export function catalogSummary(db: Storage, records: Records, providerId: string
   lines.push(held ? held + ' record' + (held === 1 ? ' is' : 's are') + ' on hold for review.' : 'Everything has been reviewed.');
   if (quality.errors || quality.reviewItems) lines.push(quality.errors + ' problem' + (quality.errors === 1 ? '' : 's') + ' to fix, ' + quality.reviewItems + ' detail' + (quality.reviewItems === 1 ? '' : 's') + ' to check.');
   lines.push('', 'Collected from the public website. Confirm dates, prices and availability before publishing.');
+  lines.push('Made with Scraper · ' + creditLine());
   return lines.join('\n');
 }

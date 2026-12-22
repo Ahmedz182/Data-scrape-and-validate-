@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Author credit: “© 2026 Ahmed Fayyaz” with a link to https://github.com/Ahmedz182 in the sidebar (page footer on phones), the Excel Summary sheet and the provider summary. Added a LICENSE (all rights reserved) and author details in package.json and the README.
 - Blocked pages: Home says how many pages a website blocked and what to do: add a Firecrawl key (with an "Open Settings" link), check the Firecrawl key or plan when Firecrawl refused, or try later when it was unreachable. Pages behind an access challenge are now recorded as `access_challenge`.
 - Finish alerts: a message on Home when a scan finishes; while the tab is in the background the tab title shows a count, and "Alert me when scans finish" adds a desktop notification.
 - Accessibility and dark mode: a "Skip to main content" link as the first Tab stop, and a dark theme that follows the computer's setting. A browser test checks WCAG AA text contrast on the main screens in both themes.

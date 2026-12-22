@@ -888,6 +888,14 @@ tbody tr:hover td, table tr:not(:first-child):hover td { background: #fafcfb; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
+/* ---------- Author credit ---------- */
+.sidebar-credit { margin: 6px 0 0; padding: 0 10px; font-size: 12px; color: #9fbab5; }
+.sidebar-credit a { color: #d7e7e3; text-decoration: underline; text-decoration-color: rgba(215, 231, 227, .4); text-underline-offset: 3px; }
+.sidebar-credit a:hover { color: #fff; }
+.page-credit { display: none; margin: 32px 0 8px; font-size: 12px; color: var(--muted); text-align: center; }
+.page-credit a { color: var(--action); }
+@media (max-width: 760px) { .sidebar-credit { display: none; } .page-credit { display: block; } }
+
 /* ---------- Skip link ---------- */
 .skip-link {
   position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 16px; border-radius: var(--r-control);

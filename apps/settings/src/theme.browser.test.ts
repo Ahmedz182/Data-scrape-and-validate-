@@ -59,6 +59,10 @@ it.skipIf(!enabled)('keeps readable contrast in dark and light mode and has a wo
     await page.keyboard.press('Enter');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('main');
     expect(new URL(page.url()).hash).toBe('#overview');
+    const credit = page.locator('.sidebar-credit a');
+    expect(await credit.innerText()).toBe('Ahmed Fayyaz');
+    expect(await credit.getAttribute('href')).toBe('https://github.com/Ahmedz182');
+    expect(await page.locator('.sidebar-credit').innerText()).toBe('© 2026 Ahmed Fayyaz');
 
     const problems: Record<string, string[]> = {};
     for (const route of ['overview', 'catalog', 'quality', 'review', 'model', 'connections']) {
