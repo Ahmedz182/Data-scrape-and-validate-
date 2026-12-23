@@ -40,12 +40,11 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
  save();onStage?.(report.stage);
  try{
   const captures:CatalogCapture[]=[],seen=new Set<string>();let total=0;
-  for(const page of db.listPages(providerId)){
+  for(const page of db.listPages(providerId,Infinity)){
    signal?.throwIfAborted();
    const u=new URL(String(page.finalUrl));u.hash='';u.pathname=u.pathname.replace(/\/$/,'')||'/';const key=u.href;
    if(seen.has(key))continue;seen.add(key);
-   if(captures.length>=collectionLimits.savedSources){report.warnings.push('Source limit reached ('+collectionLimits.savedSources+' pages). Remaining sources are retained for review.');break;}
-   if(total>=collectionLimits.sourceBytes){report.warnings.push('Source byte limit reached (60 MB). Remaining sources are retained for review.');break;}
+   if(total>=collectionLimits.sourceBytes){report.warnings.push('Saved pages total more than 1 GB, so the rest were not read this time to protect memory. They are kept; use Retry with pages already saved after removing pages you do not need.');break;}
    let bytes:Buffer;
    try{bytes=await snapshots.read(String(page.hash),Math.min(5_000_000,collectionLimits.sourceBytes-total));}catch{report.skipped++;report.warnings.push('A saved source exceeded the read budget or failed integrity validation.');continue;}
    total+=bytes.length;
@@ -58,7 +57,6 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   const plan=prepareCatalog(enrichCatalog(buildAutomaticCatalog(captures,report.asOfDate)),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
-  if(plan.proposals.length>collectionLimits.automaticRecords)throw Error('Automatic catalog record limit exceeded ('+collectionLimits.automaticRecords+'); review the saved sources in batches');
   const keys=new Set<string>(),evidenceBodies=new Map<string,string>();
   for(const p of plan.proposals){
    if(keys.has(p.key)||!p.sources.length||typeof p.fields.name!=='string'||!p.fields.name.trim())throw Error('Invalid automatic proposal');

@@ -5,6 +5,7 @@ import type {
   CollectionBrowserPolicy
 } from './browser-runtime.js';
 import { randomUUID } from 'node:crypto';
+import { collectionLimits } from '../../../packages/contracts/src/collection-limits.js';
 import { createConfigurationSnapshot } from '../../../packages/configuration/src/index.js';
 import { processNextJob } from '../../../packages/crawler/src/worker.js';
 import { guardedTransport } from '../../../packages/crawler/src/network.js';
@@ -191,7 +192,7 @@ export async function collectWebsite(options: {
             const reserve = portal
               ? 0
               : Math.min(
-                  3 - portals().length,
+                  collectionLimits.maxPortals - portals().length,
                   discoverPortals(pageHtml, args[3].finalUrl).length
                 );
             const remaining = Math.max(
@@ -254,7 +255,7 @@ export async function collectWebsite(options: {
           )) {
             if (
               !running() ||
-              portals().length >= 3 ||
+              portals().length >= collectionLimits.maxPortals ||
               count() >= Number(collection.maxPages)
             )
               break;

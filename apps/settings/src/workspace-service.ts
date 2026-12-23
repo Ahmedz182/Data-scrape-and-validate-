@@ -307,7 +307,7 @@ export function createWorkspaceService(options: {
         if (new Set(input.pageIds).size !== input.pageIds.length)
           throw new Error('Choose unique source pages');
         provider(input.providerId);
-        const pages = db.listPages(input.providerId),
+        const pages = db.listPages(input.providerId, Infinity),
           candidates: unknown[] = [],
           warnings: string[] = [],
           sources: unknown[] = [];
@@ -782,7 +782,7 @@ export function createWorkspaceService(options: {
         const parsed = parseHtml(html, page.sourceUrl, [
           new URL(page.sourceUrl).origin
         ]);
-        const listed = db.listPages(providerId).find((p) => p.id === pageId);
+        const listed = db.listPages(providerId, Infinity).find((p) => p.id === pageId);
         return respond({
           ...page,
           rawHash: listed?.rawHash ?? null,
@@ -799,7 +799,7 @@ export function createWorkspaceService(options: {
             name: z.string().trim().min(1).max(255).optional(),
             url: z.string().trim().min(1).max(2048),
             maxPages: z.number().int().min(1).max(collectionLimits.maxPages).default(collectionLimits.defaultPages),
-            maxDepth: z.number().int().min(0).max(5).default(3),
+            maxDepth: z.number().int().min(0).max(collectionLimits.maxDepth).default(collectionLimits.defaultDepth),
             renderJavascript: z.boolean().default(false),
             includeImageDocuments:z.boolean().default(false),
             autoExtract:z.literal(true).default(true),
@@ -890,7 +890,7 @@ export function createWorkspaceService(options: {
             providerId: id,
             seedUrl: z.url(),
             maxPages: z.number().int().min(1).max(collectionLimits.maxPages),
-            maxDepth: z.number().int().min(0).max(5),
+            maxDepth: z.number().int().min(0).max(collectionLimits.maxDepth),
             consent: z.literal(true)
           })
           .parse(body);

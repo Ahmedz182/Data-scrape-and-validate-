@@ -179,14 +179,14 @@ export function workspaceStorage(db: DatabaseSync) {
           ...recipeSchema.parse(JSON.parse(String(row.json)))
         }));
     },
-    listPages(providerId: string) {
+    listPages(providerId: string, limit: number = collectionLimits.savedSources) {
       return db
         .prepare(
           `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,p.raw_hash AS rawHash,p.document_json AS documentJson,c.kind AS classification,
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
-      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ${collectionLimits.savedSources}`
+      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ?`
         )
-        .all(providerId);
+        .all(providerId, Number.isFinite(limit) ? limit : -1);
     },
     recordPageClassification(
       providerId: string,

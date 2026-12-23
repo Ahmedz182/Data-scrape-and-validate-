@@ -82,7 +82,7 @@ export async function buildReviewZip(db:Storage,snapshots:ReturnType<typeof open
     }));
   const pages=db.listPages(providerId);
   const index=[];
-  let remaining=collectionLimits.sourceBytes;
+  let remaining=collectionLimits.reviewBytes;
   for(const page of pages.slice(0,collectionLimits.savedSources)){
     const url=new URL(String(page.finalUrl));
     url.search='';url.hash='';url.username='';url.password='';

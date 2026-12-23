@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Scans no longer stop partway: a scan reads until the website has no new links (ceiling 100,000 pages, link depth 10 by default and up to 20, up to 10 booking sites). The catalog build reads every saved page instead of the newest 1,000 and no longer fails above 1,000 records; only a 1 GB memory guard remains, with a clear message. The on-screen saved-pages list still shows the newest 1,000.
+- AI connection redesign: provider, then how to connect, then key, then model. Choosing Claude or Gemini picks a recommended model straight away; pasting a key (or having one in local settings) loads the account's models automatically and picks a recommended one. A model you choose yourself is kept.
+- Removed unused styles left over from earlier designs.
 - README: a screen-by-screen guide with screenshots of every screen (`docs/screenshots/`), what each shows and step-by-step instructions, plus a three-step quick start. Old screen names (Overview, More → Settings, Model & rules) were updated.
 - Field value badges now read **High**, **Medium** and **Low** (from the workbook's H/M/L ratings) instead of “P1 Essential”, “P2 Important” and “P3 Supporting”.
 - Modern glass finish: the Geist font (SIL Open Font License, bundled in `apps/settings/public/fonts`, nothing loaded from the internet), frosted-glass sidebar, panels, cards and tables over a soft colour wash, rounder corners and lighter headings. Works in light and dark mode; browsers without blur support fall back to solid white panels.

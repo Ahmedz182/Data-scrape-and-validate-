@@ -104,6 +104,21 @@ it.skipIf(!enabled)('runs local quality checks and downloads the report on deskt
  }finally{await env.close();}
 },30000);
 
+it.skipIf(!enabled)('chooses a recommended model for each provider and loads account models once a key is pasted',async()=>{
+ const env=await setup();try{
+ const {page}=env;
+ await page.locator('.provider-picker label',{hasText:'Claude'}).click();
+ expect(await page.locator('#model').inputValue()).toBe('claude-sonnet-5-6');
+ expect(await page.locator('#model option:checked').innerText()).toContain('Recommended');
+ await page.locator('.provider-picker label',{hasText:'Gemini'}).click();
+ expect(await page.locator('#model').inputValue()).toBe('gemini-flash-latest');
+ await page.locator('.provider-picker label',{hasText:'OpenAI'}).click();
+ await page.locator('#api-key').fill('private-model-list-fixture-key');
+ await page.waitForFunction(()=>(document.querySelector('#model') as HTMLSelectElement).value==='gpt-account-fixture',undefined,{timeout:8000});
+ expect(await page.locator('#model-hint').innerText()).toContain('from your account');
+ expect(env.calls()).toBe(0);expect(env.errors).toEqual([]);
+ }finally{await env.close();}
+},30000);
 it.skipIf(!enabled)('loads API models into the dropdown without generating a model response',async()=>{
  const env=await setup();try{
  await env.page.locator('#api-key').fill('private-model-list-fixture-key');await env.page.locator('#load-models').click();

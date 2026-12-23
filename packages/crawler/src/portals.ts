@@ -1,4 +1,6 @@
 import { load } from 'cheerio';
+import { collectionLimits } from '../../contracts/src/collection-limits.js';
+const maxPortals = collectionLimits.maxPortals;
 export interface PortalScope {
   origin: string;
   prefix: string;
@@ -149,7 +151,7 @@ export function discoverPortals(html: string, base: string) {
       /* Ignore links that are not public HTTPS booking candidates. */
     }
   });
-  return [...found.values()].slice(0, 3);
+  return [...found.values()].slice(0, maxPortals);
 }
 
 // Shared scripts/styles can live above the tenant path, but other tenants' pages and APIs remain blocked.

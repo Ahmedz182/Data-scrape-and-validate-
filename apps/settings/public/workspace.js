@@ -310,28 +310,28 @@ function sources(root) {
   options.append(el('p',state.documents?.configured?'PDF text and scanned-PDF OCR are enabled. Image OCR is optional; selected documents share the crawl budget.':'Turn on the document reader in Settings to read PDFs and images.','field-note'));
   const max = field(
     limits,
-    'Maximum pages (website + booking portals)',
+    'Stop after this many pages (normally leave as is)',
     'pages',
-    sourceDraft.pages ?? state.collectionLimits?.defaultPages ?? 500,
+    sourceDraft.pages ?? state.collectionLimits?.defaultPages ?? 100000,
     'number',
     true
   );
   max.min = 1;
-  max.max = state.collectionLimits?.maxPages ?? 1000;
+  max.max = state.collectionLimits?.maxPages ?? 100000;
   const depth = field(
     limits,
     'Link depth',
     'depth',
-    sourceDraft.depth ?? 3,
+    sourceDraft.depth ?? state.collectionLimits?.defaultDepth ?? 10,
     'number',
     true
   );
   depth.min = 0;
-  depth.max = 5;
+  depth.max = state.collectionLimits?.maxDepth ?? 20;
   c.append(
     el(
       'p',
-      'Only public pages and up to three booking sites are checked. No bookings, publishing or AI calls are made.',
+      'The scan keeps going until every linked page and booking site has been read. Only public pages are checked. No bookings, publishing or AI calls are made.',
       'field-note'
     )
   );

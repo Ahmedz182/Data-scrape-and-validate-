@@ -18,7 +18,28 @@ const errors = { offering_expired:'This camp or offering has only past dates. No
   live_consent_required: 'Confirm the live test before continuing.', profile_disabled: 'Enable and save this connection first.', session_live_limit: 'This app session has reached its live-test limit. Restart the app to run more tests.',
   catalog_busy: 'Catalog extraction is running for this provider. Try again when it finishes.', document_runtime_changed: 'The document reader changed since this scan started. Start a new scan.', json_required: 'The request was not sent as JSON. Refresh and try again.', local_access_required: 'Open Scraper from this computer’s local address.', verification_missing: 'This check is no longer available. Run it again.', api_profile_required: 'Keys can only be added to API connections.', invalid_credential: 'This key contains invalid characters.', firecrawl_response_too_large: 'Firecrawl returned a page that is too large to save.', workspace_changed: 'This record changed elsewhere. Refresh before trying again.', invalid_request: 'Check the fields and try again.', session_required: 'Reconnect using the private launch file.', origin_rejected: 'Open the settings screen from the local app address.' };
 let state = { profiles: [], discovery: [] };
+let modelsLoading=false;
 const accountModelChoices=new Map();
+// Models shown as soon as a provider is chosen, before the account list loads.
+// Only names that stay valid are listed: Claude's published model IDs and Google's
+// "-latest" aliases. OpenAI's list always comes from the account.
+const builtInModels={
+  anthropic:[{id:'claude-sonnet-5-6',label:'Claude Sonnet 5.6 · fast and accurate'},{id:'claude-opus-5-6',label:'Claude Opus 5.6 · most capable'},{id:'claude-fable-5-2',label:'Claude Fable 5.2'},{id:'claude-haiku-5-5',label:'Claude Haiku 5.5 · fastest, lowest cost'}],
+  gemini:[{id:'gemini-flash-latest',label:'Gemini Flash (latest) · fast and accurate'},{id:'gemini-pro-latest',label:'Gemini Pro (latest) · most capable'},{id:'gemini-flash-lite-latest',label:'Gemini Flash-Lite (latest) · lowest cost'}],
+  openai:[]
+};
+const versionOf=id=>(id.match(/\d+(?:[.-]\d+)*/)?.[0]??'0').split(/[.-]/).map(Number);
+const newer=(a,b)=>{const x=versionOf(a.id),y=versionOf(b.id);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(y[i]??0)-(x[i]??0);if(d)return d;}return a.id.length-b.id.length;};
+const specialised=/audio|realtime|search|image|transcribe|tts|whisper|embed|moderation|vision|instruct|preview|exp|codex|computer|deep-research|live|thinking|-\d{4}-\d{2}-\d{2}$|\d{8}$/i;
+// The model picked automatically: a balanced, current general-purpose model.
+function recommendedModel(name,models){
+  if(!models.length)return null;
+  const plain=models.filter(m=>!specialised.test(m.id));
+  const pick=(test)=>plain.filter(m=>test.test(m.id)).sort(newer)[0];
+  if(name==='anthropic')return pick(/sonnet/)??pick(/opus/)??plain[0]??models[0];
+  if(name==='gemini')return plain.find(m=>m.id==='gemini-flash-latest')??pick(/flash(?!-lite)/)??pick(/pro/)??plain[0]??models[0];
+  return pick(/^gpt-\d(?!.*(?:mini|nano|oss))/i)??pick(/^gpt-/)??pick(/^o\d/)??plain[0]??models[0];
+}
 let selected = null;
 let dirty = false;
 let feedbackTimer;
@@ -96,15 +117,26 @@ function renderList() {
 function updateModelChoices(){
   const picker=$('#model'),stamp=provider()+':'+kind(),discovered=state.discovery.find(item=>item.provider===provider());
   const saved=selected?.profile.provider===provider()&&selected?.profile.kind===kind()?selected.profile.model:'';
-  const current=picker.dataset.connection===stamp?(picker.value||saved):saved;
-  const models=[...(kind()==='api'?(accountModelChoices.get(provider())??discovered?.apiModels??[]):(discovered?.models??[{id:'default',label:'CLI default · use your signed-in account'}]))];
+  // Keep only a model the person picked themselves; otherwise follow the recommendation.
+  if(picker.dataset.connection!==stamp)delete picker.dataset.picked;
+  const current=picker.dataset.picked||saved;
+  const loaded=accountModelChoices.get(provider());
+  const listed=kind()==='api'?[...(loaded??discovered?.apiModels??[]),...builtInModels[provider()]]:(discovered?.models??[{id:'default',label:'CLI default · use your signed-in account'}]);
+  const models=[...new Map(listed.map(m=>[m.id,m])).values()];
+  const best=kind()==='api'?recommendedModel(provider(),models):null;
+  if(best){models.splice(models.indexOf(best),1);models.unshift({...best,label:(best.label??best.id)+' · Recommended'});}
   if(saved&&!models.some(m=>m.id===saved))models.unshift({id:saved,label:saved+' · saved connection'});
+  if(current&&!models.some(m=>m.id===current))models.unshift({id:current,label:current+' · your choice'});
   picker.replaceChildren();
-  if(!models.length){const option=document.createElement('option');option.value='';option.textContent='Load account models to choose';picker.append(option);}
+  if(!models.length){const option=document.createElement('option');option.value='';option.textContent=modelsLoading?'Loading your account’s models…':'Add your API key to see models';picker.append(option);}
   for(const model of models){const option=document.createElement('option');option.value=model.id;option.textContent=model.label??model.id;picker.append(option);}
   picker.dataset.connection=stamp;picker.value=models.some(m=>m.id===current)?current:models[0]?.id??'';
-  $('#load-models').textContent=kind()==='api'?'Load account models':'Refresh CLI models';
-  $('#model-hint').textContent=kind()==='api'?'Load models using your API key, then choose from the list. This does not generate a response.':(discovered?.modelSource??'CLI default')+'. Sign-in and model compatibility are checked separately.';
+  $('#load-models').textContent=kind()==='api'?'Refresh models':'Refresh CLI models';
+  $('#model-hint').textContent=kind()!=='api'?(discovered?.modelSource??'CLI default')+'. Sign-in and model compatibility are checked separately.'
+    :modelsLoading?'Loading the models on your account…'
+    :loaded?'Showing '+loaded.length+' models from your account. The recommended one is chosen for you; pick another any time.'
+    :models.length?'Recommended model chosen for you. Your account’s full list loads automatically once a key is added.'
+    :'Paste your API key above. Your account’s models load automatically; listing them doesn’t use credits.';
 }
 function updateMode() {
   const isApi = kind() === 'api';
@@ -131,7 +163,7 @@ function updateMode() {
   }
 }
 function selectProfile(entry) {
-  selected = entry; dirty = false; form.reset(); delete form.elements.credentialEnv.dataset.provider; $('#api-key').value = ''; delete $('#profile-id').dataset.touched;
+  selected = entry; dirty = false; form.reset(); delete form.elements.credentialEnv.dataset.provider; $('#api-key').value = ''; delete $('#profile-id').dataset.touched; delete $('#model').dataset.picked;
   if (entry) {
     const p = entry.profile;
     for (const name of ['id', 'model', 'provider', 'kind', 'maxCalls', 'maxOutputTokens']) form.elements[name].value = p[name];
@@ -143,7 +175,7 @@ function selectProfile(entry) {
   $('#editor-kicker').textContent = entry ? connectionName(entry) : 'New connection';
   $('#editor-title').textContent = entry ? entry.profile.id : 'Add an AI account';
   $('#save-status').textContent = entry ? 'Changes stay on this computer.' : 'Sign-in checks don’t run automatically.';
-  updateMode(); form.elements.credentialEnv.dataset.provider=provider(); renderList(); renderChecks();
+  updateMode(); form.elements.credentialEnv.dataset.provider=provider(); renderList(); renderChecks(); autoLoadModels();
 }
 function renderChecks() {
   const current = selected?.currentVerifications ?? [];
@@ -230,11 +262,26 @@ form.addEventListener('submit', async event => {
 });
 $('#add-profile').addEventListener('click', () => { if (!dirty || window.confirm('Discard unsaved connection changes?')) { selectProfile(null); $('#profile-id').focus(); } });
 $('#use-detected').addEventListener('click',async()=>{try{state.discovery=await request('/api/discovery');const found=state.discovery.find(item=>item.provider===provider())?.executable;if(found){$('#executable').value=found;markDirty();}updateMode();notify(found?'Installed CLI detected.':'CLI not found. Install it, then rescan.');}catch(e){notify(e.message,true);}});
-$('#load-models').addEventListener('click',async()=>{
+async function loadModels(automatic=false){
  const requestedProvider=provider(),requestedKind=kind(),requestedKey=$('#api-key').value;
  const button=$('#load-models'),before=$('#model').value;button.disabled=true;button.textContent='Loading models…';
- try{if(requestedKind==='cli')state.discovery=await request('/api/discovery');else{const result=await request('/api/models','POST',{provider:requestedProvider,credentialEnv:form.elements.credentialEnv.value,secret:requestedKey});if(provider()!==requestedProvider||kind()!==requestedKind||$('#api-key').value!==requestedKey)return;accountModelChoices.set(requestedProvider,result.models);if(!result.models.length)notify('No compatible models were returned for this account.',true);else if(result.truncated)notify('Showing the first returned models. Additional account models may exist.');}updateMode();if(before!==$('#model').value)markDirty();}catch(e){notify(e.message,true);}finally{button.disabled=false;button.textContent=kind()==='api'?'Load account models':'Refresh CLI models';}
-});
+ modelsLoading=requestedKind==='api';if(modelsLoading)updateModelChoices();
+ try{if(requestedKind==='cli')state.discovery=await request('/api/discovery');else{const result=await request('/api/models','POST',{provider:requestedProvider,credentialEnv:form.elements.credentialEnv.value,secret:requestedKey});if(provider()!==requestedProvider||kind()!==requestedKind||$('#api-key').value!==requestedKey)return;accountModelChoices.set(requestedProvider,result.models);if(!automatic&&!result.models.length)notify('No compatible models were returned for this account.',true);else if(!automatic&&result.truncated)notify('Showing the first returned models. Additional account models may exist.');}}
+ catch(e){if(!automatic)notify(e.message,true);}
+ finally{modelsLoading=false;button.disabled=false;updateMode();if(!automatic&&before!==$('#model').value)markDirty();}
+}
+// Load the account's models on its own whenever a key is available for the chosen provider.
+$('#model').addEventListener('change',()=>{$('#model').dataset.picked=$('#model').value;});
+function autoLoadModels(){
+ clearTimeout(autoLoadModels.timer);
+ if(kind()!=='api'||accountModelChoices.has(provider()))return;
+ const key=$('#api-key').value.trim(),source=apiKeySource();
+ if(key.length<20&&source!=='environment'&&source!=='session')return;
+ autoLoadModels.timer=setTimeout(()=>loadModels(true),key?600:0);
+}
+$('#load-models').addEventListener('click',()=>{if(kind()==='api')accountModelChoices.delete(provider());loadModels(false);});
+$('#api-key').addEventListener('input',()=>{accountModelChoices.delete(provider());autoLoadModels();});
+for(const input of form.querySelectorAll('input[name=provider],input[name=kind]'))input.addEventListener('change',autoLoadModels);
 $('#forget-key').addEventListener('click', async () => {
   if (!selected || dirty) return;
   try { await request('/api/credentials', 'POST', { profileId: selected.profile.id, configurationHash: selected.configurationHash, secret: '' }); await refresh(); notify('The session key was forgotten.'); }
