@@ -1,5 +1,5 @@
 import { collectionLimits,catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import {
   compileSchema,
@@ -179,12 +179,45 @@ export function workspaceStorage(db: DatabaseSync) {
           ...recipeSchema.parse(JSON.parse(String(row.json)))
         }));
     },
+    // Every saved page row, newest first within each provider and address.
+    listPageFiles() {
+      return db.prepare('SELECT job_id AS id,provider_id AS providerId,url,hash,raw_hash AS rawHash,rendered_hash AS renderedHash,file_removed_at AS removedAt FROM page_observations ORDER BY provider_id,url,observed_at DESC,rowid DESC').all() as {id:string;providerId:string;url:string;hash:string;rawHash:string|null;renderedHash:string|null;removedAt:number|null}[];
+    },
+    // Fingerprints and ids mentioned anywhere outside the page tables: catalog records and
+    // history, AI tasks and results, scan reports, manual uploads and booking-site links.
+    fileReferences() {
+      const skip=new Set(['page_observations','crawl_jobs','workspace_page_classifications']);
+      const tokens=new Set<string>();
+      const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name:string}[];
+      for(const {name} of tables){
+        if(skip.has(name)||!/^[a-z_]+$/.test(name))continue;
+        for(const row of db.prepare('SELECT * FROM '+name).iterate() as Iterable<Record<string,unknown>>)
+          for(const value of Object.values(row))
+            if(typeof value==='string'){if(value.length<=200)tokens.add(value.toLowerCase());for(const token of value.match(/[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)??[])tokens.add(token.toLowerCase());}
+      }
+      return tokens;
+    },
+    // A consistent single-file copy of the database to share. Cached Google coordinates
+    // are removed from the copy because Google's terms do not allow keeping them.
+    exportDatabase(path: string) {
+      db.prepare('VACUUM INTO ?').run(path);
+      const copy = new DatabaseSync(path);
+      try {
+        copy.exec('PRAGMA journal_mode=DELETE');
+        if (copy.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='google_place_cache'").get()) copy.exec('DELETE FROM google_place_cache');
+        copy.exec('VACUUM');
+      } finally { copy.close(); }
+    },
+    markPageFilesRemoved(ids: string[], now: number) {
+      const update=db.prepare('UPDATE page_observations SET file_removed_at=? WHERE job_id=? AND file_removed_at IS NULL');
+      let changed=0;for(const id of ids)changed+=Number(update.run(now,id).changes);return changed;
+    },
     listPages(providerId: string, limit: number = collectionLimits.savedSources) {
       return db
         .prepare(
           `SELECT p.job_id AS id,p.url,p.final_url AS finalUrl,p.hash,p.observed_at AS observedAt,p.changed,p.raw_hash AS rawHash,p.document_json AS documentJson,c.kind AS classification,
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
-      WHERE p.provider_id=? ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ?`
+      WHERE p.provider_id=? AND p.file_removed_at IS NULL ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ?`
         )
         .all(providerId, Number.isFinite(limit) ? limit : -1);
     },

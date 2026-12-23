@@ -23,6 +23,10 @@ import { discoverHtmlRecords, htmlDiscoverySchema } from '../../../packages/craw
 import { discoverStructuredData } from '../../../packages/crawler/src/structured-discovery.js';
 import { classifyPage } from '../../../packages/crawler/src/classification.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { planCleanup, runCleanup } from './storage-cleanup.js';
 import { compareReviewValues } from './review-comparison.js';
 import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js';
 import { workspaceSettings } from './workspace-settings.js';
@@ -1618,6 +1622,24 @@ export function createWorkspaceService(options: {
             reason: 'Applied approved extraction ' + input.revisionId
           })
         );
+      }
+      if (method === 'GET' && path === '/api/workspace/storage') {
+        return respond(await planCleanup(db, snapshots()));
+      }
+      if (method === 'POST' && path === '/api/workspace/storage/clean') {
+        z.strictObject({ consent: z.literal(true) }).parse(body);
+        if (crawls.size || catalogBusy.size || extractions.size)
+          throw new Error('A scan or AI task is running. Wait for it to finish, then free up space.');
+        return respond(await runCleanup(db, snapshots()));
+      }
+      if (method === 'GET' && path === '/api/workspace/database') {
+        const dir = await mkdtemp(join(tmpdir(), 'scraper-export-'));
+        try {
+          const file = join(dir, 'scraper.sqlite');
+          db.exportDatabase(file);
+          const day = new Date().toISOString().slice(0, 10);
+          return { status: 200, data: await readFile(file), contentType: 'application/vnd.sqlite3', fileName: 'scraper-database-' + day + '.sqlite' };
+        } finally { await rm(dir, { recursive: true, force: true }); }
       }
       if (method === 'GET' && path === '/api/workspace/export') {
         const providerId = id.parse(search.get('providerId'));

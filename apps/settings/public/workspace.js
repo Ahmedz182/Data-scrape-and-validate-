@@ -6,6 +6,7 @@ import { request, notify, initializeConnections } from './app.js';
 import { el, button, run, field, select, check, submit, json, pre, panel, table, crawlTime, crawlDurationText, crawlDuration, crawlStarted, crawlState, actions, fileInput } from './ui-kit.js';
 import { reviewButton, excelButton, summaryButton, download } from './downloads.js';
 import { templateRuleSettings } from './template-rules.js';
+import './storage.js';
 const $ = (s) => document.querySelector(s);
 const routes = {
   overview:'Home', catalog:'Catalog', sources:'Website scans', quality:'Quality checks',

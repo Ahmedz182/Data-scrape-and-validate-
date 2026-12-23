@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, link, unlink, open } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, link, unlink, open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export function openSnapshots(directory: string) {
@@ -45,6 +45,22 @@ export function openSnapshots(directory: string) {
       }
       if (createHash('sha256').update(body).digest('hex') !== hash) throw new Error('Snapshot integrity failure');
       return body;
+    },
+    // Saved page files and unfinished temporary saves, for the storage cleanup.
+    async list() {
+      let names: string[];
+      try { names = await readdir(directory); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+      const files: { name: string; hash: string | null; bytes: number; modifiedAt: number }[] = [];
+      for (const name of names) {
+        const hash = /^[a-f0-9]{64}$/.test(name) ? name : null;
+        if (!hash && !/^\.[0-9a-f-]{36}$/.test(name)) continue;
+        try { const info = await stat(join(directory, name)); if (info.isFile()) files.push({ name, hash, bytes: info.size, modifiedAt: info.mtimeMs }); } catch { /* removed meanwhile */ }
+      }
+      return files;
+    },
+    async remove(name: string) {
+      if (!/^[a-f0-9]{64}$/.test(name) && !/^\.[0-9a-f-]{36}$/.test(name)) throw new Error('Invalid snapshot file');
+      try { await unlink(join(directory, name)); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
     }
   };
 }

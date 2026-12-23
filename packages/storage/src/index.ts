@@ -15,7 +15,7 @@ export function openStorage(path: string) {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 18) throw new Error('Unsupported database version');
+    if (version > 19) throw new Error('Unsupported database version');
     if (version === 0) {
       db.exec(`CREATE TABLE configuration_versions (
         hash TEXT PRIMARY KEY,
@@ -212,6 +212,8 @@ export function openStorage(path: string) {
       ALTER TABLE workspace_runs ADD COLUMN elapsed_ms INTEGER;
       ALTER TABLE workspace_runs ADD COLUMN timing_interrupted INTEGER NOT NULL DEFAULT 0;
       PRAGMA user_version=18;`);
+    // Older copies of a page whose file was deleted by the storage cleanup.
+    if(version < 19)db.exec('ALTER TABLE page_observations ADD COLUMN file_removed_at INTEGER; PRAGMA user_version=19;');
     db.exec('COMMIT');
   } catch (error) {
     db.close();

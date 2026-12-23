@@ -24,6 +24,7 @@
       <button type="button" data-target="editor-title">AI connection <span id="ai-summary">Checking…</span></button>
       <button type="button" data-target="geocoding-title"><span id="place-service">Address lookup</span> <span id="place-summary">Checking…</span></button>
       <button type="button" data-target="firecrawl-title">Firecrawl <span id="fire-summary">Checking…</span></button>
+      <button type="button" data-target="storage-title">Storage</button>
     </nav>
     <div id="session-gate" class="notice" hidden><h2>Connect to your local session</h2><p>Open <strong>data/settings/open-settings.html</strong> from the running app’s folder. The private launch link connects this browser to your settings.</p><button id="retry-session" type="button" class="secondary">Try again</button></div>
     <div id="workspace" class="workspace" hidden>
@@ -91,6 +92,21 @@
           <p id="firecrawl-save-status" role="status" class="field-note">Loading saved settings…</p>
         </form>
         <p class="field-note">Each retry uses Firecrawl credits. If a page stays blocked, you can import a saved copy.</p>
+      </section>
+      <section id="storage-editor" class="editor storage-editor" aria-labelledby="storage-title">
+        <div class="editor-heading"><div><p class="eyebrow">This computer</p><h2 id="storage-title">Storage</h2><p class="field-note">Free up space taken by saved website pages, or download all your data as one file.</p></div></div>
+        <h3>Free up space</h3>
+        <p class="field-note">Deletes only files nothing needs. The newest copy of every page, your catalog, history, approvals and AI results are always kept, and nothing runs while a scan is in progress.</p>
+        <dl class="storage-facts">
+          <div><dt>Older copies of pages</dt><dd id="storage-older">Checking…</dd></div>
+          <div><dt>Files nothing uses</dt><dd id="storage-unused">Checking…</dd></div>
+          <div><dt>Unfinished temporary files</dt><dd id="storage-temp">Checking…</dd></div>
+          <div><dt>Kept</dt><dd id="storage-kept">Checking…</dd></div>
+        </dl>
+        <div class="form-actions"><button id="storage-clean" type="button" class="primary" disabled>Free up space</button><button id="storage-refresh" type="button" class="text-button">Check again</button><p id="storage-status" role="status" class="muted"></p></div>
+        <h3>Download database</h3>
+        <p class="field-note">One <strong>.sqlite</strong> file with every provider, record, history entry and setting. Open it with any SQLite tool or keep it as a backup. Saved page files and API keys are not included, and cached Google coordinates are removed.</p>
+        <div class="form-actions"><button id="storage-download" type="button" class="secondary">Download database</button></div>
       </section>
     </div>
     <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>

@@ -30,7 +30,7 @@ it('migrates v11 settings, persists check history across restarts and blocks his
     const reopened = openStorage(path); const inspect = new DatabaseSync(path);
     try {
       expect(reopened.listProviderVerifications(saved.configurationHash)).toHaveLength(1);
-      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(18);
+      expect(inspect.prepare('PRAGMA user_version').get()?.user_version).toBe(19);
       expect(() => inspect.exec('DELETE FROM provider_verifications')).toThrow('Immutable provider verification');
     } finally { inspect.close(); reopened.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }

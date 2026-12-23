@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Settings → Storage. "Free up space" shows what can go, then deletes only saved page files nothing needs: older copies of a page once a newer copy is saved, files nothing refers to, and unfinished temporary saves. The newest copy of every page, anything a record, history entry, AI task or manual upload refers to, and every database row are kept, and it refuses to run during a scan or AI task. Older copies are marked so they drop out of the saved-pages list.
+- Settings → Storage → "Download database" gives one .sqlite file to share or back up (cached Google coordinates are removed from the copy).
 - Scans no longer stop partway: a scan reads until the website has no new links (ceiling 100,000 pages, link depth 10 by default and up to 20, up to 10 booking sites). The catalog build reads every saved page instead of the newest 1,000 and no longer fails above 1,000 records; only a 1 GB memory guard remains, with a clear message. The on-screen saved-pages list still shows the newest 1,000.
 - AI connection redesign: provider, then how to connect, then key, then model. Choosing Claude or Gemini picks a recommended model straight away; pasting a key (or having one in local settings) loads the account's models automatically and picks a recommended one. A model you choose yourself is kept.
 - Removed unused styles left over from earlier designs.
