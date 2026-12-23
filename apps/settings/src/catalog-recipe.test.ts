@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {applyRecipe,programName,recipeCatalog,sameVenue,type LayoutRecipe} from './catalog-recipe.js';
+import {applyRecipe,programName,recipeCatalog,sameVenue,unreadProgramPages,type LayoutRecipe} from './catalog-recipe.js';
 import type {CatalogCapture} from './catalog-autoplan.js';
 
 const page=(path:string,html:string):CatalogCapture=>({pageVersionId:path,sourceUrl:'https://www.commanderscamp.com'+path,snapshotHash:'a'.repeat(64),observedAt:1,html:'<html><body><nav>SUMMER CAMPS</nav>'+html+'<footer>© 2026 Commanders</footer></body></html>'});
@@ -64,6 +64,13 @@ it('replaces a brand used as the program name with the camp kind the site names 
  expect(programName('Commanders Camp','commanderscamp.com',pages)).toBe('Summer Camp');
  expect(programName('Girls Camp','commanderscamp.com',pages)).toBe('Girls Camp');
  expect(programName(null,'commanderscamp.com',pages)).toBeNull();
+});
+
+it('names provider pages with prices and dates that no record was built from',()=>{
+ const plan=applyRecipe([alexandria],recipe,asOf);
+ const camp=page('/winter','<h1>Winter camp</h1><p>December 28 - 31</p><p>$300 / week</p>');
+ const offsite={...camp,sourceUrl:'https://other.example/winter'};
+ expect(unreadProgramPages([alexandria,about,camp,offsite],'commanderscamp.com',plan)).toEqual(['https://www.commanderscamp.com/winter']);
 });
 
 it('asks the AI once, saves a recipe that reads real values, then reuses it without calling the AI',async()=>{

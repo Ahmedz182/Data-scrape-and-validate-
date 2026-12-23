@@ -96,7 +96,7 @@ const cue:Record<string,RegExp>={
  music:/\b(piano|guitar|violin|singing|music)\b/i,dance:/\b(dance|ballet|jazz|hip hop)\b/i,
  visual_arts:/\b(painting|drawing|pottery|visual arts|photography)\b/i,culinary_arts:/\b(baking|cooking|culinary)\b/i
 };
-const terms:Record<string,RegExp>={'Games':/\b(chess|board games?)\b/i,'Coding & Game Design':/\b(coding|game design|programming)\b/i,'Robotics & Engineering':/\b(robotics|engineering)\b/i,'Magicians & Performers':/\b(magic|magician|performers?)\b/i,'Leadership':/\b(cit|counselors? in training|leadership)\b/i,'Service':/\bvolunteer/i,'Piano & Keyboard':/\b(piano|keyboard)\b/i,'Tennis & Racket Sports':/\b(tennis|pickleball)\b/i,'Visual Art':/\b(art|painting|drawing)\b/i,'Fine Arts':/\b(painting|drawing)\b/i};
+const terms:Record<string,RegExp>={'Games':/\b(chess|board games?)\b/i,'Coding & Game Design':/\b(coding|game design|programming|roblox|minecraft|mods|mobile apps?|app (?:development|creation|design))\b/i,'Robotics & Engineering':/\b(robotics|engineering)\b/i,'Magicians & Performers':/\b(magic|magician|performers?)\b/i,'Leadership':/\b(cit|counselors? in training|leadership|internships?)\b/i,'Service':/\bvolunteer/i,'Piano & Keyboard':/\b(piano|keyboard)\b/i,'Tennis & Racket Sports':/\b(tennis|pickleball)\b/i,'Visual Art':/\b(art|painting|drawing)\b/i,'Fine Arts':/\b(painting|drawing)\b/i};
 const words=(text:string)=>' '+text.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';
 function mentions(text:string,name:string){return name!=='Other'&&words(text).includes(words(name));}
 export function classify(activity:string,text:string,existing?:string){
@@ -105,10 +105,15 @@ export function classify(activity:string,text:string,existing?:string){
  const c=existing?categories.find(x=>x.id===existing):matches[0];
  if(!c)return;
  const subs=rules.subcategories.filter(s=>s.activity===activity&&s.category===c.id);
- const candidates=subs.filter(s=>mentions(text,s.name)||terms[s.name]?.test(text)).sort((a,b)=>(a.rank??Infinity)-(b.rank??Infinity));
+ // A subcategory named in the first line (the offering name) beats one only the description mentions.
+ const title=text.split('\n')[0]!,hit=(t:string,s:{name:string})=>mentions(t,s.name)||Boolean(terms[s.name]?.test(t));
+ const candidates=subs.filter(s=>hit(text,s)).sort((a,b)=>Number(!hit(title,a))-Number(!hit(title,b))||(a.rank??Infinity)-(b.rank??Infinity));
  const other=c.choices.find(n=>n==='Other');
- const fallback=c.id==='camp_traditional'?'Traditional':c.id==='camp_stem_and_academic'&&/\b(stem|steam)\b/i.test(text)?'Other STEM':c.id==='camp_sports'&&/\b(multi[ -]?sports?|swimming|football)\b/i.test(text)?'Other':undefined;
- const choice=candidates.length>=3&&other?other:candidates[0]?.name??(c.choices.length===1?c.choices[0]:c.id==='party_rental'?c.choices.find(x=>mentions(text,x)):fallback);
+ const fallback=c.id==='camp_traditional'?'Traditional':c.id==='camp_stem_and_academic'&&(existing==='camp_stem_and_academic'||/\b(stem|steam)\b/i.test(text))?'Other STEM':c.id==='camp_sports'&&/\b(multi[ -]?sports?|swimming|football)\b/i.test(text)?'Other':undefined;
+ // One subcategory named in the offering name is chosen outright, before the 'three or more → Other' rule;
+ // a name listing several ("Soccer, basketball and golf") is still a multi-topic camp.
+ const inTitle=candidates.filter(s=>hit(title,s));
+ const choice=inTitle.length===1?inTitle[0]!.name:candidates.length>=3&&other?other:candidates[0]?.name??(c.choices.length===1?c.choices[0]:c.id==='party_rental'?c.choices.find(x=>mentions(text,x)):fallback);
  return {category:c.id,subcategory:choice,rank:c.rank};
 }
 const tagCues:Record<string,RegExp>={
@@ -198,7 +203,8 @@ export function prepareCatalog(plan:CatalogPlan,asOf:string):CatalogPlan{
    const completed=activity==='camps' && /\bcompleted grades?\b/i.test([f.name,f.description,object(parent.fields.description).overview].join(' '));
    f.grades={...grades,...Object.fromEntries(['min','max'].filter(k=>gradeCode(grades[k],completed)).map(k=>[k,gradeCode(grades[k],completed)]))};
   }
-  if(activity!=='camps'&&f.age_range==null&&f.grades)f.age_range=agesFromGrades(f.grades)??null;
+  // Camps too: grade-to-age conversion is approved for all camp providers (data-quality rules §16.2).
+  if(f.age_range==null&&f.grades)f.age_range=agesFromGrades(f.grades)??null;
   if(Number(object(f.age_range).minMonths)>=228){warnings.push('Adult-only session skipped: '+f.name);continue;}
   p.observations={...p.observations,workbookHash:rules.hash,sessionPeriods:[...new Set(tags)].join('|')};
   const group=eligible.get(parent.key)??[];group.push(p);eligible.set(parent.key,group);
@@ -214,11 +220,13 @@ export function prepareCatalog(plan:CatalogPlan,asOf:string):CatalogPlan{
   if(f.grades)f.grades={...grades,...Object.fromEntries(['min','max'].filter(k=>gradeCode(grades[k],completed)).map(k=>[k,gradeCode(grades[k],completed)]))};
   if(!f.age_range){
    const ranges=text.split('\n').map(line=>ageFromText(line,/\b(?:kids|children) only\b/i.test(text)));
-   const age=ranges.some(Boolean)?eligibility(ranges.flatMap(range=>range?[{source:'website',...range}]:[])): (activity!=='camps'?agesFromGrades(f.grades):undefined);
+   const age=ranges.some(Boolean)?eligibility(ranges.flatMap(range=>range?[{source:'website',...range}]:[])):agesFromGrades(f.grades);
    if(age)f.age_range=age;
   }
   if(Number(object(f.age_range).minMonths)>=228||/\badults? only\b/i.test(String(f.name))){warnings.push('Adult-only offering skipped: '+f.name);continue;}
-  const classified=classify(activity,String(f.name),f.category?String(f.category):undefined)??classify(activity,text);
+  // The name decides the category when it can; the description then picks the subcategory the name alone could not.
+  const byName=classify(activity,String(f.name),f.category?String(f.category):undefined);
+  const classified=classify(activity,String(f.name)+'\n'+text,byName?.category??(f.category?String(f.category):undefined))??byName;
   if(classified){
    f.category??=classified.category;
    if(classified.subcategory&&f.category===classified.category&&!f.subcategories)f.subcategories=[classified.subcategory];

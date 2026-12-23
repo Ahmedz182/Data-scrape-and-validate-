@@ -11,7 +11,7 @@ import {checkStructuredValue} from '../../../packages/contracts/src/index.js';
 import {createConfigurationSnapshot} from '../../../packages/configuration/src/index.js';
 import type {openStorage,openSnapshots} from '../../../packages/storage/src/index.js';
 import {buildAutomaticCatalog,proposalFields,skipExpired,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
-import {recipeCatalog,recipeType,type LayoutRecipe} from './catalog-recipe.js';
+import {recipeCatalog,recipeType,unreadProgramPages,type LayoutRecipe} from './catalog-recipe.js';
 import type {ExtractionAdapter} from '../../../packages/extraction/src/index.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
@@ -57,9 +57,14 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
   let base=buildAutomaticCatalog(captures,report.asOfDate);
-  // Only sites no built-in layout read at all; a built-in site whose camps are all past is left alone.
+  // Sites nothing read get a layout recipe. A built-in extractor that reads nothing (and not because
+  // every camp has ended) has most likely been broken by a site redesign, so it is reported and the
+  // recipe is tried too, instead of silently returning no programs.
   const generic=base.method==='structured-auto-v1'||base.method==='labelled-listings-v1';
-  if(captures.length&&generic&&!base.proposals.some(p=>p.kind==='offering')&&!base.expiredOfferingsSkipped){
+  // A built-in reader that recognised nothing at all (no venue either) is treated as broken; one that found its venues is just out of season.
+  const unread=captures.length>0&&!base.proposals.some(p=>p.kind==='offering')&&!base.expiredOfferingsSkipped&&(generic||!base.proposals.length);
+  if(unread&&!generic)report.warnings.push('The built-in reader for '+host+' ('+base.method+') found no programs; the site layout may have changed. Trying an automatic layout recipe instead.');
+  if(unread){
    onStage?.('reading layout');
    const store={latestConfiguration:(type:string)=>db.latestConfiguration(type),saveRecipe:(recipe:LayoutRecipe)=>db.saveConfiguration(createConfigurationSnapshot({type:recipeType(host),host,recipe,createdAt:Date.now()}))};
    let adapter:ExtractionAdapter|undefined;
@@ -69,6 +74,8 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
    if(learned.plan)base=skipExpired(learned.plan,report.asOfDate);
   }
   const plan=prepareCatalog(enrichCatalog(base),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
+  const missed=unreadProgramPages(captures,host,plan);
+  if(missed.length)report.warnings.push(missed.length+' page'+(missed.length===1?'':'s')+' on '+host+' show prices and dates but nothing was built from '+(missed.length===1?'it':'them')+'; check for missing programs: '+missed.slice(0,10).map(u=>new URL(u).pathname).join(', ')+(missed.length>10?' and '+(missed.length-10)+' more':'')+'.');
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   const keys=new Set<string>(),evidenceBodies=new Map<string,string>();

@@ -3,6 +3,7 @@ import {listingPlan} from './catalog-listings.js';
 import {busyBeesPlan} from './catalog-busy-bees.js';
 import {eventSlots} from './workbook-rules.js';
 import {npsPlan} from './catalog-nps.js';
+import {ticPlan} from './catalog-tic.js';
 import {localCalendarDate,creationDateBlock,publishedCalendarDate} from '../../../packages/contracts/src/catalog-lifecycle.js';
 import {load} from 'cheerio';
 import {discoverStructuredData} from '../../../packages/crawler/src/structured-discovery.js';
@@ -166,17 +167,6 @@ function structuredPlan(captures:CatalogCapture[]):CatalogPlan{
  for(const entry of entries.filter(e=>e.candidate.kind==='session')){const c=entry.candidate,offering=typeof c.observations.offeringId==='string'?proposals.find(p=>p.key==='jsonld:'+c.observations.offeringId&&p.kind==='offering'):undefined;if(!offering){warnings.push('Unresolved offering for '+c.name+'; no session parent was guessed.');continue;}const fields:Record<string,unknown>={...c.fields};const schedule=eventSlots(c.observations.startDate,c.observations.endDate);if(schedule)fields.timeslots=schedule;for(const [from,to]of [['startDate','start_date'],['endDate','end_date']]as const){const value=c.observations[from];const date=publishedCalendarDate(value);if(date)fields[to]=date;}proposals.push({key:'jsonld:'+identity(entry),kind:'session',parentLocation:offering.parentLocation!,parentOffering:offering.key,fields,sources:[entry.page],evidence:evidenceFor(entry),gaps:['Times, availability and inherited eligibility need review.']});}
  if(!proposals.length)warnings.push('No supported automatic layout or linked structured records found. Review discovery or configure a recipe/connection; no facts were invented.');
  return{method:'structured-auto-v1',proposals:[...new Map(proposals.map(p=>[p.key,p])).values()],warnings};
-}
-function ticPlan(captures:CatalogCapture[]):CatalogPlan{
- const proposals:CatalogProposal[]=[],warnings:string[]=[],months:Record<string,string>={June:'06',July:'07',August:'08'};
- for(const c of captures){const $=root(c),name=normalize($('main .sqs-html-content h2').first().text());if(!/^TIC-(DC|MD|VA)$/.test(name))continue;const heading=$('main .sqs-html-content h1').map((_,e)=>normalize($(e).text())).get().find(h=>/^20\d{2} TIC-/.test(h)),year=heading?.slice(0,4);if(!year)continue;
-  const loc='tic:'+name,off=loc+':'+year;proposals.push({key:loc,kind:'location',fields:{name},sources:[c],evidence:[{field:'name',source:c,snippet:name}],gaps:['Review the venue address and accessibility.']});
-  const overview='Equal half days of technology programs and athletic activities!';if(!text(c).includes(overview)){warnings.push('TIC program description changed: '+c.sourceUrl);continue;}
-  proposals.push({key:off,kind:'offering',parentLocation:loc,fields:{name:name+' '+year,activity:'camps',category:null,description:{overview},program_url:c.sourceUrl,offering_url:c.sourceUrl,booking_url:$('a[href]').toArray().map(el=>safeLink($(el).attr('href'),c.sourceUrl)).find(url=>url&&/\/(?:register|registration)(?:[/?#]|$)/i.test(url))??null},sources:[c],evidence:[{field:'name',source:c,snippet:heading!},{field:'description.overview',source:c,snippet:overview}],gaps:['Technology options vary by location and need review.','Daily drop-off is a range; exact program start time was not inferred.','Category needs taxonomy review.']});
-  $('main .tic-card').each((_,e)=>{const node=$(e),n=normalize(node.find('.tic-session').text()),range=normalize(node.find('.tic-dates').text()),price=normalize(node.find('.tic-price').text()),m=range.match(/^([A-Za-z]+) (\d{1,2})\s*[-–—]\s*([A-Za-z]+) (\d{1,2})$/),note=normalize(node.find('.tic-note').text());if(!/^Session \d+$/.test(n)||!m||!months[m[1]!]||!months[m[3]!])return;const start=year+'-'+months[m[1]!]+'-'+m[2]!.padStart(2,'0'),end=year+'-'+months[m[3]!]+'-'+m[4]!.padStart(2,'0');proposals.push({key:off+':'+n,kind:'session',parentLocation:loc,parentOffering:off,fields:{name:n,is_perpetual:false,start_date:start,end_date:end,description:[range,price,note].filter(Boolean).join(' · '),pricing:{baseCost:money(price),unit:'PER_SESSION'},timeslots:null},sources:[c],evidence:[{field:'name/dates/pricing',source:c,snippet:normalize(node.text())}],gaps:['Exact daily schedule and live availability need confirmation.']});});
- }
- if(!proposals.length)warnings.push('TIC location pages and date/rate cards were not captured.');
- return{method:'tic-layout-v1',proposals,warnings};
 }
 function alexPlan(captures:CatalogCapture[]):CatalogPlan{
  const proposals:CatalogProposal[]=[],warnings:string[]=[],home=captures.find(c=>new URL(c.sourceUrl).pathname==='/'),contact=captures.find(c=>new URL(c.sourceUrl).pathname.replace(/\/$/,'')==='/contact');

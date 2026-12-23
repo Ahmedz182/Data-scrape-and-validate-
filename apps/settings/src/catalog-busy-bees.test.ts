@@ -137,7 +137,7 @@ it('uses the camp directory, quoted activities and actual hours instead of the p
  expect(offers[1]?.evidence.some(e=>e.field==='description.overview'&&e.snippet.includes('music classes'))).toBe(true);
 });
 
-it('keeps the consistent transition deposit and flags invalid quantities without inventing age limits',()=>{
+it('keeps the consistent transition deposit and flags invalid quantities and takes ages only from the published grade',()=>{
  const date=(label:string,n:number)=>'<label><input type="checkbox" name="checkbox-1[]" data-calculation="'+n+'">'+label+'</label>';
  const radio=(label:string)=>'<label><input type="radio" name="radio-3" data-calculation="25">'+label+'</label>';
  const transition=page('transition-week/','DCPS Preschool Transition Week Camp. Our camp offers a structured curriculum for young learners.'+
@@ -153,5 +153,6 @@ it('keeps the consistent transition deposit and flags invalid quantities without
  }
  const sessions=plan.proposals.filter(p=>p.kind==='session');
  expect(sessions).toHaveLength(6);
- expect(sessions.every(s=>!s.fields.age_range&&s.fields.grades)).toBe(true);
+ // Camp ages come from the published grade through the review key's grade table (data-quality rules §16.2).
+ expect(sessions.every(s=>JSON.stringify(s.fields.grades)==='{"min":"PS","max":"PS"}'&&JSON.stringify(s.fields.age_range)==='{"minMonths":24,"maxMonths":48}')).toBe(true);
 });

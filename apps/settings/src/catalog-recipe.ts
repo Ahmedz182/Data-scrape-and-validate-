@@ -33,6 +33,8 @@ export type LayoutRecipe = z.infer<typeof layoutRecipeSchema>;
 export const recipeType = (host: string) => 'layout-recipe-v2:' + host;
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+// The provider's own pages: its host or a subdomain of it (e.g. register.example.com).
+const onSite = (url: string, host: string) => { const h = new URL(url).hostname.replace(/^www\./, ''); return h === host || h.endsWith('.' + host); };
 // Same text the evidence check reads, so every snippet taken from it verifies.
 const bodyText = (html: string) => { const $ = load(html); $('style,noscript,template').remove(); return norm($.root().text()); };
 // What the AI sees and what labels are searched in: the visible text, one line per
@@ -366,12 +368,27 @@ export async function draftRecipe(captures: CatalogCapture[], host: string, adap
   return parsed.success ? parsed.data : null;
 }
 
+// Pages on the provider's own site that show both a price and a date range but that no record
+// was built from: the likeliest places a program was missed, whichever reader ran.
+export function unreadProgramPages(captures: CatalogCapture[], host: string, plan: CatalogPlan) {
+  const used = new Set(plan.proposals.flatMap((p) => [...p.sources, ...p.evidence.map((e) => e.source)].map((s) => s.sourceUrl)));
+  const seen = new Set<string>();
+  return captures.filter((c) => {
+    if (c.document || used.has(c.sourceUrl) || seen.has(c.sourceUrl) || !onSite(c.sourceUrl, host)) return false;
+    seen.add(c.sourceUrl);
+    const text = pageText(c.html);
+    return /\$\s?\d/.test(text) && new RegExp(RANGE.source, 'i').test(text);
+  }).map((c) => c.sourceUrl);
+}
+
 // A recipe only counts when it read something beyond names: a price or a dated session.
 export const usefulPlan = (plan: CatalogPlan) => plan.proposals.some((p) => p.kind === 'session' || p.kind === 'offering' && (p.fields.pricing as {baseCost?: unknown}).baseCost != null);
 
 // Saved recipe first; otherwise ask the AI for one, and keep it only if it reads real values.
 export async function recipeCatalog(captures: CatalogCapture[], host: string, asOf: string, store: {latestConfiguration(type: string): {json: string} | undefined; saveRecipe(recipe: LayoutRecipe): void}, adapter: ExtractionAdapter | undefined, signal: AbortSignal) {
   const warnings: string[] = [];
+  // Recipes describe the provider's own pages; outside booking sites are not read as program pages.
+  captures = captures.filter((c) => onSite(c.sourceUrl, host));
   const saved = store.latestConfiguration(recipeType(host));
   const prior = saved ? layoutRecipeSchema.safeParse(JSON.parse(saved.json).recipe) : undefined;
   if (prior?.success) {
