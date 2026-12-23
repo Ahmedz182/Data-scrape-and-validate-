@@ -116,6 +116,16 @@ it.each(['openai', 'anthropic', 'gemini'] as const)('supports the %s CLI profile
   await expect(access(invocation!.cwd)).rejects.toThrow();
 });
 
+it('accepts a Codex start-up notice before the turn but not an error during it', async () => {
+  const line = (event: unknown) => JSON.stringify(event);
+  const notice = line({ type: 'item.completed', item: { type: 'error', message: 'Code Mode is unavailable because code-mode host is disabled.' } });
+  const answer = line({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(facts) } });
+  const ok = createProviderAdapter(cliProfile, { runCli: async () => [notice, line({ type: 'turn.started' }), answer, line({ type: 'turn.completed' })].join('\n') });
+  expect((await extractRecord(input, ok)).data.price).toBe(40);
+  const bad = createProviderAdapter(cliProfile, { runCli: async () => [line({ type: 'turn.started' }), notice, answer, line({ type: 'turn.completed' })].join('\n') });
+  await expect(extractRecord(input, bad)).rejects.toThrow('Provider extraction failed');
+});
+
 it('rejects reported CLI tool activity and oversized CLI output', async () => {
   const tool = createProviderAdapter(cliProfile, { runCli: async () => JSON.stringify({ type: 'item.completed', item: { type: 'command_execution' } }) });
   await expect(extractRecord(input, tool)).rejects.toThrow('Provider extraction failed');

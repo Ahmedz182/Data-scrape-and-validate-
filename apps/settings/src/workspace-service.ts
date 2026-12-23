@@ -112,13 +112,18 @@ export function createWorkspaceService(options: {
       return { ok: true, version, state, records, host: describeUrl(url) };
     } finally { sql.close(); }
   };
+  // Sites with no built-in layout get a layout recipe from the first AI connection that is turned on.
+  const recipeAdapter = () => {
+    const selected = db.listProviderProfiles().find((entry) => entry.profile.enabled);
+    return selected ? createProviderAdapter(selected.profile, { ...options.dependencies, environment: options.environment }) : undefined;
+  };
   const runAutomatic = async(providerId:string,parentSignal?:AbortSignal,crawlRunId?:string)=>{
     if(catalogBusy.has(providerId))throw Error('Catalog extraction already running');
     const controller=new AbortController();
     const operation:Task={controller,task:Promise.resolve(),status:'extracting'};
     catalogBusy.set(providerId,operation);
     let result:Awaited<ReturnType<typeof extractAutomaticCatalog>>|undefined;
-    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;},signal=>geocoding.run(providerId,signal),crawlRunId);})();
+    operation.task=(async()=>{result=await extractAutomaticCatalog(db,snapshots(),providerId,parentSignal?AbortSignal.any([parentSignal,controller.signal]):controller.signal,stage=>{operation.status=stage;},signal=>geocoding.run(providerId,signal),crawlRunId,recipeAdapter);})();
     try{await operation.task;return result!;}finally{catalogBusy.delete(providerId);}
   };
   const extractions = new Map<string, Task>();

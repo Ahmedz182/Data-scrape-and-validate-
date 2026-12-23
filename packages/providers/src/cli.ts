@@ -97,8 +97,11 @@ export function cliAdapter(profile: Extract<ProviderProfile, { kind: 'cli' }>, i
       let text: string;
       if (profile.provider === 'openai') {
         const events = stdout.trim().split('\n').map(line => JSON.parse(line));
-        if (!events.some(event => event.type === 'turn.completed') || events.some(event =>
-          ['error', 'turn.failed'].includes(event.type) || (event.item && !['agent_message', 'reasoning'].includes(event.item.type)))) throw failure('CLI failed or attempted tool execution', cliFailureCode(stdout));
+        // Codex reports features we disabled (e.g. code mode) as an error item before the turn starts; that is a notice, not a failure.
+        const started = events.findIndex(event => event.type === 'turn.started');
+        const notice = (event: { type?: string; item?: { type?: string } }, index: number) => index < started && event.type === 'item.completed' && event.item?.type === 'error';
+        if (!events.some(event => event.type === 'turn.completed') || events.some((event, index) => !notice(event, index) && (
+          ['error', 'turn.failed'].includes(event.type) || (event.item && !['agent_message', 'reasoning'].includes(event.item.type))))) throw failure('CLI failed or attempted tool execution', cliFailureCode(stdout));
         text = events.filter(event => event.type === 'item.completed' && event.item?.type === 'agent_message').at(-1)?.item.text;
       } else {
         const response = JSON.parse(stdout);

@@ -47,6 +47,10 @@ export function buildAutomaticCatalog(captures:CatalogCapture[],asOfDate=localCa
   if(!plan.proposals.length)plan=bwrc;
   else if(bwrc.scheduleReview?.length)plan.scheduleReview=bwrc.scheduleReview;
  }
+ return skipExpired(plan,asOfDate);
+}
+// Drops past sessions, and camps whose sessions are all past, from any plan.
+export function skipExpired(plan:CatalogPlan,asOfDate:string):CatalogPlan{
  const blockedSessions=new Set<string>(),blockedOfferings=new Set<string>();
  const children=new Map<string,CatalogProposal[]>();
  for(const p of plan.proposals){

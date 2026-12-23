@@ -10,7 +10,9 @@ import {load} from 'cheerio';
 import {checkStructuredValue} from '../../../packages/contracts/src/index.js';
 import {createConfigurationSnapshot} from '../../../packages/configuration/src/index.js';
 import type {openStorage,openSnapshots} from '../../../packages/storage/src/index.js';
-import {buildAutomaticCatalog,proposalFields,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
+import {buildAutomaticCatalog,proposalFields,skipExpired,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
+import {recipeCatalog,recipeType,type LayoutRecipe} from './catalog-recipe.js';
+import type {ExtractionAdapter} from '../../../packages/extraction/src/index.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
 // Compare-with-last-scan support. Values are kept whole (for "use new value") but
@@ -28,7 +30,7 @@ export function fieldChanges(before:Record<string,unknown>,after:Record<string,u
  return out;
 }
 export type ScanChanges={compared:boolean;added:{id:string;kind:string;name:string}[];updated:{id:string;kind:string;name:string;fields:FieldChange[]}[];differs:{id:string;kind:string;name:string;version:number;fields:FieldChange[]}[];missing:{id:string;kind:string;name:string}[]};
-export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>,crawlRunId:string|null=null){
+export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<typeof openSnapshots>,providerId:string,signal?:AbortSignal,onStage?:(stage:string)=>void,geocode?:(signal?:AbortSignal)=>Promise<GeocodingReport>,crawlRunId:string|null=null,recipeAdapter?:()=>ExtractionAdapter|undefined){
  const owner=db.listCatalogRecords(providerId).find(r=>r.kind==='provider');
  if(!owner||owner.effectiveDiscarded)throw Error('Restore the provider before extraction');
  db.saveConfiguration(appDefaults);
@@ -54,7 +56,19 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   report.sourcesRead=captures.length;
   const host=new URL(String(owner.fields.website_url)).hostname.replace(/^www\./,'');
   captures.sort((a,b)=>Number(new URL(b.sourceUrl).hostname.replace(/^www\./,'')===host)-Number(new URL(a.sourceUrl).hostname.replace(/^www\./,'')===host));
-  const plan=prepareCatalog(enrichCatalog(buildAutomaticCatalog(captures,report.asOfDate)),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
+  let base=buildAutomaticCatalog(captures,report.asOfDate);
+  // Only sites no built-in layout read at all; a built-in site whose camps are all past is left alone.
+  const generic=base.method==='structured-auto-v1'||base.method==='labelled-listings-v1';
+  if(captures.length&&generic&&!base.proposals.some(p=>p.kind==='offering')&&!base.expiredOfferingsSkipped){
+   onStage?.('reading layout');
+   const store={latestConfiguration:(type:string)=>db.latestConfiguration(type),saveRecipe:(recipe:LayoutRecipe)=>db.saveConfiguration(createConfigurationSnapshot({type:recipeType(host),host,recipe,createdAt:Date.now()}))};
+   let adapter:ExtractionAdapter|undefined;
+   try{adapter=recipeAdapter?.();}catch(error){report.warnings.push('The AI connection could not start: '+(error instanceof Error?error.message:String(error)));}
+   const learned=await recipeCatalog(captures,host,report.asOfDate,store,adapter,signal??new AbortController().signal);
+   report.warnings.push(...learned.warnings);
+   if(learned.plan)base=skipExpired(learned.plan,report.asOfDate);
+  }
+  const plan=prepareCatalog(enrichCatalog(base),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
   const documents=captures.filter(c=>c.document).length;
   if(documents)report.warnings.push(documents+' PDF/image transcripts remain available for evidence review; this catalog adapter does not automatically map their contents.');
   const keys=new Set<string>(),evidenceBodies=new Map<string,string>();
