@@ -32,11 +32,11 @@ export const layoutRecipeSchema = z.strictObject({
 export type LayoutRecipe = z.infer<typeof layoutRecipeSchema>;
 export const recipeType = (host: string) => 'layout-recipe-v2:' + host;
 
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+export const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 // The provider's own pages: its host or a subdomain of it (e.g. register.example.com).
-const onSite = (url: string, host: string) => { const h = new URL(url).hostname.replace(/^www\./, ''); return h === host || h.endsWith('.' + host); };
+export const onSite = (url: string, host: string) => { const h = new URL(url).hostname.replace(/^www\./, ''); return h === host || h.endsWith('.' + host); };
 // Same text the evidence check reads, so every snippet taken from it verifies.
-const bodyText = (html: string) => { const $ = load(html); $('style,noscript,template').remove(); return norm($.root().text()); };
+export const bodyText = (html: string) => { const $ = load(html); $('style,noscript,template').remove(); return norm($.root().text()); };
 // What the AI sees and what labels are searched in: the visible text, one line per
 // block element, so a heading never runs into the paragraph after it ("VIENNACommanders…").
 const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,td,th,tr,section,article,header,footer,nav,ul,ol,table,blockquote,dt,dd,figcaption';
@@ -50,18 +50,18 @@ export const pageText = (html: string) => {
 
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
-const RANGE = new RegExp(MONTH + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|through)\\s*(?:' + MONTH + '\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(20\\d\\d))?', 'gi');
+export const RANGE = new RegExp(MONTH + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|through)\\s*(?:' + MONTH + '\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(20\\d\\d))?', 'gi');
 // "July 6 - 9 @ Landon School"; a time ("June 8 - 12 @ 9:00 AM") is not a venue.
 const HUB = new RegExp('^(' + RANGE.source + ')\\s*@\\s*([^\\d\\s].*)$', 'i');
-const ADDRESS = /(\d+[^,()]*?),\s*([^,()]+?),\s*([A-Z]{2})\s+(\d{5})/;
+export const ADDRESS = /(\d+[^,()]*?),\s*([^,()]+?),\s*([A-Z]{2})\s+(\d{5})/;
 const GRADES = /(Pre-?K|K|\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|to|through)\s*(\d{1,2})(?:st|nd|rd|th)?\s*grade/i;
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const money = (s: string) => { const m = s.match(/\$\s?([\d,]+(?:\.\d{2})?)/); return m ? Number(m[1]!.replaceAll(',', '')) : /^free\b/i.test(s) ? 0 : null; };
-const unit = (s: string) => /session/i.test(s) ? 'PER_SESSION' : /week/i.test(s) ? 'PER_WEEK' : /\bday\b|daily/i.test(s) ? 'PER_DAY' : /month/i.test(s) ? 'PER_MONTH' : /class/i.test(s) ? 'PER_CLASS' : null;
+export const money = (s: string) => { const m = s.match(/\$\s?([\d,]+(?:\.\d{2})?)/); return m ? Number(m[1]!.replaceAll(',', '')) : /^free\b/i.test(s) ? 0 : null; };
+export const unit = (s: string) => /session/i.test(s) ? 'PER_SESSION' : /week/i.test(s) ? 'PER_WEEK' : /\bday\b|daily/i.test(s) ? 'PER_DAY' : /month/i.test(s) ? 'PER_MONTH' : /class/i.test(s) ? 'PER_CLASS' : null;
 const iso = (year: number, month: string, day: string) => year + '-' + String(MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1).padStart(2, '0') + '-' + day.padStart(2, '0');
 const clean = (s: string) => s.replace(/^[\s:|–—-]+/, '').replace(/[\s|–—-]+$/, '');
 const cutAt = (s: string, ends: string[]) => s.slice(0, Math.min(s.length, ...ends.map((end) => s.indexOf(end)).filter((i) => i >= 0)));
-const gradesOf = (s: string) => { const g = s.match(GRADES); return g ? {min: g[1]!.toUpperCase(), max: g[2]!} : undefined; };
+export const gradesOf = (s: string) => { const g = s.match(GRADES); return g ? {min: g[1]!.toUpperCase(), max: g[2]!} : undefined; };
 // Venue names written differently on different pages ("Deal Middle School" vs "Alice Deal
 // Middle School", "St. Stephens St. Agnes" vs "St. Stephen’s & St. Agnes Upper School").
 const words = (s: string) => new Set(s.toLowerCase().replace(/[’'`.]/g, '').split(/[^a-z0-9]+/).filter((w) => w && !['the', 'and', 'of', 'at'].includes(w)));
@@ -143,7 +143,7 @@ function readFields(capture: CatalogCapture, recipe: LayoutRecipe, text: string)
 }
 
 // First "9 AM - 3 PM" style range anywhere in the text; a missing start am/pm follows the end.
-function readTime(text: string) {
+export function readTime(text: string) {
   const m = text.match(/(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)/i);
   if (!m || [1, 4].some((i) => Number(m[i]) < 1 || Number(m[i]) > 12)) return undefined;
   const pm = (s: string) => s.toLowerCase().startsWith('p');
@@ -156,7 +156,7 @@ function readTime(text: string) {
 
 // A year written in the dates wins. Otherwise the range is the next one on or after
 // `asOf` (never a year found elsewhere on the page, like a copyright line) and is flagged.
-function dateRange(m: RegExpMatchArray, asOf: string) {
+export function dateRange(m: RegExpMatchArray, asOf: string) {
   const thisYear = Number(asOf.slice(0, 4));
   const year = m[5] ? Number(m[5]) : iso(thisYear, m[1]!, m[2]!) < asOf ? thisYear + 1 : thisYear;
   const start = iso(year, m[1]!, m[2]!);
@@ -176,7 +176,7 @@ function sessions(dates: string, asOf: string) {
   });
 }
 
-function weekdaySlots(start: string, end: string, hours: {start: string; end: string}) {
+export function weekdaySlots(start: string, end: string, hours: {start: string; end: string}) {
   if (Date.parse(end) - Date.parse(start) > 13 * 86400000) return null;
   const days = new Set<string>();
   for (let d = Date.parse(start); d <= Date.parse(end); d += 86400000) { const day = new Date(d).getUTCDay(); if (day >= 1 && day <= 5) days.add(DAYS[day]!); }

@@ -12,6 +12,7 @@ import {createConfigurationSnapshot} from '../../../packages/configuration/src/i
 import type {openStorage,openSnapshots} from '../../../packages/storage/src/index.js';
 import {buildAutomaticCatalog,proposalFields,skipExpired,type CatalogCapture,type CatalogPlan} from './catalog-autoplan.js';
 import {recipeCatalog,recipeType,unreadProgramPages,type LayoutRecipe} from './catalog-recipe.js';
+import {aiCatalog,aiReview} from './catalog-ai.js';
 import type {ExtractionAdapter} from '../../../packages/extraction/src/index.js';
 type Storage=ReturnType<typeof openStorage>;
 const norm=(s:string)=>s.replace(/\s+/g,' ').trim();
@@ -64,14 +65,38 @@ export async function extractAutomaticCatalog(db:Storage,snapshots:ReturnType<ty
   // A built-in reader that recognised nothing at all (no venue either) is treated as broken; one that found its venues is just out of season.
   const unread=captures.length>0&&!base.proposals.some(p=>p.kind==='offering')&&!base.expiredOfferingsSkipped&&(generic||!base.proposals.length);
   if(unread&&!generic)report.warnings.push('The built-in reader for '+host+' ('+base.method+') found no programs; the site layout may have changed. Trying an automatic layout recipe instead.');
+  // One AI connection per scan, shared by the layout recipe, the page reader and the final check.
+  let adapter:ExtractionAdapter|undefined,started=false;
+  const ai=()=>{if(!started){started=true;try{adapter=recipeAdapter?.();}catch(error){report.warnings.push('The AI connection could not start: '+(error instanceof Error?error.message:String(error)));}}return adapter;};
+  // The quality rules change records in place, so "would anything survive?" is asked of a copy.
+  const survives=(p:CatalogPlan)=>prepareCatalog(enrichCatalog({...p,proposals:p.proposals.map(x=>({...x,fields:structuredClone(x.fields),gaps:[...x.gaps],evidence:[...x.evidence],sources:[...x.sources],...(x.observations?{observations:{...x.observations}}:{})}))}),report.asOfDate).proposals.some(x=>x.kind==='offering');
   if(unread){
    onStage?.('reading layout');
    const store={latestConfiguration:(type:string)=>db.latestConfiguration(type),saveRecipe:(recipe:LayoutRecipe)=>db.saveConfiguration(createConfigurationSnapshot({type:recipeType(host),host,recipe,createdAt:Date.now()}))};
-   let adapter:ExtractionAdapter|undefined;
-   try{adapter=recipeAdapter?.();}catch(error){report.warnings.push('The AI connection could not start: '+(error instanceof Error?error.message:String(error)));}
-   const learned=await recipeCatalog(captures,host,report.asOfDate,store,adapter,signal??new AbortController().signal);
+   const learned=await recipeCatalog(captures,host,report.asOfDate,store,ai(),signal??new AbortController().signal);
    report.warnings.push(...learned.warnings);
    if(learned.plan)base=skipExpired(learned.plan,report.asOfDate);
+   // Last resort: when nothing survives the quality rules, the AI reads the program pages and
+   // quotes every detail; quotes not found on their page are dropped.
+   if(ai()&&!survives(base)){
+    onStage?.('reading pages');
+    const read=await aiCatalog(captures,host,report.asOfDate,ai()!,signal??new AbortController().signal);
+    report.warnings.push(...read.warnings);
+    if(read.plan)base=skipExpired(read.plan,report.asOfDate);
+   }
+  }
+  // Final AI check on every scan: missed records quoted from the pages are added, and values the
+  // pages contradict are flagged on their record for review.
+  if(captures.length&&ai()){
+   onStage?.('checking with AI');
+   const checked=await aiReview(captures,host,report.asOfDate,ai()!,base,signal??new AbortController().signal);
+   report.warnings.push(...checked.warnings);
+   if(checked.additions.length){
+    const merged=skipExpired({...base,proposals:[...base.proposals,...checked.additions]},report.asOfDate);
+    merged.expiredSessionsSkipped=(base.expiredSessionsSkipped??0)+(merged.expiredSessionsSkipped??0);
+    merged.expiredOfferingsSkipped=(base.expiredOfferingsSkipped??0)+(merged.expiredOfferingsSkipped??0);
+    base=merged;
+   }
   }
   const plan=prepareCatalog(enrichCatalog(base),report.asOfDate);report.expiredSessionsSkipped=plan.expiredSessionsSkipped??0;report.expiredOfferingsSkipped=plan.expiredOfferingsSkipped??0;report.scheduleReview=plan.scheduleReview??[];report.method=plan.method;report.warnings.push(...plan.warnings);
   const missed=unreadProgramPages(captures,host,plan);
