@@ -213,7 +213,11 @@ export function openStorage(path: string) {
       ALTER TABLE workspace_runs ADD COLUMN timing_interrupted INTEGER NOT NULL DEFAULT 0;
       PRAGMA user_version=18;`);
     // Older copies of a page whose file was deleted by the storage cleanup.
-    if(version < 19)db.exec('ALTER TABLE page_observations ADD COLUMN file_removed_at INTEGER; PRAGMA user_version=19;');
+    if(version < 19){
+      // Idempotent: a database rebuilt from an older copy may already have the column.
+      if(!db.prepare("SELECT 1 AS found FROM pragma_table_info('page_observations') WHERE name='file_removed_at'").get())db.exec('ALTER TABLE page_observations ADD COLUMN file_removed_at INTEGER');
+      db.exec('PRAGMA user_version=19;');
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.close();
