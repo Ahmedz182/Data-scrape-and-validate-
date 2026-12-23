@@ -1131,3 +1131,13 @@ th { background: transparent; }
 .storage-facts dt { font-size: 12px; font-weight: 600; color: var(--muted); }
 .storage-facts dd { margin: 4px 0 0; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .storage-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.database-choice { border: 0; padding: 0; margin: 16px 0 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.database-choice legend { font-weight: 600; margin-bottom: 8px; }
+.database-option { display: flex; gap: 10px; align-items: flex-start; padding: 14px; border: 1px solid var(--glass-line); border-radius: 12px; background: var(--glass-strong); cursor: pointer; }
+.database-option:has(input:checked) { border-color: var(--action); background: var(--action-tint); }
+.database-option span { display: grid; gap: 4px; }
+.database-option small { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.database-cloud { display: grid; gap: 8px; max-width: 70ch; margin: 8px 0; }
+.database-cloud input[type=password] { width: 100%; }
+.check-row { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 700px) { .database-choice { grid-template-columns: 1fr; } }

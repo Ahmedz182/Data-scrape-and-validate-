@@ -14,7 +14,7 @@
   <header class="sidebar">
     <a class="brand" href="/"><svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="#2448C8"/><path d="M9 11.5h14M9 16h9M9 20.5h6" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/><path d="m18.5 21 2.6 2.6 4.6-5.6" fill="none" stroke="#FFE14D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-name">Scraper</span></a>
     <nav id="workspace-nav" aria-label="Workspace"></nav>
-    <p class="sidebar-foot"><span class="local-dot" aria-hidden="true"></span>Runs only on this computer</p>
+    <p class="sidebar-foot"><span class="local-dot" aria-hidden="true"></span><span id="database-where">Runs only on this computer</span></p>
     <p class="sidebar-credit">© 2026 <a href="https://ahmedfayyaz.vercel.app" target="_blank" rel="noopener noreferrer">Ahmed Fayyaz</a><br><a href="mailto:iamahmedfayyaz@gmail.com">iamahmedfayyaz@gmail.com</a></p>
   </header>
   <main id="main" tabindex="-1">
@@ -24,6 +24,7 @@
       <button type="button" data-target="editor-title">AI connection <span id="ai-summary">Checking…</span></button>
       <button type="button" data-target="geocoding-title"><span id="place-service">Address lookup</span> <span id="place-summary">Checking…</span></button>
       <button type="button" data-target="firecrawl-title">Firecrawl <span id="fire-summary">Checking…</span></button>
+      <button type="button" data-target="database-title">Database <span id="database-summary">Checking…</span></button>
       <button type="button" data-target="storage-title">Storage</button>
     </nav>
     <div id="session-gate" class="notice" hidden><h2>Connect to your local session</h2><p>Open <strong>data/settings/open-settings.html</strong> from the running app’s folder. The private launch link connects this browser to your settings.</p><button id="retry-session" type="button" class="secondary">Try again</button></div>
@@ -92,6 +93,20 @@
           <p id="firecrawl-save-status" role="status" class="field-note">Loading saved settings…</p>
         </form>
         <p class="field-note">Each retry uses Firecrawl credits. If a page stays blocked, you can import a saved copy.</p>
+      </section>
+      <section id="database-editor" class="editor storage-editor" aria-labelledby="database-title">
+        <div class="editor-heading"><div><p class="eyebrow">Where your data lives</p><h2 id="database-title">Database</h2><p id="database-status" class="field-note" role="status">Checking…</p></div></div>
+        <fieldset class="database-choice"><legend>Save my data</legend>
+          <label class="database-option"><input type="radio" name="database-kind" value="local" checked><span><strong>On this computer</strong><small>Recommended. Fast, private and works offline.</small></span></label>
+          <label class="database-option"><input type="radio" name="database-kind" value="cloud"><span><strong>In a cloud database</strong><small>Postgres, such as Supabase or Neon. Every change is written straight to the cloud, so several computers can share it.</small></span></label>
+        </fieldset>
+        <div id="database-cloud" class="database-cloud" hidden>
+          <label for="database-url">Connection string</label>
+          <input id="database-url" type="password" autocomplete="off" spellcheck="false" placeholder="postgresql://user:password@host:5432/postgres">
+          <p class="field-note">In Supabase: Project settings → Database → Connection string (URI). In Neon: Dashboard → Connect. Use a new, empty database. The connection string is saved only in your private data folder.</p>
+          <label class="check-row"><input id="database-copy" type="checkbox" checked> Copy my data from this computer to the cloud database</label>
+        </div>
+        <div class="form-actions"><button id="database-test" type="button" class="secondary" hidden>Test connection</button><button id="database-save" type="button" class="primary">Use this database</button><p id="database-result" role="status" class="muted"></p></div>
       </section>
       <section id="storage-editor" class="editor storage-editor" aria-labelledby="storage-title">
         <div class="editor-heading"><div><p class="eyebrow">This computer</p><h2 id="storage-title">Storage</h2><p class="field-note">Free up space taken by saved website pages, or download all your data as one file.</p></div></div>

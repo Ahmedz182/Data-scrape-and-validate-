@@ -18,6 +18,26 @@
 
 Requires macOS 15 or newer. This preview is ad-hoc signed and is not Apple-notarized. Open the DMG and drag Scraper into Applications; Node 24 and the default rules are included.
 
+## Install with one command (Linux and macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ahmedz182/Data-scrape-and-validate-/main/scripts/install.sh | sudo bash
+```
+
+Then start it as your normal user (not with `sudo`):
+
+```bash
+scraper
+```
+
+and open the launch file it prints. The installer needs `git`, `curl` and `tar`. It puts Scraper in `/opt/scraper`, downloads Node.js 24 from nodejs.org (checked against the official checksum) when your system has no Node 24, and adds the `scraper` command for every user. The app itself never runs as root, and each person's data stays in their own folder: `~/.local/share/scraper` on Linux or `~/Library/Application Support/Scraper` on a Mac. Put API keys in a `.env` file inside that folder.
+
+- **Update**: run the same command again.
+- **Remove**: `curl -fsSL https://raw.githubusercontent.com/Ahmedz182/Data-scrape-and-validate-/main/scripts/install.sh | sudo bash -s -- --uninstall` (your data folder is kept).
+- **Install another branch**: `... | sudo SCRAPER_BRANCH=<branch> bash`.
+
+Read the [installer](scripts/install.sh) before running it if you like; it is short.
+
 ## Using Scraper: screen-by-screen guide
 
 Scraper turns a business's website into a tidy catalog of **locations**, **programs** (offerings) and **sessions** (dates, times and prices), checks it for problems and lets you download it. Everything runs on your own computer. Nothing is published, booked or sent anywhere unless you choose to.
@@ -113,13 +133,13 @@ The detailed view of scanning for one provider. Most people only need Home; come
 - **Provider** picker at the top. It chooses which business every section on the page is about.
 - **Scan a website** with **Provider name (optional)** and **Provider website URL**.
   - **Reading options**: read pages that load after opening (needs the optional browser support).
-  - **Page limits**: how many pages to read (up to 1,000).
+  - **Page limits**: normally leave as is. A scan keeps going until it has read every linked page (safety ceiling 100,000 pages, link depth 10, up to 20).
 - **Scan results**: the latest scan, with pages read, records found and what needs review. **Download scan report** saves the details.
 - **Compared with the previous scan**: after a re-scan, each changed value is shown old and new side by side. Choose **Use new value** to accept the website's version or **Keep mine** to keep yours.
 - **Retry with pages already saved**: rebuild the catalog from pages already saved, without visiting the website again.
 - **Scan history**: every past scan with its time (UTC) and duration.
 - **Import saved HTML (optional)**: add a page you saved yourself, for example one the website blocked.
-- **Saved pages**: the pages kept from scans (up to 1,000).
+- **Saved pages**: the pages kept from scans (the newest 1,000 are listed; every saved page is still used to build the catalog).
 
 **How to**
 - *Re-scan and compare*: select **Start scan** again. When it finishes, look at **Compared with the previous scan** and choose **Use new value** or **Keep mine** for each change.
@@ -218,9 +238,18 @@ At the bottom of the sidebar. All keys are optional; scanning works without any 
 
 **What you see**
 - Status chips at the top: **AI connection**, **Google Places** and **Firecrawl**, showing *Not added*, *Added for this session* or *Available from local settings*.
-- **Add an AI account**: choose OpenAI, Claude or Gemini, then **API key** or **CLI subscription** (an app you are already signed in to on this computer). Select **Save connection**, then use **Check sign-in** and **Run live test** to confirm it works. Tick **Available for extraction** to use it for AI tasks.
+- **AI connection**: pick the **Provider** (OpenAI, Claude or Gemini), then **How to connect**: **API key** or **CLI subscription** (an app you are already signed in to on this computer). A recommended **Model** is chosen for you straight away, and when you paste a key the models your account can use load by themselves (**Refresh models** loads them again). A model you pick yourself is kept. Select **Save connection**, then use **Check sign-in** and **Run live test** to confirm it works. Tick **Available for extraction** to use it for AI tasks.
 - **Geocoding API**: fills missing latitude and longitude from street addresses using Google Places. Paste a key, optionally turn on **Automatically fill missing coordinates**, and select **Save geocoding connection**. **Update saved locations** fills coordinates for a provider you already have.
 - **Firecrawl fallback**: when a website blocks a page, it is retried once through Firecrawl. Paste a key and select **Save Firecrawl key**. Each retry uses Firecrawl credits.
+
+- **Database**: where your data is saved.
+  - **On this computer** (the default): fast, private and works offline.
+  - **In a cloud database**: any Postgres 14+, such as Supabase or Neon. Every change is written straight to the cloud, so several computers can share the same data. Paste the connection string (Supabase: *Project settings → Database → Connection string (URI)*; Neon: *Dashboard → Connect*), select **Test connection**, keep **Copy my data from this computer to the cloud database** ticked, and select **Copy my data and use the cloud**. Restart Scraper to switch. Use a new, empty database; the connection string is saved only in your private data folder (`database.json`). Switching back to **On this computer** uses your local data again; nothing is deleted on either side.
+  - If the cloud database cannot be reached at start, Scraper opens your local database and says why here. Setting `SCRAPER_DATABASE_URL` in your `.env` file chooses the cloud database there instead.
+  - Each change waits for the cloud to answer, so large scans are slower than with the local database.
+- **Storage**:
+  - **Free up space** shows what can go, then deletes only saved page files nothing needs: older copies of a page once a newer copy is saved, files nothing refers to, and unfinished temporary files. The newest copy of every page, your catalog, history, approvals and AI results are always kept, and it will not run during a scan or AI task.
+  - **Download database** gives one `.sqlite` file with every provider, record, history entry and setting, from either database, to share or back up. Open it with any SQLite tool. Saved page files and API keys are not included, and cached Google coordinates are removed.
 
 Keys pasted here stay in memory until the app closes. To keep them, put `GOOGLE_PLACES_API_KEY` or `FIRECRAWL_API_KEY` in your private workspace `.env` file.
 
@@ -229,7 +258,8 @@ Keys pasted here stay in memory until the app closes. To keep them, put `GOOGLE_
 - **Nothing is approved automatically.** Every new record is *On hold* until you approve it on Home or in the Catalog.
 - **Your edits win.** A later scan never overwrites a record you changed yourself; differences appear in the comparison instead.
 - **Past sessions are kept.** Sessions that have ended are marked *Expired* and hidden from default views and exports, but stay in history.
-- **Only public pages are read**, plus up to three linked booking sites. No forms are submitted, nothing is booked and no AI is used unless you start an AI task.
+- **Scans don't stop partway.** A scan reads until the website has no new links, then builds the catalog from every saved page.
+- **Only public pages are read**, plus up to 10 linked booking sites. No forms are submitted, nothing is booked and no AI is used unless you start an AI task.
 
 ## What are we building?
 

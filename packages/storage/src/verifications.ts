@@ -1,8 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 import type { VerificationResult } from '../../providers/src/verification.js';
 
 const codes = ['authenticated', 'credential_missing', 'executable_missing', 'authentication_failed', 'model_unavailable', 'request_blocked', 'auth_check_unavailable', 'live_passed', 'live_failed', 'disabled', 'cancelled', 'cli_incompatible', 'network_unavailable', 'sandbox_blocked'];
-export function verificationStorage(db: DatabaseSync) {
+export function verificationStorage(db: SqlDatabase) {
   return {
     saveProviderVerification(input: VerificationResult & { id: string; configurationHash: string; kind: 'authentication' | 'live'; checkedAt: number }) {
       if (!/^[a-zA-Z0-9_-]{1,200}$/.test(input.id) || !/^[a-f0-9]{64}$/.test(input.configurationHash) ||

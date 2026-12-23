@@ -24,7 +24,9 @@
     "documents:setup": "npm run build && node dist/settings/provision-documents.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
     "esbuild": "0.28.2",
     "typescript": "^5.9.3",
     "vitest": "^4.0.0"

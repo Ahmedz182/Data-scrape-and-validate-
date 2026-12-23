@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import { jsonNumber, type SqlDatabase } from './sql.js';
 import { canonicalJson } from '../../configuration/src/index.js';
 
 import { parseExtractionPlan } from './extraction-plan.js';
@@ -29,7 +29,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const time = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const equal = (a: unknown, b: unknown) => canonicalJson(JSON.parse(JSON.stringify(a))) === canonicalJson(JSON.parse(JSON.stringify(b)));
 
-export function extractionJobStorage(db: DatabaseSync) {
+export function extractionJobStorage(db: SqlDatabase) {
   const read = (row: Record<string, unknown> | undefined): ExtractionJob | undefined => row ? {
     id: String(row.id), providerId: String(row.provider_id), recordKey: String(row.record_key), adapterId: String(row.adapter_id),
     configurationHash: String(row.configuration_hash), state: row.state as ExtractionJob['state'],
@@ -83,7 +83,7 @@ export function extractionJobStorage(db: DatabaseSync) {
             const profile=profiles.find(p=>p.profile.id===entry.profileId);
             if(!record || record.effectiveDiscarded || record.version!==entry.recordVersion || (plan.catalogMapping && plan.catalogMapping.targetKind!==record.kind)) throw new Error('Catalog record changed; refresh and preview the batch again');
             if(!profile?.profile.enabled || profile.configurationHash!==entry.profileHash || profile.adapterId!==entry.adapterId) throw new Error('AI connection changed; refresh and preview the batch again');
-            const generation = Number(db.prepare("SELECT COALESCE(MAX(json_extract(c.json,'$.generation')),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?").get(entry.providerId, entry.recordKey)?.n);
+            const generation = Number(db.prepare("SELECT COALESCE(MAX("+jsonNumber(db,'c.json','generation')+"),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?").get(entry.providerId, entry.recordKey)?.n);
             if (generation !== plan.generation) throw new Error('Extraction queue changed; refresh and preview the batch again');
             db.prepare('INSERT INTO configuration_versions(hash,json) VALUES (?,?) ON CONFLICT(hash) DO NOTHING').run(entry.configuration.hash, entry.configuration.json);
             if (!api.enqueueExtractionJob({id:entry.id,providerId:entry.providerId,recordKey:entry.recordKey,adapterId:entry.adapterId,configurationHash:entry.configuration.hash,maxAttempts:entry.maxAttempts,now})) throw new Error('Batch plan already queued under another job');

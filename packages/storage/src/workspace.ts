@@ -1,5 +1,5 @@
 import { collectionLimits,catalogMappingSchema, parseCatalogMapping } from '../../contracts/src/index.js';
-import { DatabaseSync } from 'node:sqlite';
+import { jsonNumber, type SqlDatabase } from './sql.js';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import {
   compileSchema,
@@ -37,7 +37,7 @@ export const recipeSchema = z.strictObject({
     maxCharacters: z.number().int().min(0).max(50000)
   })
 });
-export function workspaceStorage(db: DatabaseSync) {
+export function workspaceStorage(db: SqlDatabase) {
   return {
     registerCollection(rootRunId: string, maxPages: number, maxDepth: number) {
       db.prepare('INSERT INTO workspace_collections VALUES (?,?,?)').run(
@@ -188,7 +188,10 @@ export function workspaceStorage(db: DatabaseSync) {
     fileReferences() {
       const skip=new Set(['page_observations','crawl_jobs','workspace_page_classifications']);
       const tokens=new Set<string>();
-      const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name:string}[];
+      const tables=(db.dialect==='postgres'
+        ? db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'").all()
+        : db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) as {name:string}[];
+      skip.add('scraper_meta');
       for(const {name} of tables){
         if(skip.has(name)||!/^[a-z_]+$/.test(name))continue;
         for(const row of db.prepare('SELECT * FROM '+name).iterate() as Iterable<Record<string,unknown>>)
@@ -196,17 +199,6 @@ export function workspaceStorage(db: DatabaseSync) {
             if(typeof value==='string'){if(value.length<=200)tokens.add(value.toLowerCase());for(const token of value.match(/[a-f0-9]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)??[])tokens.add(token.toLowerCase());}
       }
       return tokens;
-    },
-    // A consistent single-file copy of the database to share. Cached Google coordinates
-    // are removed from the copy because Google's terms do not allow keeping them.
-    exportDatabase(path: string) {
-      db.prepare('VACUUM INTO ?').run(path);
-      const copy = new DatabaseSync(path);
-      try {
-        copy.exec('PRAGMA journal_mode=DELETE');
-        if (copy.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='google_place_cache'").get()) copy.exec('DELETE FROM google_place_cache');
-        copy.exec('VACUUM');
-      } finally { copy.close(); }
     },
     markPageFilesRemoved(ids: string[], now: number) {
       const update=db.prepare('UPDATE page_observations SET file_removed_at=? WHERE job_id=? AND file_removed_at IS NULL');
@@ -219,7 +211,7 @@ export function workspaceStorage(db: DatabaseSync) {
       CASE WHEN m.page_id IS NULL THEN 'http' ELSE 'manual_upload' END AS sourceKind FROM page_observations p LEFT JOIN workspace_manual_sources m ON m.page_id=p.job_id LEFT JOIN workspace_page_classifications c ON c.page_id=p.job_id
       WHERE p.provider_id=? AND p.file_removed_at IS NULL ORDER BY p.observed_at DESC,p.rowid DESC LIMIT ?`
         )
-        .all(providerId, Number.isFinite(limit) ? limit : -1);
+        .all(providerId, Number.isFinite(limit) ? limit : Number.MAX_SAFE_INTEGER);
     },
     recordPageClassification(
       providerId: string,
@@ -337,7 +329,7 @@ export function workspaceStorage(db: DatabaseSync) {
       return Number(
         db
           .prepare(
-            "SELECT COALESCE(MAX(json_extract(c.json,'$.generation')),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?"
+            "SELECT COALESCE(MAX("+jsonNumber(db,'c.json','generation')+"),0)+1 AS n FROM extraction_jobs j JOIN configuration_versions c ON c.hash=j.configuration_hash WHERE j.provider_id=? AND j.record_key=?"
           )
           .get(providerId, recordKey)?.n
       );

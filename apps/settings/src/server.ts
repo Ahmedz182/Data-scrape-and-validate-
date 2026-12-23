@@ -10,6 +10,7 @@ import { verifyProviderAuthentication, verifyProviderLive } from '../../../packa
 import type { VerificationDependencies, VerificationResult } from '../../../packages/providers/src/verification.js';
 import type { openStorage } from '../../../packages/storage/src/index.js';
 
+import type { DatabaseStatus } from './database-choice.js';
 import { createWorkspaceService } from './workspace-service.js';
 
 type Storage = ReturnType<typeof openStorage>;
@@ -41,7 +42,7 @@ function writeLaunchFile(path: string, url: string) {
 
 export function createSettingsServer(options: {
   launchPath?: string;
-  storage: Storage; staticDirectory: string; environment?: Record<string, string | undefined>;
+  storage: Storage; database?: DatabaseStatus | undefined; staticDirectory: string; environment?: Record<string, string | undefined>;
   snapshots?: Parameters<typeof createWorkspaceService>[0]['snapshots'];
   crawlTransport?: Parameters<typeof createWorkspaceService>[0]['crawlTransport'];
   browserRuntime?: Parameters<typeof createWorkspaceService>[0]['browserRuntime'];

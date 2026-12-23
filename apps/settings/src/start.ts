@@ -12,10 +12,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import {
-  openStorage,
-  openSnapshots
-} from '../../../packages/storage/src/index.js';
+import { openSnapshots } from '../../../packages/storage/src/index.js';
+import { openChosenStorage } from './database-choice.js';
 import { createSettingsServer } from './server.js';
 
 const dataDirectory = resolve(process.env.SCRAPER_DATA_DIRECTORY??'data/settings');
@@ -26,8 +24,9 @@ const environment = {
 };
 await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
 await chmod(dataDirectory, 0o700);
-const storage = openStorage(resolve(dataDirectory, 'settings.sqlite'));
-await chmod(resolve(dataDirectory, 'settings.sqlite'), 0o600);
+const { storage, status: database, localPath } = openChosenStorage(dataDirectory, environment);
+if (existsSync(localPath)) await chmod(localPath, 0o600);
+console.log(database.active === 'cloud' ? 'Database: cloud (' + database.host + ')' : 'Database: this computer');
 const snapshots = await openSnapshots(resolve(dataDirectory, 'snapshots'));
 const domainBaseline = JSON.parse(
   readFileSync('fixtures/domain/gaggle-rules.json', 'utf8')
@@ -81,6 +80,7 @@ const app = createSettingsServer({
   launchPath,
   documentRuntime,
   storage,
+  database,
   snapshots,
   ...(browserRuntime ? { browserRuntime } : {}),
   domainBaseline,

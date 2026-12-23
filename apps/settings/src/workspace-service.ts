@@ -27,6 +27,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { planCleanup, runCleanup } from './storage-cleanup.js';
+import { openPostgresStorage } from '../../../packages/storage/src/index.js';
+import { openPostgres } from '../../../packages/storage/src/sql.js';
+import { postgresUrl, writeChoice, describeUrl, type DatabaseStatus } from './database-choice.js';
 import { compareReviewValues } from './review-comparison.js';
 import { draftRules, readRuleDocument, RULE_FILE_LIMIT } from './rule-import.js';
 import { workspaceSettings } from './workspace-settings.js';
@@ -72,6 +75,7 @@ const siteHost = (website: unknown) => {
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export function createWorkspaceService(options: {
   storage: Storage;
+  database?: DatabaseStatus | undefined;
   snapshots?: Snapshots | undefined;
   environment: Record<string, string | undefined>;
   dependencies?:
@@ -93,6 +97,21 @@ export function createWorkspaceService(options: {
   const crawls = new Map<string, Task>();
   const catalogBusy = new Map<string,Task>();
   const extractionStartFailures = new Set<string>();
+  let databaseChoice: 'local' | 'cloud' | null = null, databaseHost: string | null = null;
+  // Reads a cloud database without changing it: reachable? empty, Scraper's, or something else?
+  const inspectCloudDatabase = (url: string) => {
+    let sql;
+    try { sql = openPostgres(url, { timeoutMs: 25_000 }); }
+    catch (error) { throw new Error('Could not connect: ' + (error instanceof Error ? error.message : String(error))); }
+    try {
+      const version = String(sql.prepare("SELECT current_setting('server_version') AS version").get()?.version ?? '');
+      const tables = (sql.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()").all() as { name: string }[]).map((t) => t.name);
+      const state = !tables.length ? 'empty' : tables.includes('scraper_meta') ? 'scraper' : 'other';
+      const records = state === 'scraper' ? Number(sql.prepare('SELECT COUNT(*) AS n FROM catalog_records').get()?.n ?? 0) : 0;
+      if (Number.parseInt(version, 10) < 14) throw new Error('Scraper needs Postgres 14 or newer; this server runs ' + version + '.');
+      return { ok: true, version, state, records, host: describeUrl(url) };
+    } finally { sql.close(); }
+  };
   const runAutomatic = async(providerId:string,parentSignal?:AbortSignal,crawlRunId?:string)=>{
     if(catalogBusy.has(providerId))throw Error('Catalog extraction already running');
     const controller=new AbortController();
@@ -1622,6 +1641,41 @@ export function createWorkspaceService(options: {
             reason: 'Applied approved extraction ' + input.revisionId
           })
         );
+      }
+      if (method === 'GET' && path === '/api/workspace/database/status') {
+        const status = options.database;
+        return respond({ active: status?.active ?? (db.dialect === 'postgres' ? 'cloud' : 'local'), chosen: databaseChoice ?? status?.chosen ?? 'local',
+          host: databaseHost ?? status?.host ?? null, fromEnvironment: status?.fromEnvironment ?? false, error: status?.error ?? null,
+          canChange: !!status && !status.fromEnvironment, restartNeeded: databaseChoice !== null && databaseChoice !== (status?.active ?? 'local') });
+      }
+      if (method === 'POST' && path === '/api/workspace/database/test') {
+        const input = z.strictObject({ url: postgresUrl }).parse(body);
+        return respond(inspectCloudDatabase(input.url));
+      }
+      if (method === 'POST' && path === '/api/workspace/database/use') {
+        const input = z.discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('local'), consent: z.literal(true) }),
+          z.strictObject({ kind: z.literal('cloud'), url: postgresUrl, copy: z.boolean(), consent: z.literal(true) })
+        ]).parse(body);
+        const status = options.database;
+        if (!status) throw new Error('The database choice is not available in this mode.');
+        if (status.fromEnvironment) throw new Error('SCRAPER_DATABASE_URL is set in your settings file, so the database is chosen there. Remove it to choose here.');
+        if (crawls.size || catalogBusy.size || extractions.size) throw new Error('A scan or AI task is running. Wait for it to finish, then change the database.');
+        let copied: { tables: number; rows: number } | null = null;
+        if (input.kind === 'cloud') {
+          const check = inspectCloudDatabase(input.url);
+          if (input.copy && check.state !== 'empty') throw new Error(check.state === 'scraper' ? 'This cloud database already has Scraper data. Turn off copying to use its data as it is, or choose an empty database.' : 'This cloud database has other tables. Choose an empty database.');
+          if (!input.copy && check.state === 'other') throw new Error('This cloud database has other tables. Choose an empty database.');
+          const target = openPostgresStorage(input.url, { timeoutMs: 600_000 });
+          try { if (input.copy) copied = db.copyTo(target); } finally { target.close(); }
+          writeChoice(status.configPath, { kind: 'cloud', url: input.url });
+          databaseHost = describeUrl(input.url);
+        } else {
+          writeChoice(status.configPath, { kind: 'local' });
+          databaseHost = null;
+        }
+        databaseChoice = input.kind;
+        return respond({ chosen: input.kind, copied, restartNeeded: input.kind !== status.active });
       }
       if (method === 'GET' && path === '/api/workspace/storage') {
         return respond(await planCleanup(db, snapshots()));

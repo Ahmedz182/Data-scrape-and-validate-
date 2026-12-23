@@ -1,6 +1,6 @@
 import {creationDateBlock,localCalendarDate,sessionExpiry} from '../../contracts/src/catalog-lifecycle.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 import { z } from 'zod';
 const text = z.string().trim().min(1).max(255);
 const uuid = z.uuid();
@@ -57,7 +57,7 @@ function validateFields(kind: string, fields: Record<string, unknown>) {
             throw new Error('Session end precedes start');
     }
 }
-export function catalogStorage(db: DatabaseSync) {
+export function catalogStorage(db: SqlDatabase) {
     const read = (row: Record<string, unknown>) => ({ id: String(row.id), kind: String(row.kind), providerId: String(row.provider_id),
         locationId: row.location_id === null ? null : String(row.location_id), offeringId: row.offering_id === null ? null : String(row.offering_id),
         satelliteIds: JSON.parse(String(row.satellite_ids)) as string[], fields: JSON.parse(String(row.fields)) as Record<string, unknown>,

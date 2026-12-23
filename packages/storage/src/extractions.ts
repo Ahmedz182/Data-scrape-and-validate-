@@ -1,6 +1,6 @@
 import { parseExtractionTarget } from '../../contracts/src/index.js';
 import { createHash } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 
 type Snapshot = { hash: string; json: string };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -36,7 +36,7 @@ export function parseExtractionSnapshot(snapshot: Snapshot) {
   return { providerId: String(document.providerId), recordKey: String(document.recordKey), entityId: String(document.entityId), sources, document };
 }
 
-export function extractionStorage(db: DatabaseSync) {
+export function extractionStorage(db: SqlDatabase) {
   const read = (row: Record<string, unknown> | undefined) => {
     if (!row) return undefined;
     const snapshot = { hash: String(row.hash), json: String(row.json) };
@@ -71,7 +71,7 @@ export function extractionStorage(db: DatabaseSync) {
 }
 
 // The caller owns the transaction, including any job-state update.
-export function saveExtractionRevisionInTransaction(db: DatabaseSync, snapshot: Snapshot, now: number) {
+export function saveExtractionRevisionInTransaction(db: SqlDatabase, snapshot: Snapshot, now: number) {
   const document = parseExtractionSnapshot(snapshot);
   for (const source of document.sources) {
     const page = db.prepare('SELECT 1 FROM page_observations WHERE provider_id=? AND job_id=? AND final_url=?').get(document.providerId, source.pageVersionId, source.sourceUrl);

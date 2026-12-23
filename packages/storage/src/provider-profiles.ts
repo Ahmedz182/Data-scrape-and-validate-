@@ -1,7 +1,7 @@
 import { providerProfileSnapshot, parseProviderProfile } from '../../providers/src/profile.js';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 
-export function providerProfileStorage(db: DatabaseSync) {
+export function providerProfileStorage(db: SqlDatabase) {
   return {
     saveProviderProfile(input: unknown, expectedConfigurationHash: string | null) {
       const { profile, snapshot, adapterId } = providerProfileSnapshot(input);

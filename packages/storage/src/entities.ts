@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 import { normalizeIdentity } from '../../entity-resolution/src/index.js';
 import type { EntityIdentity } from '../../entity-resolution/src/index.js';
 
-export function entityStorage(db: DatabaseSync) {
+export function entityStorage(db: SqlDatabase) {
   return {
     resolveEntity(providerId: string, identity: EntityIdentity, proposedRecordKey?: string) {
       const normalized = normalizeIdentity(identity);

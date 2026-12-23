@@ -1,5 +1,5 @@
 import { parseCatalogMapping, projectCatalogFields } from '../../contracts/src/index.js';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDatabase } from './sql.js';
 import { createConfigurationSnapshot } from '../../configuration/src/index.js';
 import { buildExtractionFields, compileSchema } from '../../schema-engine/src/index.js';
 import { parseExtractionSnapshot } from './extractions.js';
@@ -52,7 +52,7 @@ function requireApprovable(snapshot: { hash: string; json: string }, allowInferr
   return parsed;
 }
 
-export function reviewStorage(db: DatabaseSync) {
+export function reviewStorage(db: SqlDatabase) {
   const currentApproval = (entityId: string) => db.prepare(`SELECT v.revision_hash FROM extraction_reviews v
     JOIN extraction_revisions r ON r.hash=v.revision_hash
     WHERE r.entity_id=? AND v.decision='approve' ORDER BY v.sequence DESC LIMIT 1`).get(entityId);

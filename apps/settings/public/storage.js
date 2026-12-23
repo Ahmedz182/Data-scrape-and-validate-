@@ -58,3 +58,58 @@ $('#storage-download')?.addEventListener('click', async () => {
 $('#storage-refresh')?.addEventListener('click', preview);
 addEventListener('hashchange', () => setTimeout(preview, 50));
 setTimeout(preview, 300);
+
+// ---------- Database: this computer or a cloud Postgres ----------
+const kind = () => document.querySelector('input[name="database-kind"]:checked')?.value ?? 'local';
+let databaseStatus = null;
+function showDatabaseFields() {
+  const cloud = kind() === 'cloud';
+  $('#database-cloud').hidden = !cloud;
+  $('#database-test').hidden = !cloud;
+  const same = databaseStatus && kind() === databaseStatus.chosen && (kind() === 'local' || !$('#database-url').value.trim());
+  $('#database-save').disabled = !databaseStatus?.canChange || !!same || (cloud && !$('#database-url').value.trim());
+  $('#database-save').textContent = cloud ? ($('#database-copy').checked ? 'Copy my data and use the cloud' : 'Use the cloud database') : 'Use this computer';
+}
+async function loadDatabase() {
+  try {
+    databaseStatus = await request('/api/workspace/database/status');
+    const where = databaseStatus.active === 'cloud' ? 'in the cloud (' + databaseStatus.host + ')' : 'on this computer';
+    let text = 'Your data is saved ' + where + '.';
+    if (databaseStatus.restartNeeded) text += ' Restart Scraper to switch to ' + (databaseStatus.chosen === 'cloud' ? 'the cloud database' : 'this computer') + '.';
+    if (databaseStatus.fromEnvironment) text += ' Chosen by SCRAPER_DATABASE_URL in your settings file.';
+    if (databaseStatus.error) text += ' ' + databaseStatus.error;
+    $('#database-status').textContent = text;
+    $('#database-summary').textContent = databaseStatus.active === 'cloud' ? 'Cloud' : 'This computer';
+    if (databaseStatus.active === 'cloud') $('#database-where').textContent = 'Data saved in the cloud';
+    const radio = document.querySelector('input[name="database-kind"][value="' + databaseStatus.chosen + '"]');
+    if (radio) radio.checked = true;
+    if (!databaseStatus.canChange) for (const input of document.querySelectorAll('#database-editor input')) input.disabled = true;
+  } catch (error) { $('#database-status').textContent = error.message; }
+  showDatabaseFields();
+}
+for (const input of document.querySelectorAll('input[name="database-kind"], #database-copy')) input.addEventListener('change', showDatabaseFields);
+$('#database-url')?.addEventListener('input', showDatabaseFields);
+$('#database-test')?.addEventListener('click', async () => {
+  const button = $('#database-test'), result = $('#database-result');
+  button.disabled = true; result.textContent = 'Connecting…';
+  try {
+    const check = await request('/api/workspace/database/test', 'POST', { url: $('#database-url').value.trim() });
+    result.textContent = 'Connected to ' + check.host + ' (Postgres ' + check.version.split(' ')[0] + '). ' +
+      (check.state === 'empty' ? 'It is empty and ready.' : check.state === 'scraper' ? 'It already has Scraper data (' + check.records + ' records). Turn off copying to use it as it is.' : 'It has other tables. Choose an empty database.');
+  } catch (error) { result.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$('#database-save')?.addEventListener('click', async () => {
+  const cloud = kind() === 'cloud', copy = $('#database-copy').checked, result = $('#database-result'), button = $('#database-save');
+  const question = cloud ? (copy ? 'Copy all your data to the cloud database and use it from the next start? Your data on this computer is kept.' : 'Use the cloud database from the next start? Data on this computer is kept but not used.') : 'Use the database on this computer from the next start? Data in the cloud is kept but not used.';
+  if (!confirm(question)) return;
+  button.disabled = true; result.textContent = cloud && copy ? 'Copying your data… this can take a few minutes.' : 'Saving…';
+  try {
+    const done = await request('/api/workspace/database/use', 'POST', cloud ? { kind: 'cloud', url: $('#database-url').value.trim(), copy, consent: true } : { kind: 'local', consent: true });
+    const message = (done.copied ? 'Copied ' + done.copied.rows.toLocaleString() + ' rows. ' : '') + (done.restartNeeded ? 'Restart Scraper to finish switching.' : 'Saved.');
+    result.textContent = message; notify(message);
+    $('#database-url').value = '';
+  } catch (error) { result.textContent = error.message; notify(error.message, true); }
+  finally { await loadDatabase(); }
+});
+setTimeout(loadDatabase, 300);

@@ -23,6 +23,7 @@ export async function workspaceFixture(
     crawls = 0;
   const app = createSettingsServer({
     storage: db,
+    database: { active: 'local', chosen: 'local', host: null, fromEnvironment: false, error: null, configPath: join(directory, 'database.json') },
     documentRuntime,
     geocodingFetch,
     ...(firecrawlFetch ? { firecrawlFetch } : {}),
@@ -105,6 +106,7 @@ export async function workspaceFixture(
   };
   return {
     db,
+    directory,
     app,
     address,
     cookie,

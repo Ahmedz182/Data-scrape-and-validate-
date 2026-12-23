@@ -1,4 +1,5 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openSqlite, openPostgres, jsonValue, jsonText, jsonNumber, type SqlDatabase } from './sql.js';
+import { postgresSchema, postgresUpgrades, POSTGRES_SCHEMA_VERSION } from './postgres-schema.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { extractionStorage } from './extractions.js';
 import { reviewStorage } from './reviews.js';
@@ -9,8 +10,10 @@ import { verificationStorage } from './verifications.js';
 import { catalogStorage } from './catalog.js';
 import { workspaceStorage } from './workspace.js';
 
-export function openStorage(path: string) {
-  const db = new DatabaseSync(path);
+export function openStorage(path: string): Storage {
+  // Test-only: run the whole suite on an in-memory Postgres to check both databases behave alike.
+  if (process.env.SCRAPER_TEST_DATABASE === 'pglite') return openPostgresStorage('pglite:' + (path === ':memory:' ? '' : path + '.pglite'));
+  const db = openSqlite(path);
   try {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec('BEGIN IMMEDIATE');
@@ -223,7 +226,97 @@ export function openStorage(path: string) {
     db.close();
     throw error;
   }
+  return buildStorage(db);
+}
+
+// Cloud database: the same storage on Postgres (Supabase, Neon or any Postgres 14+).
+export function openPostgresStorage(url: string, options: { timeoutMs?: number } = {}) {
+  const db = openPostgres(url, options);
+  try {
+    db.exec('BEGIN');
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS scraper_meta(key TEXT COLLATE "C" PRIMARY KEY, value TEXT NOT NULL)');
+      // Only one Scraper may upgrade a shared database at a time.
+      db.exec('LOCK TABLE scraper_meta IN EXCLUSIVE MODE');
+      const row = db.prepare("SELECT value FROM scraper_meta WHERE key='schema_version'").get();
+      let version = row ? Number(row.value) : 0;
+      if (version > POSTGRES_SCHEMA_VERSION) throw new Error('This cloud database was set up by a newer version of Scraper. Update Scraper to use it.');
+      if (version === 0) {
+        if (db.prepare("SELECT 1 AS found FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='catalog_records'").get())
+          throw new Error('This cloud database already has tables that Scraper did not create. Use an empty database.');
+        db.exec(postgresSchema);
+        version = POSTGRES_SCHEMA_VERSION;
+      }
+      while (version < POSTGRES_SCHEMA_VERSION) { version++; const step = postgresUpgrades[version]; if (step) db.exec(step); }
+      db.prepare("INSERT INTO scraper_meta(key,value) VALUES ('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(version));
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return buildStorage(db);
+}
+
+// Tables in creation order, so every row's references already exist when it is copied.
+const TABLES = [...postgresSchema.matchAll(/CREATE TABLE ([a-z_]+)\(/g)].map((m) => m[1]!).filter((t) => t !== 'scraper_meta');
+const ROWID_TABLES = new Set(['configuration_versions','page_observations','workspace_portals','crawl_runs','crawl_jobs','extraction_jobs']);
+const IDENTITY_COLUMNS: Record<string, string> = { extraction_revisions: 'sequence', extraction_reviews: 'sequence', provider_verifications: 'sequence' };
+
+// Copy every row from one database into an empty one, keeping row order. Used to move local
+// data to the cloud and to download a cloud database as a single SQLite file.
+export function copyDatabase(from: SqlDatabase, to: SqlDatabase, progress?: (table: string, rows: number) => void) {
+  if (Number(to.prepare('SELECT COUNT(*) AS n FROM catalog_records').get()?.n) || Number(to.prepare('SELECT COUNT(*) AS n FROM configuration_versions').get()?.n))
+    throw new Error('The target database is not empty. Use a new, empty database.');
+  if (to.dialect === 'sqlite') to.exec('PRAGMA foreign_keys = OFF');
+  to.exec(to.dialect === 'sqlite' ? 'BEGIN IMMEDIATE' : 'BEGIN');
+  let total = 0;
+  try {
+    for (const table of TABLES) {
+      // Parents first inside the catalog, which refers to itself.
+      const order = table === 'catalog_records'
+        ? "ORDER BY CASE kind WHEN 'provider' THEN 0 WHEN 'location' THEN 1 WHEN 'offering' THEN 2 ELSE 3 END, " + (from.dialect === 'sqlite' || ROWID_TABLES.has(table) ? 'rowid' : 'id')
+        : from.dialect === 'sqlite' || ROWID_TABLES.has(table) ? 'ORDER BY rowid' : '';
+      const rows = from.prepare(`SELECT * FROM ${table} ${order}`).all() as Record<string, unknown>[];
+      if (!rows.length) continue;
+      const columns = Object.keys(rows[0]!).filter((c) => c !== 'rowid');
+      const batch = Math.max(1, Math.floor(900 / columns.length));
+      for (let i = 0; i < rows.length; i += batch) {
+        const part = rows.slice(i, i + batch);
+        const values = part.map(() => '(' + columns.map(() => '?').join(',') + ')').join(',');
+        to.prepare(`INSERT INTO ${table} (${columns.join(',')}) VALUES ${values}`).run(...part.flatMap((row) => columns.map((c) => row[c] as string | number | null)));
+      }
+      const identity = IDENTITY_COLUMNS[table];
+      if (identity && to.dialect === 'postgres') to.prepare(`SELECT setval(pg_get_serial_sequence('${table}','${identity}'), (SELECT MAX(${identity}) FROM ${table}))`).get();
+      total += rows.length;
+      progress?.(table, rows.length);
+    }
+    to.exec('COMMIT');
+  } catch (error) { to.exec('ROLLBACK'); throw error; }
+  finally { if (to.dialect === 'sqlite') to.exec('PRAGMA foreign_keys = ON'); }
+  return { tables: TABLES.length, rows: total };
+}
+
+export type Storage = ReturnType<typeof buildStorage>;
+function buildStorage(db: SqlDatabase) {
   return {
+    dialect: db.dialect,
+    // A consistent single-file SQLite copy to share or back up, from either database. Cached
+    // Google coordinates are left out because Google's terms do not allow keeping them.
+    exportDatabase(path: string) {
+      if (db.dialect === 'sqlite') {
+        db.prepare('VACUUM INTO ?').run(path);
+        const copy = openSqlite(path);
+        try { copy.exec('PRAGMA journal_mode=DELETE; DELETE FROM google_place_cache; VACUUM'); } finally { copy.close(); }
+        return;
+      }
+      const target = openStorage(path);
+      target.close();
+      const copy = openSqlite(path);
+      try { copyDatabase(db, copy); copy.exec('DELETE FROM google_place_cache; PRAGMA journal_mode=DELETE; VACUUM'); } finally { copy.close(); }
+    },
+    copyTo(target: { sql: SqlDatabase }, progress?: (table: string, rows: number) => void) { return copyDatabase(db, target.sql, progress); },
+    sql: db,
     ...extractionStorage(db),
     ...reviewStorage(db),
     ...extractionJobStorage(db),
@@ -239,11 +332,23 @@ export function openStorage(path: string) {
       return snapshot.hash;
     },
     latestConfiguration(type: string) {
-      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')=? ORDER BY rowid DESC LIMIT 1").get(type);
+      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE "+jsonText(db,'json','type')+"=? ORDER BY rowid DESC LIMIT 1").get(type);
       return row ? {hash:String(row.hash),json:String(row.json)} : undefined;
     },
     crawlExtractionSummaries(providerId: string) {
       // Each stage is an immutable snapshot. Select the last snapshot for each crawl.
+      if (db.dialect === 'postgres') {
+        const reports = db.prepare(`SELECT json FROM configuration_versions WHERE rowid IN (
+          SELECT max(rowid) FROM configuration_versions WHERE ${jsonText(db,'json','type')}='automatic-catalog-report-v1'
+            AND ${jsonText(db,'json','providerId')}=? AND ${jsonText(db,'json','crawlRunId')} IS NOT NULL
+          GROUP BY ${jsonText(db,'json','crawlRunId')})`).all(providerId);
+        const rows = reports.map(({ json }) => ({
+          runId: jsonValue(json, ['crawlRunId']), state: jsonValue(json, ['state']), stage: jsonValue(json, ['stage']),
+          reasonCode: jsonValue(json, ['reasonCode']), created: jsonValue(json, ['created']), reused: jsonValue(json, ['reused']),
+          updated: jsonValue(json, ['updated']), quality: jsonValue(json, ['quality', 'state'])
+        }));
+        return new Map(rows.map(row=>[String(row.runId),row]));
+      }
       const rows = db.prepare(`
         SELECT json_extract(json,'$.crawlRunId') AS runId,
                json_extract(json,'$.state') AS state, json_extract(json,'$.stage') AS stage,
@@ -260,7 +365,7 @@ export function openStorage(path: string) {
       return new Map(rows.map(row=>[String(row.runId),row]));
     },
     latestCatalogExtraction(providerId: string) {
-      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE json_extract(json,'$.type')='automatic-catalog-report-v1' AND json_extract(json,'$.providerId')=? ORDER BY rowid DESC LIMIT 1").get(providerId);
+      const row = db.prepare("SELECT hash,json FROM configuration_versions WHERE "+jsonText(db,'json','type')+"='automatic-catalog-report-v1' AND "+jsonText(db,'json','providerId')+"=? ORDER BY rowid DESC LIMIT 1").get(providerId);
       return row ? { ...JSON.parse(String(row.json)), reportHash:String(row.hash) } : null;
     },
     getConfiguration(hash: string) {

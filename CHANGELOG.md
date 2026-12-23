@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Settings → Database: keep data on this computer (default) or in a cloud Postgres database (Supabase, Neon or any Postgres 14+). Every change is written straight to the cloud. Test the connection, copy your local data across in one step, and restart to switch; if the cloud is unreachable Scraper starts on the local database and says why. `SCRAPER_DATABASE_URL` can choose it instead. Download database now works from either database.
+- One-command install for Linux and macOS: `curl -fsSL …/scripts/install.sh | sudo bash` installs into /opt/scraper with Node.js 24 (checksum-verified), adds a `scraper` command, keeps each user's data in their home folder and never runs the app as root. Run again to update; `--uninstall` removes it and keeps data.
+- Fixed: the version 19 storage upgrade failed on databases rebuilt from older copies; a catalog browser test read a page before it had changed.
 - Settings → Storage. "Free up space" shows what can go, then deletes only saved page files nothing needs: older copies of a page once a newer copy is saved, files nothing refers to, and unfinished temporary saves. The newest copy of every page, anything a record, history entry, AI task or manual upload refers to, and every database row are kept, and it refuses to run during a scan or AI task. Older copies are marked so they drop out of the saved-pages list.
 - Settings → Storage → "Download database" gives one .sqlite file to share or back up (cached Google coordinates are removed from the copy).
 - Scans no longer stop partway: a scan reads until the website has no new links (ceiling 100,000 pages, link depth 10 by default and up to 20, up to 10 booking sites). The catalog build reads every saved page instead of the newest 1,000 and no longer fails above 1,000 records; only a 1 GB memory guard remains, with a clear message. The on-screen saved-pages list still shows the newest 1,000.
